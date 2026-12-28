@@ -118,7 +118,7 @@ export function promptFor(c: Company, run: Run, now = new Date()) {
 
 /** A fresh piece of research can go as deep as it needs. Leading the team, joining results and corrections need much less. */
 export function webFor(c: Company, run: Run) {
-  const leads = ["coordinator", "director"].includes(c.structure) && [c.coordinator, c.director].includes(run.employee);
+  const leads = c.structure !== "direct" && [c.coordinator, c.director].includes(run.employee);
   return { most: run.trigger.wrapUp ? 1 : leads || run.redo ? 2 : Infinity };
 }
 
