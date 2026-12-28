@@ -14,6 +14,8 @@ cp .env.example .env   # then paste your key into .env
 npm start
 ```
 
+On a Mac you can double-click `Start.command` instead of using the terminal.
+
 Open http://localhost:4000 and press **Run this job**.
 
 ## A company is a folder
