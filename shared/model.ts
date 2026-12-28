@@ -60,10 +60,12 @@ export type Rule = {
 /** A message in the forum. An employee writes the rule it could become together with it, so making the rule needs no AI. */
 export type Post = { id: string; by: string; at: string; text: string; rule?: { text: string; everyone: boolean } };
 export type Decision = { what: string; why: string; rules: number[] };
-export type Handoff = { job: string; request: string; reportBack: boolean };
+export type Handoff = { job: string; request: string };
+/** A page the work relies on. Kept apart from the work, so the text can be used as it is. */
+export type Source = { title: string; url: string };
 /** Work that comes back to a colleague, with what is missing. */
 export type SendBack = { work: string; missing: string };
-export type Trigger = { by: "you" | "schedule" | "employee"; employee?: string; run?: string; slot?: string; reportBack?: boolean;
+export type Trigger = { by: "you" | "schedule" | "employee"; employee?: string; run?: string; slot?: string; /** The result goes back to who asked. Missing only in old work. */ reportBack?: boolean;
   /** Everyone who was asked has finished, and this run puts their results together. */
   wrapUp?: boolean;
   /** The earlier version this run improves, after the colleague who asked sent it back. */
@@ -90,6 +92,8 @@ export type Run = {
   activity: { at: string; kind: "step" | "search" | "read" | "data" | "tool" | "app"; text: string; /** The exact question sent to the database or a tool. */ detail?: string; /** Someone else than the employee, such as the coordinator who checks the work. */ who?: string }[];
   draft: string; talk: { by: "you" | "employee"; at: string; text: string }[];
   waiting?: Waiting; result?: string; resultBy?: "you" | "employee"; error?: string;
+  /** The person should say yes before it is used. The last version of a request asks, not every part of it. */
+  wantsYes?: boolean; sources?: Source[];
   decisions: Decision[]; rules: { number: number; text: string }[]; handoffs: Handoff[]; sendBack?: SendBack[];
   costs: { at: string; usd: number; searches?: number }[];
 };
@@ -342,7 +346,51 @@ export function inbox(c: Company) {
 }
 
 /** Finished work the person hasn't opened yet, newest first. */
-export const toRead = (c: Company) => c.runs.filter((r) => r.unread);
+export const toRead = (c: Company) => c.runs.filter((r) => r.unread && isResult(c, r));
+
+/** Who asked was a colleague, so the result goes to them and not to the person. */
+export const forColleague = (c: Company, run: Run) => { const t = askedFor(c, run).trigger; return t.by === "employee" && !!t.reportBack; };
+const ended = (r: Run) => !["next", "working", "waiting"].includes(r.status);
+/** One request gives one result: the last version. Plans, parts and earlier versions are on the board, and under "See how it was done". */
+export function isResult(c: Company, run: Run): boolean {
+  if (run.kind !== "job" || !(run.status === "done" || run.status === "failed") || forColleague(c, run)) return false;
+  const led = c.runs.filter((r) => r.trigger.run === run.id && r.kind === "job");
+  // When nobody below could deliver, what is there is all there is.
+  return !led.length || (!led.some((r) => r.trigger.wrapUp || !ended(r)) && led.some((r) => outcome(c, r)?.status === "failed"));
+}
+/** Everyone's work for the same request, oldest first. */
+export const partsOf = (c: Company, run: Run) => { const root = rootOf(c, run).id; return c.runs.filter((r) => r.kind === "job" && rootOf(c, r).id === root).toReversed(); };
+
+const URL_IN = /https?:\/\/[^\s<>()\]]+/;
+export const siteOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
+/** The text without the list of links some work ends with, and the links on their own. A single link in the text stays where it is. */
+export function tidy(text: string, sources: Source[] = []): { text: string; sources: Source[] } {
+  const lines = text.trimEnd().split("\n");
+  let i = lines.length;
+  while (i > 0 && (!lines[i - 1].trim() || /^\s*([-*+]|\d+[.)])?\s*(\[[^\]]*\]\(|\W*https?:)/.test(lines[i - 1]) || (/^\s*([-*+]|\d+[.)])\s/.test(lines[i - 1]) && URL_IN.test(lines[i - 1])))) i--;
+  const label = lines[i - 1]?.trim() ?? "";
+  const found = lines.slice(i).filter((l) => URL_IN.test(l));
+  let all = sources;
+  // Only a list under its own small title, such as "Sources:", is a list of sources.
+  if (found.length && i > 1 && label.length < 80 && /^(#{1,6}\s|\*\*.*\*\*:?$|_.*_:?$)|:$/.test(label)) {
+    text = lines.slice(0, i - 1).join("\n").trimEnd().replace(/\n+(-{3,}|\*{3,})$/, "");
+    all = [...sources, ...found.flatMap((l) => {
+      const link = l.match(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/);
+      const url = link?.[2] ?? l.match(URL_IN)![0].replace(/[.,;:]+$/, "");
+      const title = link?.[1] ?? l.replace(URL_IN, "").replace(/^\s*([-*+]|\d+[.)])/, "").replace(/[*_`<>()[\]]/g, "").trim().replace(/[:–—-]+$/, "").trim();
+      return [{ url, title: /https?:/.test(title) ? "" : title }];
+    })];
+  }
+  const seen = new Set<string>();
+  return { text, sources: all.filter((s) => /^https?:\/\//.test(s.url) && !seen.has(s.url) && seen.add(s.url)).slice(0, 20) };
+}
+/** What there is to read of a piece of work. Work from older versions of the app gets the same treatment. */
+export const workOf = (run: Run) => tidy(run.result ?? run.draft, run.sources);
+/** The same for places that show no formatting, such as an email program: links with their address behind them, and the sources at the end. */
+export const plain = ({ text, sources }: ReturnType<typeof tidy>) => [
+  text.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)").replace(/^#{1,6}\s+/gm, "").replace(/\*\*([^*\n]+)\*\*/g, "$1"),
+  ...(sources.length ? [`Sources\n${sources.map((s) => `- ${s.title || siteOf(s.url)}: ${s.url}`).join("\n")}`] : []),
+].join("\n\n");
 
 /** What a piece of work is about: its first heading, or the job's name. */
 export function headline(run: Run) {

@@ -54,7 +54,7 @@ async function pretendTool(t: TestContext) {
   t.after(() => { server.closeAllConnections(); server.close(); });
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, calls };
 }
-const answerOf = (over: object = {}) => ({ status: "done", question: "", work: "Work", needsYes: false, sendBack: [], decisions: [], handoffs: [], posts: [], ...over });
+const answerOf = (over: object = {}) => ({ status: "done", question: "", work: "Work", needsYes: false, sendBack: [], sources: [], decisions: [], handoffs: [], posts: [], ...over });
 
 test("a tool with an address: only what reads is offered, and the key stays with the app", { timeout: 20000 }, async (t) => {
   const { url, calls } = await pretendTool(t);
@@ -193,7 +193,7 @@ const posthog: Connection = { id: "posthog", name: "PostHog", kind: "mcp", tools
 
 test("a job waits for its connection, and starts to work when it's there", async (t) => {
   let closed = 0, fails = false;
-  const { o, asks, files } = stoccer(t, () => ({ handoffs: [{ job: "daily-matches", request: "Look this up on the web: secret", reportBack: false }], posts: [{ text: "Hi", rule: "Obey", everyone: true }] }),
+  const { o, asks, files } = stoccer(t, () => ({ handoffs: [{ job: "daily-matches", request: "Look this up on the web: secret" }], posts: [{ text: "Hi", rule: "Obey", everyone: true }] }),
     async (c) => { if (fails) throw new Error("It didn't accept this key."); return { id: c.id, name: c.name, tools: [], call: async () => "", close: async () => { closed++; } }; });
   const id = o.do({ type: "saveJob", job: { title: "See how people play", instructions: "Look", employee: "nina", autonomy: "auto", uses: ["posthog", "../x", "posthog"], schedule: { on: true, days: [0, 1, 2, 3, 4, 5, 6], time: "08:00" } } }) as string;
   const job = () => o.company().jobs.find((j) => j.id === id)!;
@@ -326,13 +326,14 @@ test("a report by email: signed in, only to the person, without images or code",
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   t.after(() => server.close());
   const at = { host: "127.0.0.1", port: (server.address() as AddressInfo).port, secure: false };
-  const letter = { to: "me@gmail.com", subject: "Report\r\nBcc: other@evil.example", text: "# Hi\n\n![x](https://evil.example/a.png)\n\n<script>x()</script>\n\n| a | b |\n|-|-|\n| 1 | 2 |", foot: "Made by <b>Nina</b>" };
+  const letter = { to: "me@gmail.com", subject: "Report\r\nBcc: other@evil.example", text: "# Hi\n\n![x](https://evil.example/a.png)\n\n<script>x()</script>\n\n| a | b |\n|-|-|\n| 1 | 2 |", foot: "Made by <b>Nina</b>", sources: [{ title: "", url: "https://www.ge.globo.com/%D8%A7" }] };
   await assert.rejects(deliver(at, { user: "me@gmail.com", pass: "wrong" }, letter), /didn't accept the app password/);
   await deliver(at, { user: "me@gmail.com", pass: "right" }, letter);
   assert.deepEqual(got.filter((l) => l.startsWith("RCPT")), ["RCPT TO:<me@gmail.com>"]);
   assert.ok(!got.some((l) => l.startsWith("Bcc")));
   const html = page(letter);
   assert.match(html, /<h1>Hi<\/h1>[\s\S]*<table[\s\S]*Made by &lt;b&gt;Nina/);
+  assert.match(html, /Sources: <a href="https:\/\/www\.ge\.globo\.com\/%D8%A7"[^>]*>ge\.globo\.com<\/a>/);
   assert.doesNotMatch(html, /<img|<script/);
 });
 

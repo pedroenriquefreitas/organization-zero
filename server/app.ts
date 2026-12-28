@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
-import { headline, readCompany, slug, type Draft, type Me } from "../shared/model.ts";
+import { headline, readCompany, slug, workOf, type Draft, type Me } from "../shared/model.ts";
 import type { Sender } from "./mailer.ts";
 import type { Brain } from "./agent.ts";
 import { canSend, mailAt, serviceOf, type Connection, type Guide } from "../shared/connections.ts";
@@ -165,11 +165,11 @@ export function createApp(o: Options) {
             return send(200, {});
           }
           // Only to the address in Settings. Nothing in the request can name another one.
-          const run = c.runs.find((r) => r.id === data.run), text = run?.result ?? run?.draft;
-          if (!run || !text) throw new Refused("There is no report to send yet.");
+          const run = c.runs.find((r) => r.id === data.run), work = run && workOf(run);
+          if (!run || !work?.text) throw new Refused("There is no report to send yet.");
           const from = c.connections.find((x) => x.id === c.me?.from && canSend(x)), secret = from && secrets.get(id)?.[from.id];
           if (!c.me || !from || !secret) throw new Refused("The inbox that sends your reports isn't connected anymore. Choose another way in Settings.");
-          await o.mail(secret, from.mail, { to: c.me.email, subject: `${headline(run)} (${c.name})`, text, foot: `Made by ${c.employees.find((e) => e.id === run.employee)?.name ?? "an employee"}, an AI employee at ${c.name}. You asked the app to send you this.` });
+          await o.mail(secret, from.mail, { to: c.me.email, subject: `${headline(run)} (${c.name})`, ...work, foot: `Made by ${c.employees.find((e) => e.id === run.employee)?.name ?? "an employee"}, an AI employee at ${c.name}. You asked the app to send you this.` });
           return send(200, { to: c.me.email });
         }
         if (area === "companies" && action === "connection") {

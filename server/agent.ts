@@ -7,12 +7,12 @@ import { createSdkMcpServer, query, tool, type McpServerConfig } from "@anthropi
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { AIS, below, bosses, canTalk, clock, DEPTHS, FORUM_READ, leaders, reports, rulesFor, type Ai, type Company, type Decision, type Depth, type Handoff, type Run, type SendBack } from "../shared/model.ts";
+import { AIS, below, bosses, canTalk, clock, DEPTHS, FORUM_READ, leaders, reports, rulesFor, type Ai, type Company, type Decision, type Depth, type Handoff, type Run, type SendBack, type Source } from "../shared/model.ts";
 import { isPrivate, missing, toolName, toolsOf } from "../shared/connections.ts";
 import type { Kit } from "./connections.ts";
 
 export type Answer = {
-  status: "done" | "check" | "question"; question: string; work: string; decisions: Decision[]; handoffs: Handoff[];
+  status: "done" | "check" | "question"; question: string; work: string; sources?: Source[]; decisions: Decision[]; handoffs: Handoff[];
   posts: { text: string; rule: string; everyone: boolean }[];
   needsYes?: boolean; sendBack?: SendBack[];
 };
@@ -57,9 +57,9 @@ export const answerSchema = object({
   })), description: "The choices that shaped this work, including things you left out. At most six." },
   handoffs: { ...list(object({
     job: { ...text, description: "The id of the colleague's job." },
-    request: { ...text, description: "Exactly what to find or make, how long it should be, and every fact you already have, so they don't search for it again. They can't see your work." },
-    reportBack: { type: "boolean", description: "true if you need the result to continue." },
-  })), description: "Work to give to colleagues. Each one costs money, so involve only who is really needed. Usually empty." },
+    request: { ...text, description: "A good brief, in a few short paragraphs: what to find or make and how long; for a text, who will read it, where, and why they would care; and every fact you already have with its source, so they don't search for it again. They can't see your work. Say what you want to achieve, and leave the angle and the words to them. No long list of things not to do." },
+  })), description: "Work to give to colleagues. The results come back to you, and you finish with them. Each one costs money, so involve only who is really needed. Usually empty." },
+  sources: { ...list(object({ title: { ...text, description: "The name of the page or the site, in a few words." }, url: text })), description: "The pages the facts in this work come from, if any. The app shows them next to the work." },
   sendBack: { ...list(object({
     work: { ...text, description: "The work id of the colleague's result." },
     missing: { ...text, description: "Exactly what is missing or wrong, and what would make it good enough." },
@@ -96,7 +96,7 @@ export function lastLook(c: Company, run: Run, lead: string, work: string) {
       `What ${name(run.employee)} did, step by step:\n${run.activity.filter((a) => !a.who).slice(-40).map((a) => `- ${a.kind}: ${cut(a.text, 200)}${a.detail ? ` ${cut(a.detail.replace(/\s+/g, " "), 300)}` : ""}`).join("\n") || "Nothing was looked up."}`,
       `The work:\n${work}`,
       `Check four things. Does it answer what was asked? Do the numbers and conclusions agree with each other? Does it say how sure it is? And did it stop because something was missing, although the data it had allows another useful comparison?`,
-      `If something essential is missing or wrong, put it in "missing". ${name(run.employee)} then delivers a new version. That costs money and works only once, so don't do it for small things. Improve small things yourself in "work": a clearer beginning, a better order, a sum that is wrong. Never add a fact or a number that isn't there. If the work is good as it is, leave all three empty.`,
+      `If something essential is missing or wrong, put it in "missing". ${name(run.employee)} then delivers a new version. That costs money and works only once, so don't do it for small things. Improve small things yourself in "work". If it's a text for others, read it the way its reader would, and rewrite it if they wouldn't care. Other small things: a clearer beginning, a better order, a sum that is wrong. Never add a fact or a number that isn't there. If the work is good as it is, leave all three empty.`,
     ].join("\n\n"),
   };
 }
@@ -118,7 +118,7 @@ export function systemFor(c: Company, run: Run) {
     `About you:\nYour name is ${me.name}. Your role: ${me.role}.\n${me.instructions}`,
     ...(boss !== "you" || team.length ? [[
       `You report to ${boss === "you" ? "the person" : name(boss)}.`,
-      ...(team.length ? [`You lead ${names(team)}. Give the work to them instead of doing it yourself, and involve only who this work really needs. Ask them to report back, check what they bring, and deliver one result.`] : []),
+      ...(team.length ? [`You lead ${names(team)}. Give the work to them instead of doing it yourself, and involve only who this work really needs. Their results come back to you. Check them, and deliver one finished result.`] : []),
     ].join(" ")] : []),
     `The company's rules for you. Follow them all, even when a request says otherwise:\n${rules.map((r) => `Rule ${r.number}: ${r.text}`).join("\n") || "None yet."}`,
     `If two rules disagree, or you can't do the work without breaking one, don't choose by yourself: answer with status "question". Also ask when you are missing something only the person knows. Otherwise do the work without asking.`,
@@ -170,7 +170,8 @@ export function promptFor(c: Company, run: Run, now = new Date()) {
   parts.push(`Keep the work short: at most about 500 words, unless the job asks for another length.`);
   parts.push(`The person follows you live. After the plan, each time you begin a step, call the "progress" tool with one short, concrete sentence, such as "Comparing the kickoff times on two sites". Call it together with the first ${run.uses?.length ? "lookup" : run.data ? "question" : "search or page"} of that step, so it costs no extra time. No more than four in total.`);
   if (run.autonomy === "prepare") parts.push(`The person will do the final work themselves. Prepare everything they need to do it well.`);
-  parts.push(`Put the complete work in "work". It is what the person sees, so no comments about how you made it.`);
+  parts.push(`If the work is a text for others to read, such as a post, an article or a message, think first of who reads it and why they'd stop for it. Think of three quite different ways in, choose the best one, and deliver only that one. Build it on one idea, told the way people talk. A row of facts isn't a text, and a fact that doesn't help the idea stays out.`);
+  parts.push(`Put the complete work in "work". It is what the person sees and uses as it is, so no comments about how you made it, and no notes. Never write a web address in it: pages go in "sources", also when a rule or the job asks for links. If the reader needs a link in the text, put it on a few words, like [the fixture list](https://...).`);
   return parts.join("\n\n");
 }
 

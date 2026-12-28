@@ -2,7 +2,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { Autonomy, Company, Employee } from "../../shared/model.ts";
+import { siteOf, type Autonomy, type Company, type Employee } from "../../shared/model.ts";
 
 const SHAPE: Record<string, string> = {
   bubble: "M14 8h36a10 10 0 0 1 10 10v22a10 10 0 0 1-10 10H32L18 61V50h-4A10 10 0 0 1 4 40V18A10 10 0 0 1 14 8z",
@@ -18,6 +18,7 @@ const ICONS = {
   data: "M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0",
   chart: "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", person: "M9 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6",
   mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5 11v1a7 7 0 0 0 14 0v-1M12 19v3",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   stop: "M7 7h10v10H7z", mail: "M3 6h18v13H3zM3 7l9 7 9-7",
   right: "M9 6l6 6-6 6", compass: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M15.5 8.5l-2 5-5 2 2-5z", flag: "M6 21V4h12l-3 4.5 3 4.5H6",
   people: "M9 5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7M2.5 20c0-3.5 3-5.5 6.500-5.500s6.500 2 6.500 5.500M16 5.300a3.500 3.500 0 0 1 0 6.400M18 14.800c2.200.7 3.500 2.500 3.500 5.200", one: "M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M5 20.500c0-3.500 3-5.500 7-5.500s7 2 7 5.500",
@@ -56,14 +57,15 @@ export const LEVELS: Record<Autonomy, [name: string, meaning: string]> = {
   human: ["Only you", "No agent works on it. It goes straight to your inbox."],
 };
 
-export const site = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
+export const site = siteOf;
 /** Only real web addresses become links. */
 export const Link = ({ url }: { url: string }) => (/^https?:\/\//.test(url) ? <a href={url} target="_blank" rel="noreferrer">{site(url)}</a> : <>{url}</>);
 
 export const Text = ({ children }: { children: string }) => (
   <div className="work">
     <Markdown remarkPlugins={[remarkGfm]} components={{
-      a: ({ node, ...p }) => <a {...p} target="_blank" rel="noreferrer" />,
+      // An address without words is shown as the name of its site.
+      a: ({ node, children, ...p }) => <a {...p} target="_blank" rel="noreferrer">{/^(https?:|www\.)/.test(String(children)) && p.href ? siteOf(p.href) : children}</a>,
       img: () => null, // An image in the work could tell its owner that you opened it.
       table: ({ node, ...p }) => <div className="scroll"><table {...p} /></div>,
     }}>{children}</Markdown>

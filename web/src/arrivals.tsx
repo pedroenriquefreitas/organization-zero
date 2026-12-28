@@ -27,8 +27,8 @@ export function Arrivals({ runs }: { runs: Run[] }) {
     <div className="landed" role="status">{runs.map((r) => (
       <button key={r.id} onClick={() => { open(`inbox/${r.id}`); if (live && r.unread) act({ type: "read", run: r.id }); }}>
         <span className="pic"><Face e={c.employees.find((e) => e.id === r.employee)} size={40} /><i className={r.status === "done" ? "ok" : ""}><Icon name={r.status === "done" ? "check" : "mail"} size={13} /></i></span>
-        <span><b>{r.status === "done" ? `${nameOf(c, r.employee)} finished` : waitingFor(c, r)}</b><small>{headline(r)}</small></span>
-        <em>{r.status === "done" ? "Read it" : "Open"}</em>
+        <span><b>{r.status === "done" ? `${nameOf(c, r.employee)} finished` : r.status === "failed" ? `${nameOf(c, r.employee)} couldn’t finish` : waitingFor(c, r)}</b><small>{headline(r)}</small></span>
+        <em>{r.status === "done" ? "Read it" : r.status === "failed" ? "See why" : "Open"}</em>
       </button>
     ))}</div>
   );

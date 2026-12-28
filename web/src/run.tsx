@@ -1,10 +1,10 @@
 // One piece of work: the result, why it is the way it is, and the buttons that send it back to the team.
 import { useEffect, useState } from "react";
-import { AIS, costOf, costOfAll, rootOf, type Run } from "../../shared/model.ts";
+import { AIS, costOf, costOfAll, rootOf, workOf, type Run } from "../../shared/model.ts";
 import { useOffice } from "./api.ts";
 import { activityText } from "../../shared/log.ts";
 import { Face, Icon, LEVELS, Link, nameOf, Text, usd, when } from "./parts.tsx";
-import { EmailMe } from "./email.tsx";
+import { Paper, Take } from "./paper.tsx";
 import { Write } from "./voice.tsx";
 
 export function startedBy(c: ReturnType<typeof useOffice>["c"], run: Run) {
@@ -104,7 +104,7 @@ export function Answer({ run, onDone }: { run: Run; onDone?: (did: string) => vo
 
 export const waitingFor = (c: ReturnType<typeof useOffice>["c"], run: Run) => {
   const name = nameOf(c, run.employee);
-  return { question: `${name} has a question`, check: `${name} wants you to look before going on`, review: `${name} finished and needs your yes`,
+  return { question: `${name} has a question`, check: `${name} wants you to look before going on`, review: "Ready for your yes",
     prepare: `${name} prepared everything. Your turn`, human: "Only you can do this one" }[run.waiting!.kind];
 };
 
@@ -162,7 +162,7 @@ export function Checked({ run }: { run: Run }) {
 export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => void }) {
   const { c, act, live } = useOffice();
   const e = c.employees.find((x) => x.id === run.employee);
-  const work = run.result ?? run.draft;
+  const work = workOf(run).text;
   const from = c.runs.find((r) => r.id === run.trigger.run);
   const passed = c.runs.filter((r) => r.trigger.run === run.id && r.kind === "job");
   const again = async () => { const r = await act({ type: "again", run: run.id }); if (r) onOpen(r.result); };
@@ -184,11 +184,11 @@ export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => voi
         {run.status === "stopped" && <div className="needs calm"><h3>Stopped by you</h3><p className="soft">{run.startedAt ? `It had cost about ${usd(costOf(run))}. The steps it had taken are still here.` : "It hadn’t started, so it cost nothing."}</p></div>}
         {run.status === "next" && <div className="needs calm"><h3>Waiting in line</h3><p className="soft">It starts when {nameOf(c, run.employee)} is free and there’s money left for today.</p></div>}
         {work && <Checked run={run} />}
-        {work && <article className="paper"><Text>{work}</Text></article>}
+        <Paper run={run} />
         {run.resultBy === "you" && <p className="soft">You wrote the final version.</p>}
         {run.status === "waiting" && !["question", "human"].includes(run.waiting!.kind) && <Answer run={run} />}
         {live && <div className="row">
-          {["done", "waiting"].includes(run.status) && <EmailMe run={run} />}
+          {["done", "waiting"].includes(run.status) && <Take run={run} />}
           {run.kind === "job" && ["done", "failed", "stopped"].includes(run.status) && c.jobs.some((j) => j.id === run.job) && <button className="btn" onClick={again}>Run it again</button>}
           {["working", "next"].includes(run.status) && <button className="btn iconed" onClick={() => act({ type: "stop", run: run.id })}><Icon name="stop" size={15} /> Stop</button>}
         </div>}

@@ -24,7 +24,7 @@ export function AboutButton({ about, className = "link", children }: { about: Ab
       {/* It can open on top of another form, so it stays outside of it. */}
       {text !== undefined && createPortal(<Dialog title={`About ${about.name}`} onClose={close} wide>
         <form onSubmit={async (e) => { e.preventDefault(); e.stopPropagation(); if ((await about.onSave(text)) !== undefined) close(); }}>
-          <Field label="What every employee should know" hint="All of them read this before every job, so you never need to explain it again. The more they know, the better they work.">
+          <Field label="What every employee should know">
             <Write autoFocus required minLength={10} maxLength={20000} rows={16} value={text} onText={(text) => setText(text)}
               placeholder={"What the company does, and for whom.\nWhat you sell or offer, and how it works.\nWho your customers are, and what they care about.\nWhat makes you different.\nHow you talk, and words you never use.\nWhat you want to reach this year."} /></Field>
           <div className="row"><button className="btn main">Save</button><button type="button" className="btn" onClick={close}>Cancel</button><span className="soft">Used from the next job on</span></div>
@@ -84,9 +84,8 @@ export function EmployeeForm({ value, about, chart, onSave, onClose, onRemove }:
         <Field label="Name"><input required maxLength={60} value={e.name} onChange={(x) => set({ ...e, name: x.target.value })} /></Field>
         <Field label="Role"><input required maxLength={80} value={e.role} placeholder="Writer" onChange={(x) => set({ ...e, role: x.target.value })} /></Field>
         <PlaceInTeam e={e} chart={chart} team={team} onChange={(x) => set({ ...e, ...x })} onTeam={setTeam} />
-        <AboutButton about={about} className="knows"><span><b>{e.name || "This employee"} already knows about {about.name}</b><small>{about.text}</small></span><em>Read or edit</em></AboutButton>
-        <Field label={`Only about ${e.name || "this employee"}`} hint="How they work and talk, and what only they need to know. Don’t repeat what the company is. Things they must always do are better as rules.">
-          <Write rows={6} value={e.instructions} placeholder="You are careful and friendly. You…" onText={(text) => set({ ...e, instructions: text })} /></Field>
+        <div className="field"><div className="labels"><span id="only">Only about {e.name || "this employee"}</span><small>Already knows <AboutButton about={about}>about {about.name}</AboutButton></small></div>
+          <Write rows={6} aria-labelledby="only" value={e.instructions} placeholder={"How they work and talk, and what only they need to know.\n\nFor example: You are careful and friendly. You explain things with everyday examples."} onText={(text) => set({ ...e, instructions: text })} /></div>
         <div className="row"><button className="btn main">Save</button>
           {onRemove && <button type="button" className="btn quiet" onClick={() => (sure ? onRemove() : setSure(true))}>{sure ? "Yes, remove them and their jobs" : "Remove employee"}</button>}</div>
       </form>
@@ -130,8 +129,8 @@ export function JobForm({ value, employees, plans, tools, onSave, onClose, onRem
             <Field label={plans ? "Name" : "Name of the job"}><input maxLength={120} value={j.title} placeholder="Chosen for you" onChange={(e) => set({ ...j, title: e.target.value })} /></Field>
             {!plans && <Field label="Who does it"><select value={j.employee} onChange={(e) => set({ ...j, employee: e.target.value })}>{employees.map((e) => <option key={e.id} value={e.id}>{e.name}, {e.role}</option>)}</select></Field>}
           </div>
-          <Field label="Ask me for this each time" hint={s.on ? "A routine starts alone, so it can’t ask you for anything first." : "For example, “Paste the customer’s message”."}>
-            <input maxLength={300} disabled={s.on} value={j.ask ?? ""} onChange={(e) => set({ ...j, ask: e.target.value })} /></Field>
+          <Field label="Ask me for this each time">
+            <input maxLength={300} disabled={s.on} placeholder={s.on ? "Not possible for a routine, because it starts alone" : "Paste the customer’s message"} value={j.ask ?? ""} onChange={(e) => set({ ...j, ask: e.target.value })} /></Field>
           <Field label="Stop when it costs about (US$)"><input type="number" min={0.05} max={100} step={0.05} required value={j.maxCostUsd} onChange={(e) => set({ ...j, maxCostUsd: +e.target.value })} /></Field>
         </div></details>
         <div className="row"><button className="btn main">{value.id ? "Save" : "Create job"}</button>

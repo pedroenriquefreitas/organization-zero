@@ -3,7 +3,7 @@ import { isPrivate, missing, toolName, type Connection, type Trouble } from "../
 import type { Kit } from "./connections.ts";
 import type { Desk } from "./database.ts";
 import {
-  aiFor, AIS, askedFor, canMove, coordinatorOf, canTalk, clock, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, outcome, overLimit, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, titleFrom, writeCard,
+  aiFor, AIS, askedFor, canMove, coordinatorOf, canTalk, clock, forColleague, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, outcome, overLimit, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, tidy, titleFrom, writeCard,
   type Ai, type Company, type Database, type Employee, type Group, type Job, type OldRoutine, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { AgentError, answerSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type LastLook } from "./agent.ts";
@@ -125,7 +125,9 @@ export class Office {
         run.talk.push({ by: "employee", at: now(), text: answer.question });
         return this.wait(run, "question", answer.question);
       }
-      run.draft = answer.work;
+      const { text, sources } = tidy(answer.work, (answer.sources ?? []).map((s) => ({ title: str(s?.title, 120), url: str(s?.url, 2000) })));
+      run.draft = text;
+      run.sources = sources.length ? sources : this.partsBelow(run).flatMap((r) => r.sources ?? []).slice(0, 10);
       // Someone who read private things can't ask others to do something with them, not even when an email says so. The result goes up, and that's all.
       run.handoffs = isPrivate(run) ? [] : answer.handoffs;
       run.sendBack = run.trigger.wrapUp ? answer.sendBack ?? [] : undefined;
@@ -135,24 +137,35 @@ export class Office {
       if (answer.status === "check") return this.wait(run, "check", "");
       if (run.autonomy === "prepare") return this.wait(run, "prepare", "");
       // "review" lets the employee say if this one matters enough to ask. When it doesn't say, the app asks.
-      if (run.autonomy === "always" || (run.autonomy === "review" && answer.needsYes !== false)) return this.wait(run, "review", "");
-      run.unread = true;
+      run.wantsYes = run.autonomy === "always" || (run.autonomy === "review" && answer.needsYes !== false) || this.partsBelow(run).some((r) => r.wantsYes) || undefined;
+      // Work for a colleague goes to them first. They check it, and the person is asked once, about the final version.
+      const c = this.company();
+      const last = !forColleague(c, run) && !this.nextUp(c, run).some((x) => x.begin);
+      if (last && run.wantsYes) return this.wait(run, "review", "");
+      run.unread = last || undefined;
       this.finish(run, "employee");
     } catch (e) {
       if (stop.signal.aborted) return;
       run.status = "failed";
       run.finishedAt = now();
       run.error = e instanceof Error ? e.message : String(e);
+      run.unread = !forColleague(this.company(), run) || undefined; // Otherwise the person would wait for something that never comes.
       this.save(run);
       this.wrapUp(run);
     }
+  }
+  /** What the colleagues delivered to the run that puts it together. */
+  private partsBelow(run: Run) {
+    if (!run.trigger.wrapUp) return [];
+    const c = this.company();
+    return c.runs.filter((r) => r.trigger.run === run.trigger.run && r.trigger.reportBack).flatMap((r) => outcome(c, r) ?? []);
   }
 
   /** Work the person asked an employee for directly passes by the coordinator once. Managers check their own people, and routines go straight to the inbox. */
   private needsLook(run: Run, answer: Answer) {
     const c = this.company();
     const lead = coordinatorOf(c);
-    const more = !isPrivate(run) && answer.handoffs.some((h) => h.reportBack); // Then the last look comes when those results are in.
+    const more = !isPrivate(run) && this.nextUp(c, { ...run, handoffs: answer.handoffs }).some((x) => x.begin); // Then the last look comes when those results are in.
     return !!lead && answer.status === "done" && !run.review && !more && askedFor(c, run).trigger.by === "you" && !leaders(c).includes(run.employee);
   }
   private async look(run: Run, answer: Answer, signal: AbortSignal): Promise<Answer> {
@@ -257,35 +270,32 @@ export class Office {
     run.resultBy = by;
     run.finishedAt = now();
     run.waiting = undefined;
-    const c = this.company();
-    const passOn = (job: Job | undefined, trigger: Trigger, request: string, more?: Partial<Run>) => {
+    const next = this.nextUp(this.company(), run);
+    for (const { stopped } of next) if (stopped) run.activity.push({ at: now(), kind: "app", text: stopped });
+    this.save(run);
+    for (const { begin } of next) begin?.();
+    this.wrapUp(run);
+  }
+  /** The work this run gives to others, or sends back. Everything comes back to it, so a request always ends in one result. */
+  private nextUp(c: Company, run: Run): { begin?: () => void; stopped?: string }[] {
+    const passOn = (job: Job | undefined, request: string, back?: string, more?: Partial<Run>) => {
       const name = c.employees.find((e) => e.id === job?.employee)?.name;
       const problem = !job || !name ? "that job doesn't exist"
         : job.employee === run.employee ? "it was for the same employee"
           : !canTalk(c, run.employee, job.employee) ? `the org chart doesn't connect them`
-            : run.depth >= maxChain(c) ? "this chain of work got too long"
+            : run.depth + 2 > maxChain(c) ? "this chain of work got too long" // There must be room to put the results together.
               : missing(c, job).length ? `the job needs ${named(c, missing(c, job))} first` : "";
-      if (problem) run.activity.push({ at: now(), kind: "app", text: `The app stopped a handoff${name ? ` to ${name}` : ""}, because ${problem}` });
-      return problem ? undefined : () => this.start(job!.id, trigger, request, run.depth + 1, more);
+      return problem ? { stopped: `The app stopped a handoff${name ? ` to ${name}` : ""}, because ${problem}` }
+        : { begin: () => { this.start(job!.id, { by: "employee", employee: run.employee, run: run.id, reportBack: true, ...(back ? { back } : {}) }, request, run.depth + 1, more); } };
     };
-    const starts = run.handoffs.slice(0, 5).map((h) =>
-      passOn(c.jobs.find((j) => j.id === h.job), { by: "employee", employee: run.employee, run: run.id, reportBack: h.reportBack }, str(h.request) || run.title));
     // A colleague's work can go back once, so checking can't become an endless loop.
-    for (const { work, missing } of run.trigger.wrapUp && run.depth + 2 <= maxChain(c) ? (run.sendBack ?? []).slice(0, 5) : []) {
+    const backs = (run.trigger.wrapUp ? run.sendBack ?? [] : []).slice(0, 5).flatMap(({ work, missing }, i, all) => {
       const old = c.runs.find((r) => r.id === work && r.status === "done" && r.trigger.run === run.trigger.run && r.trigger.reportBack && !r.trigger.back);
       const last = old && outcome(c, old);
-      if (!old || !last || !str(missing) || c.runs.some((r) => r.trigger.back === old.id)) continue;
-      const begin = passOn(c.jobs.find((j) => j.id === old.job), { by: "employee", employee: run.employee, run: run.id, reportBack: true, back: old.id },
-        `${old.request}\n\nI checked your work, and this is missing: ${str(missing)}`, { draft: last.result, redo: true });
-      if (!begin) continue;
-      starts.push(begin);
-      this.save({ ...last, unread: undefined }); // The person gets the better version instead.
-    }
-    // Asking for results is only half of the job. The person reads the end of it.
-    if (starts.some((begin, i) => begin && (i >= run.handoffs.slice(0, 5).length || run.handoffs[i].reportBack))) run.unread = undefined;
-    this.save(run);
-    for (const begin of starts) begin?.();
-    this.wrapUp(run);
+      if (!old || !last || !str(missing) || all.findIndex((x) => x.work === work) !== i || c.runs.some((r) => r.trigger.back === old.id)) return [];
+      return [passOn(c.jobs.find((j) => j.id === old.job), `${old.request}\n\nI checked your work, and this is missing: ${str(missing)}`, old.id, { draft: last.result, redo: true })];
+    });
+    return [...run.handoffs.slice(0, 5).map((h) => passOn(c.jobs.find((j) => j.id === h.job), str(h.request) || run.title)), ...backs.filter((b) => b.begin)];
   }
 
   /** When everyone who was asked has finished, whoever asked gets all the results at once. Then it goes on to whoever asked them. */
@@ -297,22 +307,29 @@ export class Office {
     const helpers = c.runs.filter((r) => r.trigger.reportBack && r.trigger.run === asked.id).reverse().map((r) => ({ r, end: outcome(c, r) }));
     if (helpers.some((h) => !h.end)) return;
     // Nothing to put together: what this employee already delivered stands.
-    if (!helpers.some((h) => h.end!.status === "done") || asked.depth + 2 > maxChain(c) || !c.jobs.some((j) => j.id === asked.job)) return this.wrapUp(asked);
+    if (!helpers.some((h) => h.end!.status === "done") || asked.depth + 2 > maxChain(c) || !c.jobs.some((j) => j.id === asked.job)) {
+      if (helpers.some((h) => h.end!.status === "failed") && !forColleague(c, asked)) this.save({ ...asked, unread: true });
+      return this.wrapUp(asked);
+    }
     const name = (id?: string) => c.employees.find((e) => e.id === id)?.name ?? "A colleague";
-    const results = helpers.map(({ r, end }) => (end!.status === "done"
-      ? `${name(r.employee)} finished "${r.title}" (work id: ${r.id}).\nYou had asked: ${r.request.slice(0, 1000)}\n${end!.result!.length > 6000 ? `${end!.result!.slice(0, 6000)}\n[cut here]` : end!.result}`
-      : `${name(r.employee)} couldn't finish "${r.title}".`));
-    const second = asked.trigger.wrapUp;
+    const show = (list: typeof helpers) => list.map(({ r, end }) => (end!.status === "done"
+      ? `${name(r.employee)} finished "${r.title}" (work id: ${r.id}).\nYou had asked: ${r.request.slice(0, 1000)}\n${end!.result!.length > 6000 ? `${end!.result!.slice(0, 6000)}\n[cut here]` : end!.result}${end!.sources?.length ? `\nSources: ${end!.sources.slice(0, 10).map((s) => `${s.title} ${s.url}`).join(" | ")}` : ""}`
+      : `${name(r.employee)} couldn't finish "${r.title}".`)).join("\n\n---\n\n");
+    const redone = helpers.flatMap((h) => h.r.trigger.back ?? []);
+    // What was fine the first time is still part of the result.
+    const earlier = asked.trigger.wrapUp ? c.runs.filter((r) => r.trigger.reportBack && r.trigger.run === asked.trigger.run && !redone.includes(r.id)).reverse().map((r) => ({ r, end: outcome(c, r) })).filter((h) => h.end?.status === "done") : [];
     const first = askedFor(c, asked);
-    const boss = first.trigger.reportBack ? name(first.trigger.employee) : undefined;
+    const boss = forColleague(c, first) ? name(first.trigger.employee) : undefined;
+    const more = asked.depth + 4 <= maxChain(c);
     this.start(asked.job, { by: "employee", employee: mine.employee, run: asked.id, wrapUp: true }, [
-      second ? `The work you sent back is here again. Don't send it back a second time: finish now, and say it if something is still missing.`
-        : `Everyone you asked has finished. First check each result against what you asked for. If one can't be used without something essential, send it back with "sendBack" and say exactly what is missing. That costs money and works only once for each result, so don't do it for small improvements.`,
-      boss ? `Then use the results to finish what ${boss} asked you for. ${boss} reads only what you write, not your team's results, so put in everything they need, with the sources. Give new work only if something essential is missing.`
-        : `Then use the results to finish your job, and tell the person what matters in a few lines. They can open each result themselves, so don't repeat it. Decide what comes next: usually nothing. Give new work only if the job asks for a next step.`,
+      redone.length ? `The work you sent back is here again. Don't send it back a second time: finish now, and say it if something is still missing.`
+        : `Everyone you asked has finished. First check each result against what you asked for, and ask yourself if it's a good choice, not only a correct one.${more ? ` If one can't be used without something essential, send it back with "sendBack" and say exactly what is missing. That costs money and works only once for each result, so don't do it for small improvements.` : ""}`,
+      ...(more && !redone.length ? [`If your job still needs a next step from a colleague, give it now. It comes back to you, and then you deliver.`] : [`Don't give new work now. This is the end of it.`]),
+      `When nothing is left to do, deliver the finished result. ${boss ? `${boss} reads only what you write, not your team's results` : `The person reads only this, not your team's results`}, so "work" must be the thing that was asked for, complete and ready to use: the text itself, the list itself, the report itself. Read it first the way its reader would. If it's dull, unclear or too long, rewrite it, without adding facts that aren't in the results. Leave out what you decided, who did what and what happens next, even if your job says to end with that: your reasons go in "decisions".`,
       ...(first.request ? [`What you were asked for:\n${first.request}`] : []),
-      ...(second ? [`What you wrote before:\n${asked.result}`] : []),
-      `The results:\n\n${results.join("\n\n---\n\n")}`,
+      ...(asked.trigger.wrapUp ? [`What you wrote before:\n${asked.result}`] : []),
+      ...(earlier.length ? [`The results you already had:\n\n${show(earlier)}`] : []),
+      `The results:\n\n${show(helpers)}`,
     ].join("\n\n"), asked.depth + 2);
   }
 

@@ -1,7 +1,7 @@
 {
   "title": "Plan the day",
   "employee": "ernesto",
-  "instructions": "If nobody reported back yet and today's matches aren't known, ask for them and ask to have the result back.\n\nOnce the matches are known, ask for one post about the best match and send the match details with their sources. After that, there is nothing more to ask for.\n\nEnd with what you decided and why, in a few lines.",
+  "instructions": "If nobody reported back yet and today's matches aren't known, ask for them and ask to have the result back.\n\nOnce the matches are known, ask for one post about the best match and send the match details with their sources. Check the post the way a fan would read it, and deliver the final version.",
   "autonomy": "auto",
   "maxCostUsd": 0.5,
   "schedule": {

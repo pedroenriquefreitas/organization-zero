@@ -1,11 +1,11 @@
 // What waits for the person, and what is there to read. Each piece of work is its own item.
 import { useState } from "react";
-import { headline, inbox, type Rule, type Run } from "../../shared/model.ts";
+import { askedFor, forColleague, headline, inbox, isResult, partsOf, type Company, type Rule, type Run } from "../../shared/model.ts";
 import { useOffice } from "./api.ts";
 import { RuleEditor } from "./editors.tsx";
 import { Icon, nameOf, team, Text, when, Who } from "./parts.tsx";
-import { EmailMe } from "./email.tsx";
-import { Answer, Checked, startedBy, waitingFor } from "./run.tsx";
+import { Paper, Take } from "./paper.tsx";
+import { Answer, Checked, waitingFor } from "./run.tsx";
 
 type Handled = { id: string; did: string; what: string; run?: Run };
 
@@ -14,7 +14,7 @@ export function Inbox({ id }: { id?: string }) {
   // What was just answered stays on the screen, so the next item never takes its place by itself.
   const [handled, setHandled] = useState<Handled>();
   const waiting = inbox(c);
-  const reports = c.runs.filter((r) => r.kind === "job" && r.status === "done").slice(0, 30);
+  const reports = c.runs.filter((r) => isResult(c, r)).slice(0, 30);
   const unread = reports.filter((r) => r.unread).length;
   const done = handled && (!id || handled.id === id) ? handled : undefined;
   const item = done ? undefined : id ? waiting.find((i) => i.id === id) : waiting[0];
@@ -42,7 +42,7 @@ export function Inbox({ id }: { id?: string }) {
         {reports.map((r) => (
           <button key={r.id} className={r.unread ? "new" : "old"} aria-current={r.id === shown} onClick={() => go(r.id)}>
             <Who c={c} id={r.employee} size={34} />
-            <span><b>{headline(r)}</b><small>{r.unread ? "New. " : ""}{nameOf(c, r.employee)}, {when(c, r.finishedAt!)}</small></span>
+            <span><b>{headline(r)}</b><small>{r.unread ? "New. " : ""}{nameOf(c, r.employee)}{r.status === "failed" ? " couldn’t finish" : ""}, {when(c, r.finishedAt!)}</small></span>
           </button>
         ))}
       </nav>
@@ -59,49 +59,91 @@ export function Inbox({ id }: { id?: string }) {
 
 function Done({ handled, left, onNext }: { handled: Handled; left: number; onNext?: () => void }) {
   const { c, act, open } = useOffice();
-  const { did, what, run } = handled;
+  const { did, what } = handled;
+  // The person may have changed the text while approving it.
+  const run = c.runs.find((r) => r.id === handled.run?.id);
+  const ready = did === "Approved" && run?.status === "done" ? run : undefined;
   const job = run && c.jobs.find((j) => j.id === run.job);
   return (
     <div className="handled" role="status">
       <span className="tickmark"><Icon name="check" size={30} /></span>
       <h2>{did}</h2>
       <p>{what}</p>
-      {did === "Approved" && job && (job.autonomy === "auto"
+      {ready && <><p>It’s yours to use now. Nobody has posted or sent it.</p><div className="row"><Take run={ready} /></div></>}
+      {did === "Approved" && job && !run.trigger.wrapUp && (job.autonomy === "auto"
         ? <p className="soft">“{job.title}” won’t ask for your yes anymore.</p>
-        : run.waiting?.kind === "review" && <p className="soft">Don’t need to approve this kind of work? <button className="link" onClick={() => act({ type: "saveJob", job: { ...job, autonomy: "auto" } })}>Stop asking me for “{job.title}”</button></p>)}
+        : handled.run?.waiting?.kind === "review" && <p className="soft">Don’t need to approve this kind of work? <button className="link" onClick={() => act({ type: "saveJob", job: { ...job, autonomy: "auto" } })}>Stop asking me for “{job.title}”</button></p>)}
       <div className="row">{onNext ? <button className="btn main" onClick={onNext}>Next, {left} left</button> : <button className="btn" onClick={() => open("board")}>That was the last one. Go to the board</button>}</div>
+      {ready && <Paper run={ready} />}
     </div>
   );
 }
 
+const list = (names: string[]) => new Intl.ListFormat("en").format(names);
+
 function About({ run }: { run: Run }) {
   const { c, open } = useOffice();
-  return <p className="soft">{run.title}, by {nameOf(c, run.employee)}. {startedBy(c, run)}, {when(c, run.createdAt)}. <button className="link" onClick={() => open(`work/${run.id}`)}>See how it was done</button></p>;
+  // The others who had a part in it. Their versions are on the board.
+  const others = [...new Set(partsOf(c, run).filter((r) => r.status === "done" && r.employee !== run.employee).map((r) => nameOf(c, r.employee)))];
+  return <p className="soft">By {nameOf(c, run.employee)}{others.length > 0 && `, with ${list(others)}`}, {when(c, run.finishedAt ?? run.waiting?.at ?? run.createdAt)}. <button className="link" onClick={() => open(`work/${run.id}`)}>See how it was done</button></p>;
+}
+
+/** Who wanted this, and in which words. */
+function Asked({ run }: { run: Run }) {
+  const { c } = useOffice();
+  const mine = askedFor(c, run), { trigger, request, title } = mine;
+  const name = nameOf(c, mine.employee);
+  return <div><dt>{trigger.by === "schedule" ? "Why now" : trigger.by === "you" ? `You asked ${name}` : `${nameOf(c, trigger.employee)} asked ${name}`}</dt>
+    <dd>{trigger.by === "schedule" ? `It’s the routine “${title}”.` : request && request !== title ? <Long text={request} /> : title}</dd></div>;
+}
+function Long({ text }: { text: string }) {
+  const [all, setAll] = useState(false);
+  const long = text.length > 260;
+  return <><Text>{long && !all ? `${text.slice(0, 220).replace(/\s\S*$/, "")}…` : text}</Text>{long && <button className="link" onClick={() => setAll(!all)}>{all ? "Show less" : "Show all of it"}</button>}</>;
+}
+
+/** Who did what to the version that is about to be approved. */
+function madeBy(c: Company, run: Run) {
+  const parts = partsOf(c, run).filter((r) => r.status === "done" || r.id === run.id);
+  const checkers = [...new Set([...parts.filter((r) => r.trigger.wrapUp).map((r) => r.employee), ...(run.review ? [run.review.by] : [])])];
+  const makers = [...new Set(parts.map((r) => r.employee))].filter((id) => !checkers.includes(id));
+  return `${makers.length ? `made by ${list(makers.map((id) => nameOf(c, id)))}` : `made by ${nameOf(c, run.employee)}`}${makers.length && checkers.length ? ` and checked by ${list(checkers.map((id) => nameOf(c, id)))}` : ""}`;
 }
 
 function NeedsYou({ run, onDone }: { run: Run; onDone: (did: string) => void }) {
-  const { c } = useOffice();
+  const { c, open } = useOffice();
+  const kind = run.waiting!.kind, name = nameOf(c, run.employee);
   return (
     <>
-      <h2>{waitingFor(c, run)}</h2>
-      <About run={run} />
-      {run.request && !run.trigger.wrapUp && <details><summary>What was asked</summary><blockquote><Text>{run.request}</Text></blockquote></details>}
+      <h2>{kind === "review" ? <>Is “{headline(run)}” good to use?</> : waitingFor(c, run)}</h2>
+      <dl className="ask">
+        <Asked run={run} />
+        {kind === "review" && <><div><dt>What you approve</dt><dd>The text below, {madeBy(c, run)}. <button className="link" onClick={() => open(`work/${run.id}`)}>See how it was done</button></dd></div>
+          <div><dt>After your yes</dt><dd>{forColleague(c, run) ? `It goes back to ${nameOf(c, askedFor(c, run).trigger.employee)}, who finishes the work with it.` : "It’s marked as finished, and you can copy it or email it to yourself."} The app doesn’t post it or send it to anyone.</dd></div></>}
+        {kind === "check" && <div><dt>After your yes</dt><dd>{name} goes on from here and finishes the work.</dd></div>}
+        {(kind === "prepare" || kind === "human") && <div><dt>What to do</dt><dd>You do the final part yourself. Then add your text, or say what you did.</dd></div>}
+      </dl>
       {run.waiting!.text && <div className="question"><Text>{run.waiting!.text}</Text></div>}
-      {run.waiting!.kind === "human" && <Text>{run.instructions}</Text>}
+      {kind === "human" && <Text>{run.instructions}</Text>}
       {/* With something to read, the buttons stay in view while you scroll. */}
-      {run.draft ? <><Checked run={run} /><div className="stick"><Answer run={run} onDone={onDone} /></div><article className="paper"><Text>{run.draft}</Text></article>{run.waiting!.kind !== "question" && <div className="row"><EmailMe run={run} /></div>}</> : <Answer run={run} onDone={onDone} />}
+      {run.draft ? <><Checked run={run} /><div className="stick"><Answer run={run} onDone={onDone} /></div><Paper run={run} />{kind !== "question" && <div className="row"><Take run={run} /></div>}</> : <Answer run={run} onDone={onDone} />}
     </>
   );
 }
 
 function Report({ run }: { run: Run }) {
-  const { act, live } = useOffice();
+  const { c, act, live, open } = useOffice();
+  const failed = partsOf(c, run).filter((r) => r.status === "failed" && r.id !== run.id);
+  const others = run.status === "failed" ? partsOf(c, run).filter((r) => r.status === "done" && r.result) : [];
   return (
     <>
       <About run={run} />
+      {run.status === "failed" && <div className="needs bad"><h3>{nameOf(c, run.employee)} couldn’t finish</h3><p>{run.error}</p>
+        {others.length > 0 && <p>What was done until then: {others.map((r) => <button key={r.id} className="link" onClick={() => open(`work/${r.id}`)}>{headline(r)}</button>)}</p>}</div>}
+      {run.status === "done" && failed.map((r) => <p key={r.id} className="soft">{nameOf(c, r.employee)} couldn’t finish “{r.title}”, so that part is missing. <button className="link" onClick={() => open(`work/${r.id}`)}>See why</button></p>)}
       <Checked run={run} />
-      <div className="row"><EmailMe run={run} />{live && run.unread && <button className="btn" onClick={() => act({ type: "read", run: run.id })}>Mark as read</button>}</div>
-      <article className="paper"><Text>{run.result ?? ""}</Text></article>
+      <div className="row"><Take run={run} />{live && run.unread && <button className="btn" onClick={() => act({ type: "read", run: run.id })}>Mark as read</button>}</div>
+      <Paper run={run} />
     </>
   );
 }

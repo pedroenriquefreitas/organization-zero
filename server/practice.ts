@@ -88,15 +88,16 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
   const back = prompt.includes("Everyone you asked has finished");
   const plans = /plan|lead the team/i.test(title);
   const missing = back && !prompt.includes("What you wrote before") ? prompt.match(/work id: ([^)]+)/)?.[1] : undefined;
-  const next = plans ? jobs[back ? 1 : 0] : undefined;
+  const next = plans && !prompt.includes("Don't give new work now") ? jobs[back ? 1 : 0] : undefined;
   const changed = /Deliver a new version|Your colleague needs more|coordinates the team, looked at/.test(prompt);
   return { costUsd: 0, value: { ...empty, sendBack: missing ? [{ work: missing, missing: "Practice check: say where the second number came from." }] : [], needsYes: /write|answer/i.test(title),
+    sources: web ? [{ title: "Practice page", url: "https://example.com/practice" }, { title: "", url: "https://example.org/practice?day=today" }] : [],
     work: `# ${title}, practice result\n\n**This is practice work. No AI wrote it.**\n\n${changed ? "This is the new version, after what was asked.\n\n" : ""}In a real run, you'd read the employee's finished work here.\n\n| Item | Note |\n| --- | --- |\n| First | An example line |\n| Second | Another example line |`,
     decisions: [
       ...(rules[0] ? [{ what: "It left one idea out", why: `The first rule says: ${rules[0].text}`, rules: [rules[0].number] }] : []),
       { what: "It kept the text short", why: "It seemed easier to read this way.", rules: [] },
     ],
-    handoffs: next && !missing && (!back || !prompt.includes("Mia finished")) ? (back ? [next] : jobs.slice(0, 3)).map((j) => ({ job: j[1], request: `Practice request from "${title}".`, reportBack: !back })) : [],
+    handoffs: next && !missing && (!back || !prompt.includes("Mia finished")) ? (back ? [next] : jobs.slice(0, 3)).map((j) => ({ job: j[1], request: `Practice request from "${title}".` })) : [],
     posts: /write/i.test(title) && !changed ? [{ text: "Practice message: one page I found was from last year, so I had to look again.", rule: "Practice rule: check the date of a page before using it.", everyone: true }] : [],
   } };
 };

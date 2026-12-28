@@ -1,7 +1,7 @@
 // Sends a report to the person's own address. The first time, it asks where to and how.
 import { useState } from "react";
 import { canSend, toolName } from "../../shared/connections.ts";
-import { headline, type Company, type Run } from "../../shared/model.ts";
+import { headline, plain, workOf, type Company, type Run } from "../../shared/model.ts";
 import { call, useOffice } from "./api.ts";
 import { Choice, Dialog, Field, Icon } from "./parts.tsx";
 
@@ -13,7 +13,7 @@ const here = () => decodeURIComponent(location.hash.slice(1)).split("/")[0];
 
 /** Opens the person's own email program, with the report already in it. These links can't be endless, so a very long report is cut. */
 function openApp(to: string, run: Run, c: Company) {
-  let text = run.result ?? run.draft;
+  let text = plain(workOf(run));
   if (encodeURIComponent(text).length > 7000) {
     while (encodeURIComponent(text).length > 6900) text = text.slice(0, -100);
     text += "…\n\n[The rest is in the app.]";
