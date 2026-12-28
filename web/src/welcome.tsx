@@ -1,23 +1,24 @@
 // The first steps: from an empty page to a team that is ready to work.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { COLORS, SHAPES, slug, titleFrom, type Draft, type Employee, type Job } from "../../shared/model.ts";
-import { call, type Home } from "./api.ts";
+import { call, stream, type Home } from "./api.ts";
 import { OrgChart } from "./chart.tsx";
 import { EmployeeForm, JobForm, newEmployee, newJob, RuleFields } from "./editors.tsx";
 import { Choice, Face, Field, Icon, LEVELS } from "./parts.tsx";
+import { Proposing, type SoFar } from "./proposing.tsx";
 import { KeyForm, StructurePicker } from "./views.tsx";
 
 type Kit = Pick<Draft, "employees" | "jobs" | "rules" | "structure" | "coordinator">;
 type Person = [name: string, role: string, about: string, jobs: [title: string, autonomy: Job["autonomy"], instructions: string, ask?: string][]];
 
-const PLAN: Person[3][number] = ["Plan the day", "auto", "Decide what matters most today, using what you know about the company and what is already done. If a colleague just reported back, use their result to decide the next step. Give work to the right colleagues and write what you decided, in a few lines."];
+const PLAN: Person[3][number] = ["Plan the day", "auto", "Decide what matters most today, using what you know about the company and what is already done. Give work to the right colleagues and write what you decided, in a few lines."];
 const RESEARCH: Person = ["Leo", "Researcher", "You are Leo, the researcher. You are curious and exact. You always say where a fact came from, and you say so when you can't find something.", [
   ["Research a topic", "auto", "Search for good and recent sources. Compare what they say. Write a one-page summary with links to the sources.", "What should Leo research?"],
   ["Watch the competition", "auto", "Find what similar companies did or announced in the last two weeks. Write the three things that matter most for us, with links."]]];
 function kit(people: Person[], rules: string[]): Kit {
   const employees = people.map(([name, role, instructions], i): Employee => ({ id: slug(name), name, role, instructions, color: COLORS[(i + 4) % 6], shape: SHAPES[(i + 4) % 6] }));
   const jobs = people.flatMap(([name, , , list]) => list.map(([title, autonomy, instructions, ask]): Job => ({
-    id: slug(title), title, employee: slug(name), autonomy, maxCostUsd: 0.75, instructions, ...(ask ? { ask } : {}) })));
+    id: slug(title), title, employee: slug(name), autonomy, maxCostUsd: 0.5, instructions, ...(ask ? { ask } : {}) })));
   return { employees, jobs, rules: rules.map((text) => ({ text, appliesTo: "everyone" })), structure: "coordinator", coordinator: employees[0].id };
 }
 const KITS: [string, string, () => Kit][] = [
@@ -50,6 +51,24 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
   const [error, setError] = useState("");
   const change = (x: Partial<Draft>) => set((old) => ({ ...old, ...x }));
   const go = (n: number) => { setError(""); setStep(n); window.scrollTo(0, 0); };
+  const [proposing, setProposing] = useState<{ soFar: SoFar; changing?: string }>();
+  const [wish, setWish] = useState("");
+  const asking = useRef<AbortController>(null);
+  const suggest = async (changing?: string) => {
+    const stop = asking.current = new AbortController();
+    setError("");
+    setProposing({ changing, soFar: { employees: [], jobs: [], rules: [] } });
+    window.scrollTo(0, 0);
+    try {
+      const { name, about, language, employees, jobs, rules } = d;
+      for await (const x of stream("suggest", { name, about, language, ...(changing ? { change: changing, team: { employees, jobs, rules } } : {}) }, stop.signal)) {
+        if (x.error) throw new Error(x.error);
+        if (x.soFar) setProposing({ changing, soFar: x.soFar });
+        if (x.team) { change(x.team); setWish(""); }
+      }
+    } catch (e) { if (!stop.signal.aborted) setError((e as Error).message); }
+    setProposing(undefined);
+  };
   const attempt = async (what: () => Promise<void>) => { setBusy(true); setError(""); try { await what(); } catch (e) { setError((e as Error).message); } setBusy(false); };
 
   if (step < 0) return (
@@ -81,19 +100,21 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
         <div className="row"><button className="btn main big">Next</button><button type="button" className="btn big" onClick={() => go(-1)}>Back</button></div>
       </form>}
 
-      {step === 1 && !d.employees.length && <>
+      {step === 1 && proposing && <Proposing company={d.name} about={d.about} {...proposing} onCancel={() => asking.current?.abort()} />}
+
+      {step === 1 && !proposing && !d.employees.length && <>
         <h1>Who works at {d.name}?</h1>
         <div className="kits">
-          <button className="kit ai" disabled={busy || !home.connected} onClick={() => attempt(async () => change(await call<Kit>("suggest", { name: d.name, about: d.about, language: d.language })))}>
-            <span className="faces">{[0, 1, 2].map((i) => <Face key={i} e={{ color: COLORS[i + 1], shape: SHAPES[i + 1] }} size={44} working={busy} />)}</span>
-            <b>{busy ? "Thinking about your team" : "Suggest a team for me"}</b><small>{busy ? "This takes about a minute" : "Claude reads what you wrote and proposes people, jobs and rules. Costs a few cents."}</small></button>
+          <button className="kit ai" disabled={busy || !home.connected} onClick={() => suggest()}>
+            <span className="faces">{[0, 1, 2].map((i) => <Face key={i} e={{ color: COLORS[i + 1], shape: SHAPES[i + 1] }} size={44} />)}</span>
+            <b>Suggest a team for me</b><small>Claude reads what you wrote and proposes people, jobs and rules. Costs a few cents.</small></button>
           {KITS.map(([name, hint, make]) => { const k = make(); return (
             <button key={name} className="kit" disabled={busy} onClick={() => change(k)}><span className="faces">{k.employees.map((e) => <Face key={e.id} e={e} size={44} />)}</span><b>{name}</b><small>{hint}</small></button>); })}
         </div>
         {!home.connected && <div className="keybox"><h3>To get a suggestion, connect Claude</h3><p className="soft">Create a key in the <a href="https://platform.claude.com" target="_blank" rel="noreferrer">Claude Console</a> and paste it here. It stays on this computer. You can also pick a ready-made team and do this later.</p><KeyForm onSaved={onKey} /></div>}
         <button className="btn big" onClick={() => go(0)}>Back</button>
       </>}
-      {step === 1 && d.employees.length > 0 && <>
+      {step === 1 && !proposing && d.employees.length > 0 && <>
         <h1>Meet your team</h1>
         <p className="lead">Change anything you like. You can also do it later.</p>
         <div className="crew">{d.employees.map((e) => (
@@ -105,6 +126,9 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
           </section>))}
           {d.employees.length < 8 && <button className="add" onClick={() => setEdit({ employee: newEmployee(d.employees.length) })}>Add an employee</button>}
         </div>
+        {home.connected && <form className="wish" onSubmit={(e) => { e.preventDefault(); suggest(wish.trim()); }}>
+          <input required aria-label="What should be different?" placeholder="Want something different? For example, add someone for Instagram" maxLength={1000} value={wish} onChange={(e) => setWish(e.target.value)} />
+          <button className="btn">Change the team</button></form>}
         <div className="row"><button className="btn main big" onClick={() => go(2)}>Next</button><button className="btn big" onClick={() => change({ employees: [], jobs: [], rules: [], structure: "direct", coordinator: undefined, director: undefined })}>Choose another team</button></div>
       </>}
 

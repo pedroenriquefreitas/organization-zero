@@ -18,12 +18,17 @@ export function logOf(c: Company, max = 200): Line[] {
     const add = (at: string | undefined, text: string, tone?: Line["tone"], who = r.employee) => at && lines.push({ at, who, text: brief(text), tone, open: `work/${r.id}` });
     if (r.kind === "job") {
       if (r.trigger.by === "you") add(r.createdAt, `Asked ${name(r.employee)}: ${r.title}`, "you", "you");
-      if (r.trigger.by === "employee") add(r.createdAt, r.trigger.reportBack === undefined ? `Gave the result to ${name(r.employee)}` : `Asked ${name(r.employee)}: ${r.title}`, undefined, r.trigger.employee);
+      if (r.trigger.wrapUp) add(r.createdAt, "Checking everyone's results");
+      else if (r.trigger.back) add(r.createdAt, `Sent it back to ${name(r.employee)}: ${r.request.split("this is missing: ").at(-1)}`, undefined, r.trigger.employee);
+      else if (r.trigger.by === "employee") add(r.createdAt, r.trigger.reportBack === undefined ? `Gave the result to ${name(r.employee)}` : `Asked ${name(r.employee)}: ${r.title}`, undefined, r.trigger.employee);
     }
     add(r.startedAt, r.kind === "discuss" ? "Reading the forum" : `Starting: ${r.title}`);
     for (const a of r.activity) add(a.at, activityText(a), a.kind === "step" ? "step" : undefined);
     if (r.waiting) add(r.waiting.at, { question: `Has a question for you: ${r.waiting.text}`, check: "Wants you to look before going on", review: "Finished and needs your yes", prepare: "Prepared everything. Your turn", human: `Only you can do this: ${r.title}` }[r.waiting.kind], "you");
-    if (r.status === "done") add(r.finishedAt, r.kind === "discuss" ? "Answered in the forum" : `Done: ${r.title}`, "good");
+    if (r.status === "done") {
+      add(r.finishedAt, r.kind === "discuss" ? "Answered in the forum" : `Done: ${r.title}`, "good");
+      if (r.trigger.reportBack) add(r.finishedAt, `Gave the result to ${name(c.runs.find((x) => x.id === r.trigger.run)?.employee)}`);
+    }
     if (r.status === "failed") add(r.finishedAt, `Couldn't finish: ${r.error}`, "bad");
     if (r.status === "stopped") add(r.finishedAt, `Cancelled: ${r.title}`, "bad");
   }

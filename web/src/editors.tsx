@@ -6,7 +6,7 @@ import { Dialog, Face, Field, Icon, LEVELS } from "./parts.tsx";
 const submit = (go: () => void) => (e: FormEvent) => { e.preventDefault(); go(); };
 
 export const newEmployee = (n: number): Employee => ({ id: "", name: "", role: "", instructions: "", color: COLORS[n % 6], shape: SHAPES[n % 6] });
-export const newJob = (employee: string): Job => ({ id: "", title: "", employee, autonomy: "review", maxCostUsd: 0.75, instructions: "" });
+export const newJob = (employee: string): Job => ({ id: "", title: "", employee, autonomy: "review", maxCostUsd: 0.5, instructions: "" });
 
 export function EmployeeForm({ value, onSave, onClose, onRemove }: { value: Employee; onSave: (e: Employee) => void; onClose: () => void; onRemove?: () => void }) {
   const [e, set] = useState(value);
@@ -57,7 +57,7 @@ export function JobForm({ value, employees, onSave, onClose, onRemove }: { value
           {DAYS.map((d, n) => <button type="button" key={d} className="chip" aria-pressed={s.days.includes(n)} onClick={() => routine({ days: s.days.includes(n) ? s.days.filter((x) => x !== n) : [...s.days, n].sort() })}>{d}</button>)}
           <input type="time" required aria-label="Time" value={s.time} onChange={(e) => routine({ time: e.target.value })} />
         </div></fieldset>}
-        <p className="soft">{name} breaks this into steps and searches the web when it helps. You can also write things like “show me the outline before you go on”.</p>
+        <p className="soft">{name} plans first and decides how deep to go. You can also say it, like “go deep on this one” or “show me the outline before you go on”.</p>
         <details className="more"><summary>More settings</summary><div>
           <div className="two">
             <Field label="Name of the job"><input maxLength={120} value={j.title} placeholder="Chosen for you" onChange={(e) => set({ ...j, title: e.target.value })} /></Field>

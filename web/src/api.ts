@@ -15,6 +15,23 @@ export async function call<T = any>(path: string, data?: object): Promise<T> {
   return body;
 }
 
+/** Like call, for an answer that arrives line by line. */
+export async function* stream<T = any>(path: string, data: object, signal: AbortSignal): AsyncGenerator<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/${path}`, { method: "POST", body: JSON.stringify(data), signal });
+  } catch { throw new Error("The app isn't answering. Check that its window is still open."); }
+  if (!res.ok) throw new Error((await res.json()).error);
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  for (let rest = ""; ;) {
+    const { value, done } = await reader.read();
+    if (done) return;
+    const lines = (rest + value).split("\n");
+    rest = lines.pop()!;
+    for (const line of lines) yield JSON.parse(line);
+  }
+}
+
 export type Office = {
   c: Company; now: Date; live: boolean; recording: boolean; recorded: boolean;
   /** Sends an action to the app. Errors appear at the top of the screen. Returns undefined when it fails. */

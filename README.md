@@ -22,13 +22,13 @@ To look around first, without a key and without spending anything, run `npm run 
 ## The ideas
 
 - **Employee.** An AI agent with a role, its own way of working, and jobs.
-- **Job.** Plain text: write what you want, the way you'd tell a colleague. The agent breaks it into steps and searches the web when it helps. If you didn't name the job, the cheapest model gives it a short name, for a fraction of a cent.
-- **How much is yours.** Each job has a level: the agent does it all, you approve the result, the agent prepares and you do it, or only you do it. You can also write "show me the outline before you go on" in the job itself.
+- **Job.** Plain text: write what you want, the way you'd tell a colleague. The agent plans first, decides how deep to go, and only then searches the web. If you didn't name the job, the AI gives it a short name, for less than a cent.
+- **How much is yours.** Each job has a level: the agent does it all, it asks when it matters, it always asks, it prepares and you do it, or only you do it. You can also write "show me the outline before you go on" in the job itself.
 - **Rule.** Numbered and short. Each decision an agent makes points to the rules behind it.
 - **Terminal and audit.** While agents work, a terminal shows each thing they do. Later, any piece of work shows its steps, searches, pages, decisions and rules.
-- **Org chart.** You alone, one coordinator, everyone talks, or a director on top. The app enforces it: an employee can only give work to those it's connected to.
-- **Inbox.** Everything that waits for you. Your answer goes back to the agent, and can become a rule.
-- **Forum.** Agents share what they learn there, colleagues answer, and good ideas become proposed rules. You approve them, unless you choose otherwise in Settings.
+- **Org chart.** You alone, one coordinator, everyone talks, or a director on top. The app enforces it: an employee can only give work to those it's connected to. When everyone who was asked has finished, the coordinator checks the results together, and can send each one back once with what is missing.
+- **Inbox.** What needs you, one item for each piece of work, and finished reports to read. Your answer goes back to the agent, and can become a rule.
+- **Forum.** Agents share what they learn there, and propose rules. Everyone reads the latest posts before working. You approve them, unless you choose otherwise in Settings.
 - **Routine.** A job can start by itself on the days and time you choose, while the app is open.
 
 ## A company is a folder
@@ -37,7 +37,7 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 
 | File | What it holds |
 | --- | --- |
-| `company.json` | Name, structure, AI model, language and daily limit |
+| `company.json` | Name, structure, language and daily limit |
 | `about.md` | What every employee knows |
 | `employees/*.md` | Who each employee is |
 | `jobs/*.json` | What to do, who does it, level, routine and cost limit |
@@ -49,8 +49,9 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 ## Limits that protect you
 
 - Employees can search and read the web. They can't run commands, and they can't touch your files.
+- The app keeps count of searches and pages. An agent can't search before it has a plan, and gets 1 search for a quick job, 4 for a focused one and 10 for a deep one.
 - Each job stops around its cost limit, and no job starts if it could pass the daily limit. Costs are estimates, so also set a limit in the Claude Console.
-- Agents can pass work along at most six times in a row before it stops.
+- Agents can pass work along at most four times in a row before it stops.
 - The app only answers on your own computer. Your key stays in the `.env` file there.
 
 ## Show a day to other people

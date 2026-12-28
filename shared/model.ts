@@ -4,8 +4,17 @@
 export type Files = Record<string, string>;
 
 /** How much of a job belongs to the person. */
-export type Autonomy = "auto" | "review" | "prepare" | "human";
-/** Who may give work to whom. */
+export type Autonomy = "auto" | "review" | "always" | "prepare" | "human";
+/** The model is always the same, because good work comes first. */
+export const MODEL = "claude-sonnet-5-6";
+/** How deep a piece of work goes. The employee chooses it when it plans, and the app then keeps it to that. */
+export type Depth = "quick" | "focused" | "deep";
+/** Each search has a fixed price, and everything found is read again at every later step. So looking up less is what saves money. */
+export const DEPTHS: Record<Depth, { searches: number; pages: number }> = {
+  quick: { searches: 1, pages: 1 },
+  focused: { searches: 4, pages: 4 },
+  deep: { searches: 10, pages: 10 },
+};
 export type Structure = "direct" | "open" | "coordinator" | "director";
 
 export type Employee = { id: string; name: string; role: string; color: string; shape: string; instructions: string };
@@ -27,39 +36,43 @@ export type Reply = { by: string; at: string; text: string };
 export type Post = Reply & { id: string; title: string; replies: Reply[] };
 export type Decision = { what: string; why: string; rules: number[] };
 export type Handoff = { job: string; request: string; reportBack: boolean };
-export type Trigger = { by: "you" | "schedule" | "employee"; employee?: string; run?: string; slot?: string; reportBack?: boolean };
+/** Work that comes back to a colleague, with what is missing. */
+export type SendBack = { work: string; missing: string };
+export type Trigger = { by: "you" | "schedule" | "employee"; employee?: string; run?: string; slot?: string; reportBack?: boolean;
+  /** Everyone who was asked has finished, and this run puts their results together. */
+  wrapUp?: boolean;
+  /** The earlier version this run improves, after the colleague who asked sent it back. */
+  back?: string };
 export type Waiting = { kind: "question" | "check" | "review" | "prepare" | "human"; text: string; at: string };
 export type Run = {
-  id: string; kind: "job" | "discuss"; job: string; title: string; employee: string;
+  id: string; /** Answers in the forum ("discuss") were removed, and only exist in old companies. */
+  kind: "job" | "discuss"; job: string; title: string; employee: string;
   status: "next" | "working" | "waiting" | "done" | "failed" | "stopped";
   trigger: Trigger; request: string; depth: number; autonomy: Autonomy; instructions: string; maxCostUsd: number;
   createdAt: string; startedAt?: string; finishedAt?: string;
   /** redo: the person asked for a change. checked: the person said yes halfway, so the employee goes on. */
   redo?: boolean; checked?: boolean;
+  /** Finished without needing a yes, and the person has not opened it yet. */
+  unread?: boolean;
+  /** How deep the employee chose to go. */
+  went?: Depth;
   activity: { at: string; kind: "step" | "search" | "read" | "app"; text: string }[];
   draft: string; talk: { by: "you" | "employee"; at: string; text: string }[];
   waiting?: Waiting; result?: string; resultBy?: "you" | "employee"; error?: string;
-  decisions: Decision[]; rules: { number: number; text: string }[]; handoffs: Handoff[];
-  costs: { at: string; usd: number }[];
-  post?: string; nextUp?: string[];
+  decisions: Decision[]; rules: { number: number; text: string }[]; handoffs: Handoff[]; sendBack?: SendBack[];
+  costs: { at: string; usd: number; searches?: number }[];
 };
 export type Settings = {
-  name: string; timezone: string; language: string; model: string; dailyLimitUsd: number;
+  name: string; timezone: string; language: string; dailyLimitUsd: number;
   structure: Structure; coordinator?: string; director?: string;
   /** true: a rule an employee proposes waits for the person. */
   approveRules: boolean;
   /** How many colleagues answer a new forum post. */
-  forumReplies: number;
 };
 export type Company = Settings & { about: string; employees: Employee[]; jobs: Job[]; rules: Rule[]; posts: Post[]; runs: Run[] };
 
 export const COLORS = ["green", "coral", "blue", "violet", "yellow", "pink"];
 export const SHAPES = ["box", "bubble", "round", "star", "hex", "heart"];
-export const MODELS = [
-  ["claude-haiku-5-5", "Haiku 5.5, cheapest"],
-  ["claude-sonnet-5-6", "Sonnet 5.6, balanced"],
-  ["claude-opus-5-6", "Opus 5.6, smartest"],
-];
 export const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** Reads the "key: value" lines between the --- marks, and the text after them. */
@@ -102,8 +115,8 @@ export function readCompany(files: Files): Company {
       .map((p) => read(p, (text) => how(text, p.slice(folder.length + 1, -ext.length))));
   if (!files["company.json"]) throw new Error("This folder has no company.json.");
   return {
-    structure: "direct", approveRules: true, forumReplies: 2, language: "English", timezone: "UTC",
-    model: "claude-sonnet-5-6", dailyLimitUsd: 3,
+    structure: "direct", approveRules: true, language: "English", timezone: "UTC",
+    dailyLimitUsd: 3,
     ...read("company.json", (t) => JSON.parse(t) as { name: string }),
     about: files["about.md"] ?? "",
     employees: all("employees", ".md", (t, id) => {
@@ -162,6 +175,32 @@ export function inbox(c: Company) {
     ...c.rules.filter((r) => r.status === "proposed").map((rule) => ({ at: rule.at, id: `rule-${rule.number}`, rule, run: undefined })),
   ].sort((a, b) => a.at.localeCompare(b.at));
 }
+
+/** Finished work the person hasn't opened yet, newest first. */
+export const toRead = (c: Company) => c.runs.filter((r) => r.unread);
+
+/** What a piece of work is about: its first heading, or the job's name. */
+export function headline(run: Run) {
+  const heading = (run.result ?? run.draft).match(/^#{1,3}\s+(.+)$/m)?.[1].replace(/[*_`]|\[([^\]]*)\]\([^)]*\)/g, "$1").trim();
+  return heading || run.title;
+}
+/** The work that started it all, when work led to other work. */
+export function rootOf(c: Company, run: Run): Run {
+  let top = run;
+  for (let n = 0; n < 20; n++) {
+    const above = top.trigger.run && c.runs.find((r) => r.id === top.trigger.run);
+    if (!above) break;
+    top = above;
+  }
+  return top;
+}
+/** What this job usually costs, with all the work it led to, from its last three finished runs. */
+export function usualCost(c: Company, job: Job) {
+  const past = c.runs.filter((r) => r.job === job.id && r.status === "done" && !r.trigger.run && r.went).slice(0, 3);
+  return past.length ? past.reduce((s, r) => s + costOfAll(c, r), 0) / past.length : undefined;
+}
+/** The cost of a piece of work and everything it led to. */
+export const costOfAll = (c: Company, run: Run) => c.runs.filter((r) => rootOf(c, r).id === run.id).reduce((s, r) => s + costOf(r), 0);
 
 export function slug(name: string, taken: string[] = []) {
   const base = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "item";

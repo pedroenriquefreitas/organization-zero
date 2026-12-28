@@ -1,13 +1,14 @@
 import "@fontsource-variable/onest";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { inbox, spentToday, type Company } from "../../shared/model.ts";
+import { inbox, spentToday, toRead, type Company } from "../../shared/model.ts";
 import { call, OfficeContext, useCompany, useNow, type Home, type Office } from "./api.ts";
 import { Picker } from "./picker.tsx";
 import { Dialog, usd } from "./parts.tsx";
 import { Replay } from "./replay.tsx";
 import { RunView } from "./run.tsx";
-import { Board, Forum, Inbox, Rules, Settings, Team } from "./views.tsx";
+import { Inbox } from "./inbox.tsx";
+import { Board, Forum, Rules, Settings, Team } from "./views.tsx";
 import { Terminal } from "./terminal.tsx";
 import { Welcome } from "./welcome.tsx";
 import "./style.css";
@@ -34,7 +35,7 @@ export function Shell({ office, view, item, left, right, practice = false, unrea
     <OfficeContext.Provider value={office}>
       <header className="top">
         {left}
-        <nav aria-label="Screens">{VIEWS.map(([id, name]) => <button key={id} aria-current={shown === id ? "page" : undefined} onClick={() => open(id)}>{name}{id === "inbox" && waiting > 0 && <em aria-label={`${waiting} waiting`}>{waiting}</em>}{id === "forum" && unread > 0 && <em className="new" aria-label={`${unread} new`}>{unread}</em>}</button>)}</nav>
+        <nav aria-label="Screens">{VIEWS.map(([id, name]) => <button key={id} aria-current={shown === id ? "page" : undefined} onClick={() => open(id)}>{name}{id === "inbox" && waiting > 0 && <em aria-label={`${waiting} waiting`}>{waiting}</em>}{id === "inbox" && !waiting && toRead(c).length > 0 && <em className="new" aria-label={`${toRead(c).length} to read`}>{toRead(c).length}</em>}{id === "forum" && unread > 0 && <em className="new" aria-label={`${unread} new`}>{unread}</em>}</button>)}</nav>
         <div className="row"><span className="soft money">Today {usd(spentToday(c, now, false))} of {usd(c.dailyLimitUsd)}</span>{right}</div>
       </header>
       <main className={`view on-${shown}`}>

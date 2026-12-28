@@ -1,6 +1,6 @@
 // One piece of work: the result, why it is the way it is, and the buttons that send it back to the team.
 import { useEffect, useState } from "react";
-import { costOf, type Run } from "../../shared/model.ts";
+import { costOf, costOfAll, rootOf, type Run } from "../../shared/model.ts";
 import { useOffice } from "./api.ts";
 import { activityText } from "../../shared/log.ts";
 import { Face, LEVELS, Link, nameOf, Text, usd, when } from "./parts.tsx";
@@ -8,6 +8,8 @@ import { Face, LEVELS, Link, nameOf, Text, usd, when } from "./parts.tsx";
 export function startedBy(c: ReturnType<typeof useOffice>["c"], run: Run) {
   if (run.kind === "discuss") return "From the forum";
   if (run.trigger.by === "schedule") return "Routine";
+  if (run.trigger.wrapUp) return "Checking the team’s results";
+  if (run.trigger.back) return `Sent back by ${nameOf(c, run.trigger.employee)}`;
   return run.trigger.by === "you" ? "Asked by you" : `Asked by ${nameOf(c, run.trigger.employee)}`;
 }
 
@@ -42,7 +44,7 @@ export function Why({ run }: { run: Run }) {
   );
 }
 
-export function Answer({ run, onDone }: { run: Run; onDone?: () => void }) {
+export function Answer({ run, onDone }: { run: Run; onDone?: (did: string) => void }) {
   const { c, act, live } = useOffice();
   const [text, setText] = useState("");
   const [work, setWork] = useState<string>();
@@ -53,11 +55,11 @@ export function Answer({ run, onDone }: { run: Run; onDone?: () => void }) {
   useEffect(() => { setText(""); setWork(undefined); setChanging(false); setRule(false); }, [run.id, w?.at]);
   if (!w || !live) return null;
   const name = nameOf(c, run.employee);
-  const send = async (more: object) => {
+  const send = async (more: { answer?: string; [k: string]: unknown }) => {
     setSending(true);
     const ok = await act({ type: "respond", run: run.id, ...more });
     setSending(false);
-    if (ok) onDone?.();
+    if (ok) onDone?.(more.answer === "stop" ? "Cancelled" : more.answer === "approve" ? (w.kind === "check" ? `${name} is going on` : "Approved") : more.answer === "done" ? "Saved" : `Sent to ${name}`);
   };
   const stop = <button className="btn quiet" disabled={sending} onClick={() => send({ answer: "stop" })}>Cancel this work</button>;
 
@@ -151,6 +153,9 @@ export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => voi
   const again = async () => { const r = await act({ type: "again", run: run.id }); if (r) onOpen(r.result); };
   const last = run.activity.at(-1);
   const minutes = run.startedAt && run.finishedAt ? Math.max(1, Math.round((+new Date(run.finishedAt) - +new Date(run.startedAt)) / 60000)) : 0;
+  // One click can lead to more work, so its real price is the sum of everything it led to.
+  const root = rootOf(c, run);
+  const all = c.runs.filter((r) => rootOf(c, r).id === root.id).length;
   return (
     <div className="runview">
       <div className="outcome">
@@ -185,7 +190,7 @@ export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => voi
         </section>}
         {(run.instructions || run.request) && run.kind === "job" && <details><summary>What it was told to do</summary>
           {run.instructions && <blockquote><Text>{run.instructions}</Text></blockquote>}{run.request && <blockquote><b>{startedBy(c, run)}</b><Text>{run.request}</Text></blockquote>}</details>}
-        <p className="soft">{run.kind === "job" ? `${LEVELS[run.autonomy][0]}. ` : ""}Cost {usd(costOf(run))}{minutes ? `, about ${minutes} ${minutes === 1 ? "minute" : "minutes"}` : ""}.</p>
+        <p className="soft">{run.kind === "job" ? `${LEVELS[run.autonomy][0]}. ` : ""}{run.went && `${{ quick: "It chose a quick look", focused: "It chose a focused search", deep: "It chose to go deep" }[run.went]}. `}Cost {usd(costOf(run))}{minutes ? `, about ${minutes} ${minutes === 1 ? "minute" : "minutes"}` : ""}.{all > 1 && ` The whole request, with ${all} pieces of work, cost ${usd(costOfAll(c, root))}.`}</p>
       </div>
     </div>
   );

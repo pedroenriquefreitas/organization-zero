@@ -3,12 +3,12 @@ import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { inbox, spentToday, type Run } from "../shared/model.ts";
+import { headline, inbox, rootOf, spentToday, type Run } from "../shared/model.ts";
 import { logOf } from "../shared/log.ts";
 import { AgentError, type Ask, type Brain } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
 
-const answer = (over: object = {}) => ({ status: "done", question: "", work: "Work", decisions: [], handoffs: [], posts: [], reply: "Reply", rules: [], ...over });
+const answer = (over: object = {}) => ({ status: "done", question: "", work: "Work", decisions: [], handoffs: [], posts: [], rules: [], ...over });
 type Script = (ask: Ask, n: number) => object | Promise<object>;
 
 /** A copy of Stoccer whose employees follow a script instead of using the AI. */
@@ -83,7 +83,7 @@ test("a job is plain text, and gets a name by itself", async (t) => {
   await o.quiet();
   assert.equal(read().title, "Watch rivals");
   assert.equal(read().instructions, job.instructions);
-  assert.match(asks[0].model, /haiku/);
+  assert.equal(asks[0].web, undefined, "naming a job never searches the web");
   o.do({ type: "saveJob", job: { ...read(), instructions: "Something else" } });
   await o.quiet();
   assert.equal(read().title, "Watch rivals", "a job that has a name keeps it");
@@ -108,7 +108,7 @@ test("the terminal tells the day in order", async (t) => {
   const { o } = office(t, ({ prompt, onActivity }) => {
     onActivity?.("step", "Looking at today");
     onActivity?.("read", "https://www.ge.globo.com/x");
-    return /Decide what comes next/.test(prompt) ? {} : /Plan the day/.test(prompt) ? plan(true) : {};
+    return /Everyone you asked has finished/.test(prompt) ? {} : /Plan the day/.test(prompt) ? plan(true) : {};
   });
   o.do({ type: "run", job: "plan-the-day" });
   await o.quiet();
@@ -150,12 +150,70 @@ test("the levels where the person does the work", async (t) => {
 const plan = (reportBack: boolean, job = "daily-matches") => ({ handoffs: [{ job, request: "Go", reportBack }] });
 
 test("work moves through the coordinator and comes back", async (t) => {
-  const { o, asks } = office(t, ({ prompt }) => /Decide what comes next/.test(prompt) ? plan(false, "write-post") : /Plan the day/.test(prompt) ? plan(true) : {});
+  const { o, asks } = office(t, ({ prompt }) => /Everyone you asked has finished/.test(prompt) ? plan(false, "write-post") : /Plan the day/.test(prompt) ? plan(true) : {});
   o.do({ type: "run", job: "plan-the-day" });
   await o.quiet();
   const runs = o.company().runs.toReversed();
   assert.deepEqual(runs.map((r) => [r.employee, r.status]), [["ernesto", "done"], ["nina", "done"], ["ernesto", "done"], ["bia", "waiting"]]);
-  assert.match(asks[2].prompt, /Nina finished[\s\S]*The result:\nWork/);
+  assert.match(asks[2].prompt, /Nina finished "Find today's matches" [\s\S]*\nWork/);
+});
+
+test("whoever asked several colleagues gets all the results once, and barely searches again", async (t) => {
+  const wrap = /Everyone you asked has finished/;
+  const { o, run, asks } = office(t, ({ prompt }) => /Your job: Plan the day/.test(prompt) && !wrap.test(prompt)
+    ? { handoffs: ["daily-matches", "write-post", "daily-summary"].map((job) => ({ job, request: "Go", reportBack: true })) } : { needsYes: false });
+  const id = o.do({ type: "run", job: "plan-the-day" });
+  await o.quiet();
+  const wraps = asks.filter((a) => wrap.test(a.prompt));
+  assert.equal(wraps.length, 1);
+  assert.deepEqual(wraps[0].web, { most: 1 });
+  const colleagues = o.company().runs.filter((r) => r.trigger.run === id && r.trigger.reportBack);
+  for (const r of colleagues) assert.match(wraps[0].prompt, new RegExp(`finished "${r.title}"`));
+  assert.ok(colleagues.length >= 2);
+  assert.ok(o.company().runs.every((r) => rootOf(o.company(), r).id === id && run(r.id).status === "done"));
+});
+
+test("a report only waits for a yes when it matters, or when the person always wants to be asked", async (t) => {
+  let needsYes: boolean | undefined = false;
+  const { o, run } = office(t, () => ({ needsYes, work: "Hi\n\n## Micron **(MU)**\n\nText" }));
+  const go = async () => { const id = o.do({ type: "run", job: "write-post" }) as string; await o.quiet(); return run(id); };
+  const report = await go();
+  assert.deepEqual([report.status, report.unread, headline(report)], ["done", true, "Micron (MU)"]);
+  assert.equal(inbox(o.company()).length, 0);
+  o.do({ type: "read", run: report.id });
+  assert.equal(run(report.id).unread, undefined);
+  needsYes = undefined;
+  assert.equal((await go()).status, "waiting", "when the agent doesn't say, the app asks");
+  needsYes = false;
+  o.do({ type: "saveJob", job: { ...o.company().jobs.find((j) => j.id === "write-post"), autonomy: "always" } });
+  assert.equal((await go()).status, "waiting");
+});
+
+test("the coordinator can send work back once, and the colleague builds on what it had", async (t) => {
+  const { o, asks } = office(t, ({ prompt }) => {
+    if (/Your job: Plan the day/.test(prompt)) {
+      const work = prompt.match(/work id: ([^)]+)/)?.[1];
+      return work ? { work: "Summary", sendBack: [{ work, missing: "The kickoff times" }, { work: "nope", missing: "x" }] } : plan(true);
+    }
+    return { work: /this is missing/.test(prompt) ? "Version 2" : "Version 1" };
+  });
+  o.do({ type: "run", job: "plan-the-day" });
+  await o.quiet();
+  const runs = o.company().runs.toReversed();
+  assert.deepEqual(runs.map((r) => [r.employee, r.status, !!r.unread]), [["ernesto", "done", false], ["nina", "done", false], ["ernesto", "done", false], ["nina", "done", true], ["ernesto", "done", true]]);
+  assert.match(asks[3].prompt, /Version 1[\s\S]*don't start over/);
+  assert.match(asks[3].prompt, /this is missing: The kickoff times/);
+  assert.equal(asks[3].web?.most, 2);
+  assert.match(asks[4].prompt, /Don't send it back a second time[\s\S]*Summary[\s\S]*Version 2/);
+});
+
+test("the employee decides how deep to go, and it is kept with the work", async (t) => {
+  const { o, run, asks } = office(t, ({ onDepth }) => { onDepth?.("quick"); return {}; });
+  const id = o.do({ type: "run", job: "daily-matches" });
+  await o.quiet();
+  assert.equal(run(id).went, "quick");
+  assert.equal(asks[0].web?.most, Infinity);
+  assert.match(asks[0].prompt, /"focused" gives up to 4 searches and 4 pages/);
 });
 
 test("the org chart is enforced, and endless chains stop", async (t) => {
@@ -174,31 +232,37 @@ test("the org chart is enforced, and endless chains stop", async (t) => {
   loop.o.do({ type: "run", job: "plan-the-day" });
   await loop.o.quiet();
   c = loop.o.company();
-  assert.equal(c.runs.length, 7);
+  assert.equal(c.runs.length, 5);
   assert.match(c.runs[0].activity.at(-1)!.text, /too long/);
 });
 
-test("a forum post gets answers one by one, and a new rule waits for the person", async (t) => {
-  const { o, asks } = office(t, ({ prompt }) => /Your job/.test(prompt) ? { posts: [{ title: "Old pages", text: "Careful" }] } : { rules: [{ text: "Check dates", everyone: true }] });
+test("employees post what they learn and suggest rules, and nobody else is put to work", async (t) => {
+  const { o, asks } = office(t, () => ({ posts: [{ title: "Old pages", text: "Careful" }], rules: [{ text: "Check dates", everyone: true }] }));
   o.do({ type: "run", job: "daily-matches" });
   await o.quiet();
   let c = o.company();
-  assert.deepEqual(c.posts[0].replies.map((r) => r.by), ["bia", "ernesto"]);
-  assert.match(asks[2].prompt, /Bia answered: Reply/);
+  assert.deepEqual([asks.length, c.runs.length, c.posts[0].replies.length], [1, 1, 0]);
   const rule = c.rules.at(-1)!;
-  assert.deepEqual([rule.number, rule.status, rule.by, rule.post], [6, "proposed", "ernesto", c.posts[0].id]);
-  assert.equal(c.rules.length, 6, "only the last colleague proposes");
+  assert.deepEqual([rule.number, rule.status, rule.by, rule.post], [6, "proposed", "nina", c.posts[0].id]);
+  o.do({ type: "reply", post: c.posts[0].id, text: "Good point" });
   o.do({ type: "saveRule", number: 6, text: "Check the date of each page", appliesTo: "everyone", status: "active" });
   o.do({ type: "run", job: "daily-matches" });
   await o.quiet();
   c = o.company();
-  assert.ok(asks.some((a) => /Rule 6: Check the date of each page/.test(a.system)));
-  assert.equal(c.rules.at(-1)!.history[0].text, "Check dates");
+  assert.equal(asks.length, 2);
+  assert.match(asks[1].system, /Rule 6: Check the date of each page/);
+  assert.match(asks[1].prompt, /Careful[\s\S]*The person answered: Good point/);
+  assert.equal(c.rules.find((r) => r.number === 6)!.history[0].text, "Check dates");
+});
 
-  o.do({ type: "saveCompany", changes: { approveRules: false } });
-  o.do({ type: "post", title: "Hi", text: "Team?" });
-  await o.quiet();
-  assert.ok(o.company().rules.every((r) => r.status === "active"));
+test("a company from the version before still opens, and forum answers in line are dropped", (t) => {
+  const { o, dir, brain } = office(t);
+  const id = o.do({ type: "run", job: "daily-matches" }) as string;
+  o.folder.write("company.json", { ...JSON.parse(readFileSync(join(dir, "company.json"), "utf8")), model: "claude-sonnet-5-6", forumReplies: 2 });
+  o.folder.write("runs/old.json", { ...o.company().runs.find((r) => r.id === id)!, id: "old", kind: "discuss", status: "next" });
+  const again = new Office(dir, brain).company();
+  assert.equal(again.name, "Stoccer Inc.");
+  assert.equal(again.runs.find((r) => r.id === "old")!.status, "stopped");
 });
 
 test("the daily limit keeps work in line until there is money", async (t) => {

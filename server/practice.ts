@@ -5,56 +5,57 @@ import type { Brain } from "./agent.ts";
 const pause = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((ok) => { const t = setTimeout(ok, ms); signal?.addEventListener("abort", () => { clearTimeout(t); ok(); }); });
 
-export const practice = (speed = 1): Brain => async ({ prompt, system, web, signal, onActivity }) => {
+export const practice = (speed = 1): Brain => async ({ prompt, system, web, signal, onActivity, onDepth, onPartial }) => {
   const wait = (ms: number) => pause(ms * speed, signal);
   if (system.startsWith("You name jobs")) {
     await wait(800);
+  onDepth?.("focused");
     return { costUsd: 0, value: { title: titleFrom(prompt.split("\n\n")[1]), needs: "" } };
   }
   if (!system.includes("Your name is")) {
     await wait(1500);
-    return { costUsd: 0, value: {
-      coordinator: "Rosa",
+    const value = {
       employees: [
         { name: "Rosa", role: "Coordinator", instructions: "You are Rosa. You plan the work and keep it moving. (Practice example)" },
         { name: "Leo", role: "Researcher", instructions: "You are Leo. You find facts and always say where they came from. (Practice example)" },
         { name: "Mia", role: "Writer", instructions: "You are Mia. You write short, friendly texts. (Practice example)" },
       ],
+      coordinator: "Rosa",
       jobs: [
         { title: "Plan the day", employee: "Rosa", autonomy: "auto", needsFromPerson: "", instructions: "Decide what matters most today. Give work to colleagues." },
         { title: "Research a topic", employee: "Leo", autonomy: "auto", needsFromPerson: "What should Leo research?", instructions: "Search for good sources. Write a one-page summary." },
         { title: "Write a post", employee: "Mia", autonomy: "review", needsFromPerson: "", instructions: "Pick an idea. Write the post." },
       ],
       rules: [{ text: "Say where every number came from.", employees: [] }, { text: "Never promise a delivery date.", employees: ["Mia"] }],
-    } };
+    };
+    const json = JSON.stringify(value);
+    for (let n = 0; n < json.length + 60; n += 60) { onPartial?.(json.slice(0, n)); await wait(220); }
+    return { costUsd: 0, value };
   }
   const title = prompt.match(/^Your job: (.*)$/m)?.[1] ?? "";
   const rules = [...system.matchAll(/^Rule (\d+): (.*)$/gm)].map((m) => ({ number: Number(m[1]), text: m[2] }));
-  const empty = { status: "done", question: "", work: "", decisions: [], handoffs: [] as unknown[], posts: [] as unknown[], reply: "", rules: [] as unknown[] };
-  if (prompt.includes("company's forum")) {
-    await wait(2500);
-    const last = prompt.includes("You are the last to answer");
-    return { costUsd: 0, value: { ...empty, reply: "Practice answer: I've seen this too, and I agree we should do something about it.",
-      rules: last ? [{ text: `Practice rule: check the date of a page before using it (${Date.now() % 1000}).`, everyone: true }] : [] } };
-  }
+  const empty = { status: "done", question: "", work: "", decisions: [], handoffs: [] as unknown[], posts: [] as unknown[], rules: [] as unknown[] };
   await wait(800);
+  onDepth?.("focused");
   for (const [kind, text] of [
-    ["step", "Practice step: understanding what you asked"],
+    ["step", "Plan (practice): find two facts and leave the rest out"],
     ...(web ? [["search", `${title.toLowerCase()} examples`], ["step", "Practice step: comparing two pages"], ["read", "https://example.com/practice"], ["read", "https://example.org/practice"]] : []),
     ["step", "Practice step: writing the result"],
   ] as const) { onActivity?.(kind as "step", text); await wait(1500); }
   const jobs = [...system.matchAll(/^- ([\w-]+): "(.*)", done by (.*)$/gm)];
-  const back = prompt.includes("Decide what comes next");
+  const back = prompt.includes("Everyone you asked has finished");
   const plans = /plan/i.test(title);
+  const missing = back && !prompt.includes("What you wrote before") ? prompt.match(/work id: ([^)]+)/)?.[1] : undefined;
   const next = plans ? jobs[back ? 1 : 0] : undefined;
-  const changed = prompt.includes("Deliver a new version");
-  return { costUsd: 0, value: { ...empty,
-    work: `# ${title}\n\n**This is practice work. No AI wrote it.**\n\n${changed ? "This is the new version, after what you said.\n\n" : ""}In a real run, you'd read the employee's finished work here.\n\n| Item | Note |\n| --- | --- |\n| First | An example line |\n| Second | Another example line |`,
+  const changed = /Deliver a new version|Your colleague needs more/.test(prompt);
+  return { costUsd: 0, value: { ...empty, sendBack: missing ? [{ work: missing, missing: "Practice check: say where the second number came from." }] : [], needsYes: /write|answer/i.test(title),
+    work: `# ${title}, practice result\n\n**This is practice work. No AI wrote it.**\n\n${changed ? "This is the new version, after what was asked.\n\n" : ""}In a real run, you'd read the employee's finished work here.\n\n| Item | Note |\n| --- | --- |\n| First | An example line |\n| Second | Another example line |`,
     decisions: [
       ...(rules[0] ? [{ what: "It left one idea out", why: `The first rule says: ${rules[0].text}`, rules: [rules[0].number] }] : []),
       { what: "It kept the text short", why: "It seemed easier to read this way.", rules: [] },
     ],
-    handoffs: next && (!back || !prompt.includes("Mia finished")) ? [{ job: next[1], request: `Practice request from "${title}".`, reportBack: !back }] : [],
+    handoffs: next && !missing && (!back || !prompt.includes("Mia finished")) ? (back ? [next] : jobs.slice(0, 3)).map((j) => ({ job: j[1], request: `Practice request from "${title}".`, reportBack: !back })) : [],
     posts: /write/i.test(title) && !changed ? [{ title: "Old pages can mislead us", text: "Practice post: one page I found was from last year. Has this happened to anyone else?" }] : [],
+    rules: /write/i.test(title) && !changed ? [{ text: "Practice rule: check the date of a page before using it.", everyone: true }] : [],
   } };
 };

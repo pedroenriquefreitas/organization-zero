@@ -15,6 +15,7 @@ const SHAPE: Record<string, string> = {
 const ICONS = {
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
   pencil: "M4 20l1-5L16 4l4 4L9 19z",
+  chart: "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", person: "M9 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6",
   down: "M6 9l6 6 6-6", check: "M5 12l5 5L19 7", plus: "M12 5v14M5 12h14", clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2",
 };
 export const Icon = ({ name, size = 18 }: { name: keyof typeof ICONS; size?: number }) => (
@@ -43,8 +44,9 @@ export const when = (c: Company, iso: string) =>
   new Date(iso).toLocaleString("en-GB", { timeZone: c.timezone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export const LEVELS: Record<Autonomy, [name: string, meaning: string]> = {
-  auto: ["Agent does it all", "It works alone. You can read the result whenever you want."],
-  review: ["You approve", "The agent does the work, then waits for your yes."],
+  auto: ["Agent does it all", "It works alone. The result arrives in your inbox to read."],
+  review: ["Asks when it matters", "Reports arrive in your inbox to read. Anything to publish, send or act on waits for your yes."],
+  always: ["Always asks you", "The agent does the work, then waits for your yes every time."],
   prepare: ["Agent prepares, you finish", "The agent gathers what you need. You do the final part."],
   human: ["Only you", "No agent works on it. It goes straight to your inbox."],
 };

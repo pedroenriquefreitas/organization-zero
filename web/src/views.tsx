@@ -1,12 +1,12 @@
 // The screens of a company.
 import { useEffect, useState } from "react";
-import { costOf, inbox, links, MODELS, overLimit, rulesFor, type Employee, type Job, type Rule, type Run, type Structure } from "../../shared/model.ts";
+import { costOf, inbox, links, overLimit, rulesFor, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
 import { call, useOffice } from "./api.ts";
 import { OrgChart, STRUCTURES } from "./chart.tsx";
 import { EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } from "./editors.tsx";
 import { activityText } from "../../shared/log.ts";
 import { Choice, colorOf, Dialog, Face, Field, Icon, LEVELS, nameOf, team, Text, usd, when, Who } from "./parts.tsx";
-import { Answer, startedBy, statusOf, waitingFor } from "./run.tsx";
+import { startedBy, statusOf, waitingFor } from "./run.tsx";
 
 /** Starts a job, and first asks for what it needs. */
 export function StartButton({ job, small }: { job: Job; small?: boolean }) {
@@ -50,12 +50,12 @@ export function Team() {
   return (
     <div className="teamview">
       <section className="stage" aria-label="Org chart">
+        {live && <div className="stagebar">
+          <button className="icon plain" title={`How the team works together: ${STRUCTURES.find(([s]) => s === c.structure)?.[1]}`} aria-label="Change how the team works together" onClick={() => setEdit({ structure: true })}><Icon name="chart" /></button>
+          <button className="icon plain" title="Add an employee" aria-label="Add an employee" onClick={() => setEdit({ employee: newEmployee(c.employees.length) })}><Icon name="person" /></button>
+        </div>}
         <OrgChart team={c} chosen={e?.id} onChoose={choose} onYou={() => open("inbox")} needsYou={waiting} working={working} moving={moving} />
         {live && !c.runs.length && first && <div className="first"><span><b>Your team is ready.</b> Give {nameOf(c, first.employee)} the first job: {first.title.toLowerCase()}.</span><StartButton job={first} /></div>}
-        {live && <div className="row stagebar">
-          <button className="btn" onClick={() => setEdit({ structure: true })}>{STRUCTURES.find(([s]) => s === c.structure)?.[1]}. Change</button>
-          <button className="btn" onClick={() => setEdit({ employee: newEmployee(c.employees.length) })}>Add an employee</button>
-        </div>}
       </section>
       {e && <aside aria-label={e.name}>
         <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2>{e.name}</h2><p className="soft">{e.role}</p></div>
@@ -64,7 +64,7 @@ export function Team() {
         <h3>Jobs</h3>
         {c.jobs.filter((j) => j.employee === e.id).map((j) => (
           <div className="job" key={j.id}>
-            <div><b>{j.title}</b><small>{LEVELS[j.autonomy][0]}{j.schedule?.on ? `. Routine at ${j.schedule.time}` : ""}</small></div>
+            <div><b>{j.title}</b><small>{LEVELS[j.autonomy][0]}{j.schedule?.on ? `. Routine at ${j.schedule.time}` : ""}{usualCost(c, j) !== undefined && `. Usually ${usd(usualCost(c, j)!)}`}</small></div>
             <div className="row">{live && <button className="link" onClick={() => setEdit({ job: j })}>Edit</button>}<StartButton job={j} /></div>
           </div>
         ))}
@@ -155,58 +155,6 @@ export function Board() {
   );
 }
 
-export function Inbox({ id }: { id?: string }) {
-  const { c, open } = useOffice();
-  const items = inbox(c);
-  const [last, setLast] = useState(id);
-  useEffect(() => { if (id) setLast(id); }, [id]);
-  const item = items.find((i) => i.id === (id ?? last)) ?? items[0];
-  if (!item) return <div className="empty"><h2>Nothing needs you</h2><p>When an employee has a question or needs your yes, it appears here.</p><button className="btn" onClick={() => open("board")}>See what everyone is doing</button></div>;
-  return (
-    <div className="inbox">
-      <nav aria-label="Waiting for you">
-        {items.map((i) => (
-          <button key={i.id} aria-current={i.id === item.id} onClick={() => open(`inbox/${i.id}`)}>
-            <Who c={c} id={i.run?.employee ?? i.rule!.by} size={34} />
-            <span><b>{i.run ? i.run.title : "New rule proposed"}</b><small>{i.run ? waitingFor(c, i.run) : `${nameOf(c, i.rule!.by)} suggests a rule`}</small></span>
-          </button>
-        ))}
-      </nav>
-      <section aria-live="polite">{item.run ? <InboxRun key={item.id} run={item.run} /> : <Proposal key={item.id} rule={item.rule!} />}</section>
-    </div>
-  );
-}
-function InboxRun({ run }: { run: Run }) {
-  const { c, open } = useOffice();
-  return (
-    <>
-      <h2>{waitingFor(c, run)}</h2>
-      <p className="soft">{run.title}. {startedBy(c, run)}, {when(c, run.createdAt)}. <button className="link" onClick={() => open(`work/${run.id}`)}>Why it did it this way</button></p>
-      {run.request && <blockquote><Text>{run.request}</Text></blockquote>}
-      {run.waiting!.text && <div className="question"><Text>{run.waiting!.text}</Text></div>}
-      {run.waiting!.kind === "human" && <Text>{run.instructions}</Text>}
-      {run.draft && <article className="paper"><Text>{run.draft}</Text></article>}
-      <Answer run={run} />
-    </>
-  );
-}
-function Proposal({ rule }: { rule: Rule }) {
-  const { c, act, open, live } = useOffice();
-  const [r, set] = useState({ text: rule.text, appliesTo: rule.appliesTo });
-  const [editing, setEditing] = useState(false);
-  const post = c.posts.find((p) => p.id === rule.post);
-  const decide = (status: string) => act({ type: "saveRule", number: rule.number, ...r, status });
-  return (
-    <>
-      <h2>{nameOf(c, rule.by)} suggests a new rule</h2>
-      <div className="bigrule"><b>{rule.number}</b><div><p>{r.text}</p><small>For {team(c, r.appliesTo).toLowerCase() === "everyone" ? "everyone" : team(c, r.appliesTo)}</small></div></div>
-      {post && <button className="link" onClick={() => open(`forum/${post.id}`)}>It came from the forum: {post.title}</button>}
-      {editing && <RuleEditor rule={{ ...rule, ...r }} employees={c.employees} onClose={() => setEditing(false)} onSave={(v) => { set(v); setEditing(false); }} />}
-      {live && !editing && <div className="row answer"><button className="btn main" onClick={() => decide("active")}>Approve this rule</button><button className="btn" onClick={() => setEditing(true)}>Edit it first</button><button className="btn quiet" onClick={() => decide("declined")}>No, thanks</button></div>}
-    </>
-  );
-}
-
 export function Rules({ number }: { number?: number }) {
   const { c, act, live, open } = useOffice();
   const [editing, setEditing] = useState<number>(); // 0 is a new rule.
@@ -263,21 +211,18 @@ export function Forum({ id }: { id?: string }) {
   const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState({ title: "", text: "" });
   const [reply, setReply] = useState("");
-  const [askTeam, setAskTeam] = useState(true);
   const post = c.posts.find((p) => p.id === id);
   if (post) {
-    const typing = c.runs.filter((r) => r.kind === "discuss" && r.post === post.id && ["working", "next"].includes(r.status));
     const rules = c.rules.filter((r) => r.post === post.id);
     return (
       <div className="page narrow">
         <button className="link" onClick={() => open("forum")}>All posts</button>
         <article className="post first"><Who c={c} id={post.by} size={48} /><div><h2>{post.title}</h2><small>{nameOf(c, post.by)}, {when(c, post.at)}</small><Text>{post.text}</Text></div></article>
         {post.replies.map((r, i) => <article key={i} className="post"><Who c={c} id={r.by} size={40} /><div><b>{nameOf(c, r.by)}</b> <small>{when(c, r.at)}</small><Text>{r.text}</Text></div></article>)}
-        {typing.map((r) => <p key={r.id} className="soft typing"><Who c={c} id={r.employee} size={28} />{nameOf(c, r.employee)} is writing an answer</p>)}
         {rules.map((r) => <button key={r.number} className="bigrule" onClick={() => open(r.status === "proposed" ? `inbox/rule-${r.number}` : `rules/${r.number}`)}><b>{r.number}</b><div><p>{r.text}</p><small>{{ proposed: "Proposed here. Waiting for your yes", active: "Born here. Now in the rulebook", declined: "Proposed here. You declined it", retired: "Born here. No longer in use" }[r.status]}</small></div></button>)}
-        {live && <form className="answer" onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "reply", post: post.id, text: reply, askTeam })) setReply(""); }}>
+        {live && <form className="answer" onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "reply", post: post.id, text: reply })) setReply(""); }}>
           <textarea rows={3} required value={reply} onChange={(e) => setReply(e.target.value)} aria-label="Your answer" placeholder="Join the conversation" />
-          <div className="row"><button className="btn main">Answer</button>{c.forumReplies > 0 && <label className="tick"><input type="checkbox" checked={askTeam} onChange={(e) => setAskTeam(e.target.checked)} />Ask the team to answer me</label>}</div>
+          <div className="row"><button className="btn main">Answer</button></div>
         </form>}
       </div>
     );
@@ -290,12 +235,12 @@ export function Forum({ id }: { id?: string }) {
         <button key={p.id} className="post item" onClick={() => open(`forum/${p.id}`)}><Who c={c} id={p.by} size={44} />
           <span><b>{p.title}</b><span className="peek">{p.text}</span><small>{nameOf(c, p.by)}, {when(c, p.at)}. {p.replies.length} {p.replies.length === 1 ? "answer" : "answers"}{c.rules.some((r) => r.post === p.id) ? ". Led to a rule" : ""}</small></span></button>
       ))}
-      {!c.posts.length && <div className="empty"><p>Nobody has posted yet. Employees post by themselves when they learn something that helps the others. You can also ask them something now, and see them discuss it.</p>{live && <button className="btn" onClick={() => { setDraft({ title: "What should we do better?", text: "Look at the work we’ve done so far. What is one thing we should change?" }); setWriting(true); }}>Ask the team what to improve</button>}</div>}
+      {!c.posts.length && <div className="empty"><p>Nobody has posted yet. Employees post here when they learn something that helps the others, and everyone reads the latest posts before working.</p></div>}
       {writing && <Dialog title="New post" onClose={() => setWriting(false)}>
         <form onSubmit={async (e) => { e.preventDefault(); const r = await act({ type: "post", ...draft }); if (r) { setWriting(false); setDraft({ title: "", text: "" }); open(`forum/${r.result}`); } }}>
           <Field label="Title"><input required maxLength={200} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></Field>
-          <Field label="What do you want to discuss?"><textarea required rows={5} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} /></Field>
-          <div className="row"><button className="btn main">Post</button>{c.forumReplies > 0 && <span className="soft">{Math.min(c.forumReplies, c.employees.length)} employees will answer</span>}</div>
+          <Field label="What should the team know?"><textarea required rows={5} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} /></Field>
+          <div className="row"><button className="btn main">Post</button><span className="soft">Employees read the latest posts before they work</span></div>
         </form>
       </Dialog>}
     </div>
@@ -304,7 +249,7 @@ export function Forum({ id }: { id?: string }) {
 
 export function Settings({ practice }: { practice: boolean }) {
   const { c, act, recording, recorded } = useOffice();
-  const [s, set] = useState({ name: c.name, about: c.about, language: c.language, model: c.model, dailyLimitUsd: c.dailyLimitUsd, approveRules: c.approveRules, forumReplies: c.forumReplies });
+  const [s, set] = useState({ name: c.name, about: c.about, language: c.language, dailyLimitUsd: c.dailyLimitUsd, approveRules: c.approveRules });
   const [saved, setSaved] = useState(false);
   const change = (x: Partial<typeof s>) => { set({ ...s, ...x }); setSaved(false); };
   return (
@@ -314,11 +259,9 @@ export function Settings({ practice }: { practice: boolean }) {
         <Field label="Company name"><input required value={s.name} onChange={(e) => change({ name: e.target.value })} /></Field>
         <Field label="What every employee should know" hint="What the company does, for whom, and the facts they need."><textarea rows={9} value={s.about} onChange={(e) => change({ about: e.target.value })} /></Field>
         <Field label="Language they write in"><input value={s.language} onChange={(e) => change({ language: e.target.value })} /></Field>
-        <Field label="AI model"><select value={s.model} onChange={(e) => change({ model: e.target.value })}>{[...MODELS, ...(MODELS.some(([m]) => m === c.model) ? [] : [[c.model, c.model]])].map(([m, n]) => <option key={m} value={m}>{n}</option>)}</select></Field>
         <Field label="Most to spend in a day (US$)" hint="No work starts if it could pass this limit. Costs are estimates, so also set a limit in the Claude Console."><input type="number" min={0.1} max={100} step={0.1} required value={s.dailyLimitUsd} onChange={(e) => change({ dailyLimitUsd: +e.target.value })} /></Field>
         <Choice label="When employees propose a rule" value={s.approveRules ? "ask" : "auto"} onChange={(v) => change({ approveRules: v === "ask" })}
           options={[["ask", "Ask me first", "It waits in your inbox."], ["auto", "Use it right away", "The team learns faster, but a bad rule can spread before you see it."]]} />
-        <Field label="How many colleagues answer a new forum post" hint="Each answer costs a little. With 0, nobody answers by themselves."><input type="number" min={0} max={5} value={s.forumReplies} onChange={(e) => change({ forumReplies: +e.target.value })} /></Field>
         <div className="row"><button className="btn main">Save</button>{saved && <span role="status">Saved</span>}</div>
       </form>
       {!practice && <><h3>Anthropic key</h3><p className="soft">It’s kept in a file on this computer and never shown here.</p><KeyForm /></>}

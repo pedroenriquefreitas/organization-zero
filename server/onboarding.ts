@@ -2,7 +2,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { COLORS, SHAPES, slug, writeCard, type Draft, type Employee, type Files, type Job } from "../shared/model.ts";
-import type { Brain } from "./agent.ts";
+import type { Ask, Brain } from "./agent.ts";
 import { Folder } from "./folder.ts";
 import { cleanJob, cleanSettings, Refused } from "./office.ts";
 
@@ -22,16 +22,17 @@ const schema = object({
 });
 
 /** Asks Claude for a first team. The person sees and edits it before anything is created. */
-export async function suggestTeam(brain: Brain, a: { name: string; about: string; language: string }): Promise<Pick<Draft, "employees" | "jobs" | "rules" | "structure" | "coordinator">> {
+export async function suggestTeam(brain: Brain, a: { name: string; about: string; language: string; change?: string; team?: string }, live: Pick<Ask, "signal" | "onPartial"> = {}): Promise<Pick<Draft, "employees" | "jobs" | "rules" | "structure" | "coordinator">> {
   const { value } = await brain({
-    model: "claude-sonnet-5-6", web: false, maxCostUsd: 0.25, schema,
+    effort: "low", maxCostUsd: 0.25, schema, ...live,
     system: "You help someone who isn't technical set up a small company where every employee is an AI agent. Keep everything simple and practical.",
     prompt: [
       `Company: ${a.name}\nWhat it does and needs help with:\n${a.about}`,
+      ...(a.change ? [`You already suggested this team:\n${a.team}\n\nThe person wants this to be different: ${a.change}\nKeep everything else as it is.`] : []),
       `Suggest three or four employees, one of them a coordinator. Give each a short human name, a role in one to three words, and two or three sentences of instructions written to them ("You are ...").`,
-      `Give each one or two jobs. The employees can only search the web, read web pages and write text. They can't send messages, publish, pay or open files, so never suggest a job that needs that.`,
-      `Autonomy: "auto" if a mistake is harmless, "review" for anything customers or the public will see, "prepare" when the person should do the final part, "human" when only a person can do it.`,
-      `The coordinator needs one job that plans the day: decide what matters, give work to colleagues, and decide the next step when a colleague reports back.`,
+      `Give each one or two small jobs. A job can use about four web searches, so it should cover one thing well. The employees can only search the web, read web pages and write text. They can't send messages, publish, pay or open files, so never suggest a job that needs that.`,
+      `Autonomy: "auto" if a mistake is harmless, "review" if the result might be sent, published or acted on, "prepare" when the person should do the final part, "human" when only a person can do it.`,
+      `The coordinator needs one job that plans the day: decide what matters, give work to colleagues, and put the results together when they report back.`,
       `Write three or four rules that prevent real mistakes in this company, each one short and easy to check.`,
       `Write everything in ${a.language}.`,
     ].join("\n\n"),
@@ -46,7 +47,7 @@ export async function suggestTeam(brain: Brain, a: { name: string; about: string
   for (const j of value.jobs.slice(0, 12)) {
     const employee = ids.get(j.employee);
     if (employee) jobs.push({
-      id: slug(j.title, ["forum", ...jobs.map((x) => x.id)]), title: j.title, employee, autonomy: j.autonomy, maxCostUsd: 0.75,
+      id: slug(j.title, ["forum", ...jobs.map((x) => x.id)]), title: j.title, employee, autonomy: j.autonomy, maxCostUsd: 0.5,
       instructions: j.instructions, ...(j.needsFromPerson ? { ask: j.needsFromPerson } : {}),
     });
   }
@@ -65,7 +66,7 @@ export function createCompany(root: string, d: Draft) {
   const ids = new Set(d.employees.map((e) => e.id));
   if (ids.size !== d.employees.length || [...ids].some((i) => slug(i) !== i)) throw new Refused("Two employees can't have the same name.");
   if (d.employees.some((e) => !e.name?.trim())) throw new Refused("Every employee needs a name.");
-  const settings = cleanSettings({ model: "claude-sonnet-5-6", forumReplies: 2, ...d }, d.employees);
+  const settings = cleanSettings(d, d.employees);
   const jobs = d.jobs.map((j) => ({ id: j.id, job: cleanJob(j, d.employees) }));
   if (jobs.some((j) => slug(j.id) !== j.id) || new Set(jobs.map((j) => j.id)).size !== jobs.length) throw new Refused("Two jobs can't have the same name.");
 
@@ -84,4 +85,23 @@ export function createCompany(root: string, d: Draft) {
   for (const [path, content] of Object.entries(files)) folder.write(path, content);
   folder.write("company.json", settings); // Last, because this file is what makes the folder a company.
   return id;
+}
+
+/** Reads the parts that are already complete in an answer that is still being written. */
+export function teamSoFar(json: string) {
+  const area = (key: string, until: string) => {
+    const from = json.indexOf(`"${key}"`);
+    if (from < 0) return [];
+    const to = json.indexOf(`"${until}"`, from);
+    const items: any[] = [];
+    for (const m of json.slice(from, to < 0 ? undefined : to).matchAll(/\{(?:[^{}"]|"(?:[^"\\]|\\.)*")*\}/g)) {
+      try { items.push(JSON.parse(m[0])); } catch { /* Not finished yet. */ }
+    }
+    return items;
+  };
+  return {
+    employees: area("employees", "coordinator").filter((e) => e.name && e.role).map((e) => ({ name: e.name, role: e.role })),
+    jobs: area("jobs", "rules").filter((j) => j.title).map((j) => ({ title: j.title, employee: j.employee })),
+    rules: area("rules", "\0").filter((r) => r.text).map((r) => r.text),
+  };
 }

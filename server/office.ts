@@ -3,13 +3,13 @@ import {
   canTalk, clock, overLimit, readCompany, rulesFor, slug, titleFrom, writeCard,
   type Company, type Employee, type Job, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
-import { AgentError, answerSchema, promptFor, systemFor, type Answer, type Brain } from "./agent.ts";
+import { AgentError, answerSchema, promptFor, systemFor, webFor, type Answer, type Brain } from "./agent.ts";
 import { Folder } from "./folder.ts";
 
 /** A problem the person can understand and fix. */
 export class Refused extends Error {}
 
-const MAX_CHAIN = 6; // Work passed from agent to agent stops here, so it can't go around forever.
+const MAX_CHAIN = 4; // Work passed from agent to agent stops here, so it can't go around forever.
 const now = () => new Date().toISOString();
 const need = <T>(value: T | undefined | null | false | "", message: string): T => {
   if (!value) throw new Refused(message);
@@ -34,6 +34,8 @@ export class Office {
       run.costs.push({ at: now(), usd: run.maxCostUsd }); // The real cost is unknown, so count the most it could be.
       this.save(run);
     }
+    // Employees used to answer each other in the forum. Answers still in line from then are dropped.
+    for (const run of this.company().runs.filter((r) => r.kind === "discuss" && r.status === "next")) this.save({ ...run, status: "stopped", finishedAt: now() });
   }
 
   company(): Company { return readCompany(this.folder.read()); }
@@ -45,14 +47,14 @@ export class Office {
 
   // ---- Starting work
 
-  start(jobId: string, trigger: Trigger = { by: "you" }, request = "", depth = 0) {
+  start(jobId: string, trigger: Trigger = { by: "you" }, request = "", depth = 0, more: Partial<Run> = {}) {
     const c = this.company();
     const job = need(c.jobs.find((j) => j.id === jobId), "This job doesn't exist.");
     need(c.employees.some((e) => e.id === job.employee), "Nobody owns this job. Choose an employee for it.");
     if (job.ask && !request) throw new Refused(job.ask);
     const run = this.newRun({
       job: job.id, title: job.title, employee: job.employee, trigger, request, depth,
-      autonomy: job.autonomy, instructions: job.instructions, maxCostUsd: job.maxCostUsd,
+      autonomy: job.autonomy, instructions: job.instructions, maxCostUsd: job.maxCostUsd, ...more,
     });
     if (job.autonomy === "human") this.wait(run, "human", "");
     else this.save(run);
@@ -107,13 +109,15 @@ export class Office {
       }
       run.draft = answer.work;
       run.handoffs = answer.handoffs;
+      run.sendBack = run.trigger.wrapUp ? answer.sendBack ?? [] : undefined;
       run.redo = run.checked = false;
       run.resultBy = undefined;
       this.speak(run, answer);
-      if (run.kind === "job") {
-        if (answer.status === "check") return this.wait(run, "check", "");
-        if (run.autonomy === "review" || run.autonomy === "prepare") return this.wait(run, run.autonomy, "");
-      }
+      if (answer.status === "check") return this.wait(run, "check", "");
+      if (run.autonomy === "prepare") return this.wait(run, "prepare", "");
+      // "review" lets the employee say if this one matters enough to ask. When it doesn't say, the app asks.
+      if (run.autonomy === "always" || (run.autonomy === "review" && answer.needsYes !== false)) return this.wait(run, "review", "");
+      run.unread = true;
       this.finish(run, "employee");
     } catch (e) {
       if (stop.signal.aborted) return;
@@ -121,6 +125,7 @@ export class Office {
       run.finishedAt = now();
       run.error = e instanceof Error ? e.message : String(e);
       this.save(run);
+      this.wrapUp(run);
     }
   }
 
@@ -132,21 +137,22 @@ export class Office {
     run.rules = given;
     this.save(run);
     try {
-      const { value, costUsd } = await this.brain({
-        model: c.model, system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
-        web: run.kind === "job", maxCostUsd: run.maxCostUsd, signal,
+      const { value, costUsd, searches } = await this.brain({
+        effort: "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
+        web: webFor(c, run), maxCostUsd: run.maxCostUsd, signal,
+        onDepth: (depth) => { run.went = depth; },
         onActivity: (kind, text) => {
           if (signal.aborted) return;
           run.activity.push({ at: now(), kind, text });
           this.save(run);
         },
       });
-      if (!signal.aborted) run.costs.push({ at: now(), usd: costUsd });
+      if (!signal.aborted) run.costs.push({ at: now(), usd: costUsd, searches });
       const a = value as Answer;
       const seen = new Set(given.map((r) => r.number));
       const decisions = (a.decisions ?? []).slice(0, 8).map((d) => ({ ...d, rules: (d.rules ?? []).filter((n) => seen.has(n)) }));
       run.decisions = run.redo ? decisions : [...run.decisions, ...decisions];
-      if (a.status !== "question" && !(run.kind === "discuss" ? a.reply : a.work)?.trim()) throw new Error("It finished without delivering anything.");
+      if (a.status !== "question" && !a.work?.trim()) throw new Error("It finished without delivering anything.");
       return { ...a, handoffs: a.handoffs ?? [], posts: a.posts ?? [], rules: a.rules ?? [] };
     } catch (e) {
       if (e instanceof AgentError && !signal.aborted) run.costs.push({ at: now(), usd: e.costUsd });
@@ -167,26 +173,55 @@ export class Office {
     run.finishedAt = now();
     run.waiting = undefined;
     const c = this.company();
-    const passOn = (job: Job | undefined, trigger: Trigger, request: string) => {
+    const passOn = (job: Job | undefined, trigger: Trigger, request: string, more?: Partial<Run>) => {
       const name = c.employees.find((e) => e.id === job?.employee)?.name;
       const problem = !job || !name ? "that job doesn't exist"
         : job.employee === run.employee ? "it was for the same employee"
           : !canTalk(c, run.employee, job.employee) ? `the org chart doesn't connect them`
             : run.depth >= MAX_CHAIN ? "this chain of work got too long" : "";
       if (problem) run.activity.push({ at: now(), kind: "app", text: `The app stopped a handoff${name ? ` to ${name}` : ""}, because ${problem}` });
-      return problem ? undefined : () => this.start(job!.id, trigger, request, run.depth + 1);
+      return problem ? undefined : () => this.start(job!.id, trigger, request, run.depth + 1, more);
     };
-    const starts = run.kind === "job" ? run.handoffs.slice(0, 5).map((h) =>
-      passOn(c.jobs.find((j) => j.id === h.job), { by: "employee", employee: run.employee, run: run.id, reportBack: h.reportBack }, str(h.request) || run.title)) : [];
-    if (run.trigger.by === "employee" && run.trigger.reportBack) {
-      const asked = c.runs.find((r) => r.id === run.trigger.run);
-      const me = c.employees.find((e) => e.id === run.employee)?.name;
-      starts.push(passOn(c.jobs.find((j) => j.id === asked?.job), { by: "employee", employee: run.employee, run: run.id },
-        `${me} finished "${run.title}", which you asked for. Decide what comes next. Don't ask for the same work again.\n\nThe result:\n${run.result}`));
+    const starts = run.handoffs.slice(0, 5).map((h) =>
+      passOn(c.jobs.find((j) => j.id === h.job), { by: "employee", employee: run.employee, run: run.id, reportBack: h.reportBack }, str(h.request) || run.title));
+    // A colleague's work can go back once, so checking can't become an endless loop.
+    for (const { work, missing } of run.trigger.wrapUp ? (run.sendBack ?? []).slice(0, 5) : []) {
+      const old = c.runs.find((r) => r.id === work && r.status === "done" && r.trigger.run === run.trigger.run && r.trigger.reportBack && !r.trigger.back);
+      if (!old || !str(missing) || c.runs.some((r) => r.trigger.back === old.id)) continue;
+      const begin = passOn(c.jobs.find((j) => j.id === old.job), { by: "employee", employee: run.employee, run: run.id, reportBack: true, back: old.id },
+        `${old.request}\n\nI checked your work, and this is missing: ${str(missing)}`, { draft: old.result, redo: true });
+      if (!begin) continue;
+      starts.push(begin);
+      this.save({ ...old, unread: undefined }); // The person gets the better version instead.
     }
+    // Asking for results is only half of the job. The person reads the end of it.
+    if (starts.some((begin, i) => begin && (i >= run.handoffs.slice(0, 5).length || run.handoffs[i].reportBack))) run.unread = undefined;
     this.save(run);
     for (const begin of starts) begin?.();
-    if (run.kind === "discuss" && run.nextUp?.length) this.discuss(run.post!, run.nextUp);
+    this.wrapUp(run);
+  }
+
+  /** When everyone who was asked has finished, whoever asked gets all the results at once. */
+  private wrapUp(last: Run) {
+    if (!last.trigger.reportBack) return;
+    const c = this.company();
+    const asked = c.runs.find((r) => r.id === last.trigger.run);
+    const helpers = c.runs.filter((r) => r.trigger.reportBack && r.trigger.run === asked?.id).reverse();
+    if (!asked || helpers.some((r) => ["next", "working", "waiting"].includes(r.status)) || !helpers.some((r) => r.status === "done")) return;
+    if (c.runs.some((r) => r.trigger.wrapUp && r.trigger.run === asked.id)) return;
+    if (asked.depth + 2 > MAX_CHAIN || !c.jobs.some((j) => j.id === asked.job)) return;
+    const name = (id: string) => c.employees.find((e) => e.id === id)?.name ?? "A colleague";
+    const results = helpers.map((r) => (r.status === "done"
+      ? `${name(r.employee)} finished "${r.title}" (work id: ${r.id}).\nYou had asked: ${r.request.slice(0, 1000)}\n${r.result!.length > 6000 ? `${r.result!.slice(0, 6000)}\n[cut here]` : r.result}`
+      : `${name(r.employee)} couldn't finish "${r.title}".`));
+    const second = asked.trigger.wrapUp;
+    this.start(asked.job, { by: "employee", employee: last.employee, run: asked.id, wrapUp: true }, [
+      second ? `The work you sent back is here again. Don't send it back a second time: finish now, and tell the person if something is still missing.`
+        : `Everyone you asked has finished. First check each result against what you asked for. If one can't be used without something essential, send it back with "sendBack" and say exactly what is missing. That costs money and works only once for each result, so don't do it for small improvements.`,
+      `Then use the results to finish your job, and tell the person what matters in a few lines. They can open each result themselves, so don't repeat it. Decide what comes next: usually nothing. Give new work only if the job asks for a next step.`,
+      ...(second ? [`What you wrote before:\n${asked.result}`] : []),
+      `The results:\n\n${results.join("\n\n---\n\n")}`,
+    ].join("\n\n"), asked.depth + 2);
   }
 
   // ---- The person's answers
@@ -233,15 +268,16 @@ export class Office {
     run.waiting = undefined;
     run.finishedAt = now();
     this.save(run);
+    this.wrapUp(run);
     this.tick();
   }
 
-  /** Gives a new job a good name, and notices if it needs something from the person each time. Costs a fraction of a cent. */
+  /** Gives a new job a good name, and notices if it needs something from the person each time. Costs less than a cent. */
   private async nameJob(id: string, job: Omit<Job, "id">) {
     const text = { type: "string" };
     try {
       const { value } = await this.brain({
-        model: "claude-haiku-5-5", web: false, maxCostUsd: 0.02,
+        effort: "low", maxCostUsd: 0.02,
         system: "You name jobs in a small company. You only name them, and never do them.",
         prompt: `Someone wrote this job for an employee:\n\n${job.instructions}\n\nWrite both answers in the language the job is written in.`,
         schema: { type: "object", additionalProperties: false, required: ["title", "needs"], properties: {
@@ -277,16 +313,8 @@ export class Office {
   }
 
   private speak(run: Run, answer: Answer) {
-    let post = run.post;
-    if (run.kind === "discuss") {
-      const p = this.company().posts.find((x) => x.id === run.post);
-      if (p) this.folder.write(`forum/${p.id}.json`, { ...p, replies: [...p.replies, { by: run.employee, at: now(), text: str(answer.reply) }] });
-      run.draft = str(answer.reply);
-    } else {
-      const p = answer.posts[0];
-      if (p && str(p.title) && str(p.text)) post = this.post(run.employee, p.title, p.text);
-    }
-    if (run.kind === "discuss" && run.nextUp?.length) return;
+    const p = answer.posts[0];
+    const post = p && str(p.title) && str(p.text) ? this.post(run.employee, p.title, p.text) : undefined;
     for (const r of answer.rules.slice(0, 2)) {
       if (!str(r.text)) continue;
       this.addRule({ text: str(r.text, 1000), appliesTo: r.everyone ? "everyone" : [run.employee], by: run.employee, status: this.company().approveRules ? "proposed" : "active", post });
@@ -296,21 +324,8 @@ export class Office {
     const id = stamp();
     const post: Post = { id, by, at: now(), title: str(title, 200), text: str(text), replies: [] };
     this.folder.write(`forum/${id}.json`, post);
-    const c = this.company();
-    this.discuss(id, c.employees.map((e) => e.id).filter((e) => e !== by).slice(0, c.forumReplies));
     return id;
   }
-  /** Colleagues answer one after the other, so each one reads what the others said. */
-  private discuss(post: string, who: string[]) {
-    const [employee, ...nextUp] = who;
-    if (!employee) return;
-    this.save(this.newRun({
-      kind: "discuss", job: "forum", title: "Answer in the forum", employee, trigger: { by: "employee" }, instructions: "Read the post and answer it.",
-      maxCostUsd: 0.15, post, nextUp,
-    }));
-    this.tick();
-  }
-
   // ---- Everything the screen can ask for
 
   do(a: any): unknown {
@@ -320,12 +335,15 @@ export class Office {
       case "again": { const r = this.run(a.run); return this.start(r.job, { by: "you" }, r.request); }
       case "respond": return this.respond(a);
       case "stop": return this.stop(str(a.run));
+      case "read": {
+        for (const r of c.runs.filter((x) => x.unread && (a.run === "all" || x.id === a.run))) this.save({ ...r, unread: undefined });
+        return;
+      }
       case "saveRule": return this.saveRule(a);
       case "post": return this.post("you", need(str(a.title), "Give the post a title."), need(str(a.text), "Write the post first."));
       case "reply": {
         const p = need(c.posts.find((x) => x.id === a.post), "This post doesn't exist.");
         this.folder.write(`forum/${p.id}.json`, { ...p, replies: [...p.replies, { by: "you", at: now(), text: need(str(a.text), "Write your answer first.") }] });
-        if (a.askTeam) this.discuss(p.id, c.employees.map((e) => e.id).slice(0, c.forumReplies));
         return;
       }
       case "saveEmployee": {
@@ -382,8 +400,8 @@ export function cleanJob(j: any, employees: { id: string }[]): Omit<Job, "id"> {
   }
   return {
     title: str(j.title, 120) || titleFrom(instructions), employee: j.employee, instructions,
-    autonomy: ["auto", "review", "prepare", "human"].includes(j.autonomy) ? j.autonomy : "review",
-    maxCostUsd: money(j.maxCostUsd ?? 0.75, "The cost limit must be between US$0.01 and US$100."),
+    autonomy: ["auto", "review", "always", "prepare", "human"].includes(j.autonomy) ? j.autonomy : "review",
+    maxCostUsd: money(j.maxCostUsd ?? 0.5, "The cost limit must be between US$0.01 and US$100."),
     ...(str(j.ask) ? { ask: str(j.ask, 300) } : {}),
     ...(s?.time ? { schedule: { on: !!s.on, time: str(s.time, 5), days: (s.days ?? []).filter((d: unknown) => Number.isInteger(d) && (d as number) >= 0 && (d as number) < 7) } } : {}),
   };
@@ -397,9 +415,8 @@ export function cleanSettings(c: any, employees: { id: string }[]): Settings {
   try { new Intl.DateTimeFormat("en", { timeZone: c.timezone }); } catch { throw new Refused("This time zone doesn't exist."); }
   return {
     name: need(str(c.name, 80), "Give the company a name."), timezone: c.timezone, language: str(c.language, 60) || "English",
-    model: need(/^claude-[\w-]+$/.test(c.model) && c.model, "Choose a model."),
     dailyLimitUsd: money(c.dailyLimitUsd, "The daily limit must be between US$0.01 and US$100."),
     structure, ...(has(c.coordinator) ? { coordinator: c.coordinator } : {}), ...(has(c.director) ? { director: c.director } : {}),
-    approveRules: c.approveRules !== false, forumReplies: Math.min(5, Math.max(0, Math.round(Number(c.forumReplies ?? 2)) || 0)),
+    approveRules: c.approveRules !== false,
   };
 }

@@ -34,7 +34,10 @@ test("only the app's own page can change things", { timeout: 5000 }, async (t) =
 
 test("onboarding: suggest a team, change it, create it", async (t) => {
   const { url, post } = await open(t);
-  const team = await (await post("/api/suggest", { name: "Lume", about: "We sell lamps online", language: "English" })).json();
+  const lines = (await (await post("/api/suggest", { name: "Lume", about: "We sell lamps online", language: "English" })).text()).trim().split("\n").map((l) => JSON.parse(l));
+  assert.ok(lines.some((l) => l.soFar?.employees.length === 1), "people appear one by one");
+  assert.equal(lines.at(-2).soFar.jobs.length, 3);
+  const { team } = lines.at(-1);
   assert.equal(team.coordinator, "rosa");
   const draft = { ...team, name: "Lume Lâmpadas", about: "Lamps", language: "English", timezone: "America/Sao_Paulo", dailyLimitUsd: 2, approveRules: true };
   const { id } = await (await post("/api/companies", draft)).json();
@@ -63,7 +66,7 @@ test("files edited by hand: Windows line endings work, and a broken file is name
 /** Runs the real Agent SDK against a pretend Claude, to check the connection without spending money. */
 test("the Agent SDK gives back a structured answer, with only web tools and a way to say what it is doing", { timeout: 60000 }, async (t) => {
   const seen: any[] = [];
-  const work = { status: "done", question: "", work: "Real plumbing", decisions: [], handoffs: [], posts: [], reply: "", rules: [] };
+  const work = { status: "done", question: "", work: "Real plumbing", needsYes: false, sendBack: [], decisions: [], handoffs: [], posts: [], rules: [] };
   const api = createServer(async (req, res) => {
     let text = "";
     for await (const x of req) text += x;
@@ -71,10 +74,12 @@ test("the Agent SDK gives back a structured answer, with only web tools and a wa
     if (!req.url?.startsWith("/v1/messages") || req.url.includes("count_tokens")) { res.writeHead(404); return res.end("{}"); }
     seen.push(body);
     const tool = body.tools?.find((x: any) => x.name === "StructuredOutput");
-    const progress = body.tools?.find((x: any) => x.name === "mcp__desk__progress");
+    const progress = body.tools?.find((x: any) => x.name === "mcp__desk__plan");
     const said = JSON.stringify(body.messages);
-    const block = progress && !said.includes("tool_result")
-      ? { start: { type: "tool_use", id: "toolu_0", name: progress.name, input: {} }, delta: { type: "input_json_delta", partial_json: '{"step":"Looking at two sites"}' }, stop: "tool_use" }
+    const block = progress && said.includes("toolu_0") && !said.includes("toolu_s2")
+      ? { start: { type: "tool_use", id: said.includes("toolu_s1") ? "toolu_s2" : "toolu_s1", name: "WebSearch", input: {} }, delta: { type: "input_json_delta", partial_json: '{"query":"lamps"}' }, stop: "tool_use" }
+      : progress && !said.includes("tool_result")
+      ? { start: { type: "tool_use", id: "toolu_0", name: progress.name, input: {} }, delta: { type: "input_json_delta", partial_json: '{"plan":"Looking at two sites","depth":"quick"}' }, stop: "tool_use" }
       : tool && !said.includes("toolu_1")
       ? { start: { type: "tool_use", id: "toolu_1", name: tool.name, input: {} }, delta: { type: "input_json_delta", partial_json: JSON.stringify(work) }, stop: "tool_use" }
       : { start: { type: "text", text: "" }, delta: { type: "text_delta", text: "ok" }, stop: "end_turn" };
@@ -95,12 +100,15 @@ test("the Agent SDK gives back a structured answer, with only web tools and a wa
   for (const k of Object.keys(process.env)) if (/^(CLAUDE|ANTHROPIC)/.test(k)) delete process.env[k];
   Object.assign(process.env, { ANTHROPIC_BASE_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`, ANTHROPIC_API_KEY: "sk-ant-pretend", NO_PROXY: "127.0.0.1", CLAUDE_CONFIG_DIR: mkdtempSync(join(tmpdir(), "oz-config-")) });
   const steps: string[] = [];
-  const { value, costUsd } = await claude({ onActivity: (kind, text) => steps.push(`${kind}: ${text}`), model: "claude-sonnet-5-6", system: "You are Nina.", prompt: "Go", schema: answerSchema, web: true, maxCostUsd: 1 });
+  let partial = "";
+  const { value, costUsd } = await claude({ onActivity: (kind, text) => steps.push(`${kind}: ${text}`), onPartial: (json) => { partial = json; }, effort: "low", system: "You are Nina.", prompt: "Go", schema: answerSchema, web: { most: 5 }, maxCostUsd: 1 });
   assert.deepEqual(value, work);
-  assert.deepEqual(steps, ["step: Looking at two sites"]);
+  assert.deepEqual(steps, ["step: Looking at two sites", "search: lamps"]);
+  assert.deepEqual(JSON.parse(partial), work);
   assert.ok(costUsd > 0 && costUsd < 0.1, `cost was ${costUsd}`);
+  assert.match(JSON.stringify(seen.at(-1).messages), /You used all your searches/, "the app itself stops the second search");
   const main = seen.find((b) => b.tools?.length);
   // The placeholder does nothing. The SDK adds it by itself.
-  assert.deepEqual(main.tools.map((x: any) => x.name).filter((n: string) => n !== "DeferredToolPlaceholder").sort(), ["StructuredOutput", "WebFetch", "WebSearch", "mcp__desk__progress"]);
+  assert.deepEqual(main.tools.map((x: any) => x.name).filter((n: string) => n !== "DeferredToolPlaceholder").sort(), ["StructuredOutput", "WebFetch", "WebSearch", "mcp__desk__plan", "mcp__desk__progress"]);
   assert.match(JSON.stringify(main.system), /You are Nina/);
 });

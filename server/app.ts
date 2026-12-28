@@ -6,7 +6,7 @@ import { extname, join, normalize, sep } from "node:path";
 import { readCompany, slug, type Draft } from "../shared/model.ts";
 import type { Brain } from "./agent.ts";
 import { Office, Refused } from "./office.ts";
-import { createCompany, suggestTeam } from "./onboarding.ts";
+import { createCompany, suggestTeam, teamSoFar } from "./onboarding.ts";
 
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2",
@@ -72,7 +72,23 @@ export function createApp(o: Options) {
         if (area === "suggest") {
           const about = String(data.about ?? "").slice(0, 5000);
           if (about.trim().length < 10) throw new Refused("Say a little about the company first.");
-          return send(200, await suggestTeam(o.brain, { name: String(data.name ?? "").slice(0, 80), about, language: String(data.language ?? "English").slice(0, 60) }));
+          // The answer is sent line by line, so the screen can show the team while it's being put together.
+          const stop = new AbortController();
+          res.on("close", () => stop.abort());
+          res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
+          const line = (x: object) => { if (!res.writableEnded) res.write(`${JSON.stringify(x)}\n`); };
+          let last = "";
+          try {
+            line({ team: await suggestTeam(o.brain, {
+              name: String(data.name ?? "").slice(0, 80), about, language: String(data.language ?? "English").slice(0, 60),
+              change: String(data.change ?? "").slice(0, 1000), team: JSON.stringify(data.team ?? "").slice(0, 20000),
+            }, { signal: stop.signal, onPartial: (json) => {
+              const soFar = teamSoFar(json);
+              const now = JSON.stringify(soFar);
+              if (now !== last) { last = now; line({ soFar }); }
+            } }) });
+          } catch (e) { line({ error: e instanceof Error ? e.message : "Something went wrong." }); }
+          return void res.end();
         }
         if (area === "companies" && !id) return send(201, { id: createCompany(o.companies, data as Draft) });
         if (area === "companies" && action === "do") return send(200, { result: office(id).do(data) });
