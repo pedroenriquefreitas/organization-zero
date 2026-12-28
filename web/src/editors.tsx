@@ -1,8 +1,8 @@
 // Forms to change an employee, a job or a rule. Also used while creating a company.
 import { useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { COLORS, DAYS, SHAPES, type Autonomy, type Employee, type Job, type Rule } from "../../shared/model.ts";
-import { Dialog, Face, Field, Icon, LEVELS } from "./parts.tsx";
+import { AIS, below, bosses, COLORS, DAYS, reports, SHAPES, type Ai, type Autonomy, type Chart, type Employee, type Job, type Rule } from "../../shared/model.ts";
+import { Choice, Dialog, Face, Field, Icon, LEVELS } from "./parts.tsx";
 import { Write } from "./voice.tsx";
 
 const submit = (go: () => void) => (e: FormEvent) => { e.preventDefault(); go(); };
@@ -32,12 +32,42 @@ export function AboutButton({ about, className = "link", children }: { about: Ab
   );
 }
 
-export function EmployeeForm({ value, about, onSave, onClose, onRemove }: { value: Employee; about: About; onSave: (e: Employee) => void; onClose: () => void; onRemove?: () => void }) {
+type Place = Omit<Chart, "employees"> & { employees: Employee[]; ai?: Ai; leadAi?: Ai };
+/** Where someone stands in the team: if they lead others, who they report to, and who reports to them. */
+function PlaceInTeam({ e, chart, team, onChange, onTeam }: { e: Employee; chart: Place; team: string[]; onChange: (x: Partial<Employee>) => void; onTeam: (ids: string[]) => void }) {
+  const name = e.name || "this employee";
+  const called = (id: string) => chart.employees.find((x) => x.id === id)?.name ?? id;
+  const all = bosses(chart);
+  // The coordinator and the director have their place because of the structure.
+  if (e.id && chart.structure !== "direct" && chart.structure !== "open" && (e.id === chart.coordinator || (chart.structure === "director" && e.id === chart.director))) {
+    return <p className="soft">{name} leads the whole team. To choose someone else, change how the team works together.</p>;
+  }
+  const usual = chart.structure === "coordinator" || chart.structure === "director" ? chart.coordinator : undefined;
+  const under = e.id ? below(chart, e.id) : [];
+  const above: string[] = [];
+  for (let up = e.manager ?? usual; up && up !== "you" && !above.includes(up); up = all[up]) above.push(up);
+  const managers = chart.employees.filter((x) => x.leads && x.id !== e.id && x.id !== usual && !under.includes(x.id) && !team.includes(x.id));
+  const possible = chart.employees.filter((x) => x.id !== e.id && x.id !== usual && !(chart.structure === "director" && x.id === chart.director) && !above.includes(x.id));
+  return (
+    <>
+      <Choice label="Their place in the team" value={e.leads ? "manager" : "specialist"} onChange={(v) => onChange({ leads: v === "manager" })}
+        options={[["specialist", "Specialist", `Does the work. Uses ${AIS[chart.ai ?? "deepseek"].name}.`], ["manager", "Manager", `Gives work to their own people, checks it, and brings back one result. Uses ${AIS[chart.leadAi ?? "claude"].name}.`]]} />
+      {(managers.length > 0 || e.manager) && <Field label="Who they report to"><select value={managers.some((x) => x.id === e.manager) ? e.manager : ""} onChange={(x) => onChange({ manager: x.target.value || undefined })}>
+        <option value="">{usual ? `${called(usual)}, who coordinates` : chart.structure === "open" ? "Nobody. They talk with everyone" : "You"}</option>
+        {managers.map((x) => <option key={x.id} value={x.id}>{x.name}, {x.role}</option>)}</select></Field>}
+      {e.leads && possible.length > 0 && <fieldset><legend>Who reports to {name}</legend><div className="row">{possible.map((x) => (
+        <button type="button" key={x.id} className="chip" aria-pressed={team.includes(x.id)} onClick={() => onTeam(team.includes(x.id) ? team.filter((i) => i !== x.id) : [...team, x.id])}>{x.name}</button>))}</div></fieldset>}
+    </>
+  );
+}
+
+export function EmployeeForm({ value, about, chart, onSave, onClose, onRemove }: { value: Employee; about: About; chart: Place; /** "team" is who reports to them, when they are a manager. */ onSave: (e: Employee, team: string[]) => void; onClose: () => void; onRemove?: () => void }) {
   const [e, set] = useState(value);
+  const [team, setTeam] = useState(value.id && value.leads ? reports(chart, value.id) : []);
   const [sure, setSure] = useState(false);
   return (
     <Dialog title={value.id ? `Edit ${value.name}` : "New employee"} onClose={onClose}>
-      <form onSubmit={submit(() => onSave(e))}>
+      <form onSubmit={submit(() => onSave(e, e.leads ? team : []))}>
         <div className="looks">
           <Face e={e} size={92} />
           <div>
@@ -47,6 +77,7 @@ export function EmployeeForm({ value, about, onSave, onClose, onRemove }: { valu
         </div>
         <Field label="Name"><input required maxLength={60} value={e.name} onChange={(x) => set({ ...e, name: x.target.value })} /></Field>
         <Field label="Role"><input required maxLength={80} value={e.role} placeholder="Writer" onChange={(x) => set({ ...e, role: x.target.value })} /></Field>
+        <PlaceInTeam e={e} chart={chart} team={team} onChange={(x) => set({ ...e, ...x })} onTeam={setTeam} />
         <AboutButton about={about} className="knows"><span><b>{e.name || "This employee"} already knows about {about.name}</b><small>{about.text}</small></span><em>Read or edit</em></AboutButton>
         <Field label={`Only about ${e.name || "this employee"}`} hint="How they work and talk, and what only they need to know. Don’t repeat what the company is. Things they must always do are better as rules.">
           <Write rows={6} value={e.instructions} placeholder="You are careful and friendly. You…" onText={(text) => set({ ...e, instructions: text })} /></Field>

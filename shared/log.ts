@@ -1,5 +1,5 @@
 // What happened in the company, as short lines in order. The terminal shows them, live or from a recorded day.
-import type { Company, Run } from "./model.ts";
+import { askedFor, outcome, type Company, type Run } from "./model.ts";
 
 export type Line = { at: string; who: string; text: string; open: string; tone?: "step" | "good" | "bad" | "you" };
 
@@ -28,7 +28,8 @@ export function logOf(c: Company, max = 200): Line[] {
     if (r.waiting) add(r.waiting.at, { question: `Has a question for you: ${r.waiting.text}`, check: "Wants you to look before going on", review: "Finished and needs your yes", prepare: "Prepared everything. Your turn", human: `Only you can do this: ${r.title}` }[r.waiting.kind], "you");
     if (r.status === "done") {
       add(r.finishedAt, r.kind === "discuss" ? "Answered in the forum" : `Done: ${r.title}`, "good");
-      if (r.trigger.reportBack) add(r.finishedAt, `Gave the result to ${name(c.runs.find((x) => x.id === r.trigger.run)?.employee)}`);
+      const mine = askedFor(c, r);
+      if (mine.trigger.reportBack && outcome(c, mine)?.id === r.id) add(r.finishedAt, `Gave the result to ${name(c.runs.find((x) => x.id === mine.trigger.run)?.employee)}`);
     }
     if (r.status === "failed") add(r.finishedAt, `Couldn't finish: ${r.error}`, "bad");
     if (r.status === "stopped") add(r.finishedAt, `Cancelled: ${r.title}`, "bad");

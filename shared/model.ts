@@ -27,7 +27,11 @@ export type DataField = { path: string; type: string; open: boolean; personal?: 
 export type Collection = { name: string; count: number; open: boolean; fields: DataField[] };
 export type Database = { name: string; collections: Collection[] };
 
-export type Employee = { id: string; name: string; role: string; color: string; shape: string; instructions: string };
+export type Employee = { id: string; name: string; role: string; color: string; shape: string; instructions: string;
+  /** A manager: gives work to the people below, and checks it. */
+  leads?: boolean;
+  /** The manager they report to. Without one, they report to the coordinator, or to the person. */
+  manager?: string };
 export type Schedule = { on: boolean; days: number[]; time: string };
 export type Job = {
   id: string; title: string; employee: string; autonomy: Autonomy; maxCostUsd: number;
@@ -105,7 +109,7 @@ export function parseCard(source: string) {
 }
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 export const writeCard = (e: Omit<Employee, "id">) =>
-  `---\nname: ${oneLine(e.name)}\nrole: ${oneLine(e.role)}\ncolor: ${e.color}\nshape: ${e.shape}\n---\n${e.instructions.trim()}\n`;
+  `---\nname: ${oneLine(e.name)}\nrole: ${oneLine(e.role)}\ncolor: ${e.color}\nshape: ${e.shape}${e.leads ? "\nlevel: manager" : ""}${e.manager ? `\nreports to: ${oneLine(e.manager)}` : ""}\n---\n${e.instructions.trim()}\n`;
 
 /** Version 0.2 kept a job as a list of steps. This reads those files as plain instructions. */
 function fromSteps(x: any) {
@@ -147,7 +151,7 @@ export function readCompany(files: Files): Company {
     ...(files["database.json"] ? { database: read("database.json", (t) => JSON.parse(t) as Database) } : {}),
     employees: all("employees", ".md", (t, id) => {
       const { fields: f, body } = parseCard(t);
-      return { id, name: f.name || id, role: f.role ?? "", color: f.color || "blue", shape: f.shape || "box", instructions: body };
+      return { id, name: f.name || id, role: f.role ?? "", color: f.color || "blue", shape: f.shape || "box", instructions: body, ...(f.level === "manager" ? { leads: true } : {}), ...(f["reports to"] ? { manager: f["reports to"] } : {}) };
     }),
     jobs: all("jobs", ".json", (t, id) => ({ autonomy: "review" as const, maxCostUsd: 0.75, ...fromSteps(JSON.parse(t)), id } as Job)),
     rules: all("rules", ".json", (t) => JSON.parse(t) as Rule).sort((a, b) => a.number - b.number),
@@ -159,29 +163,61 @@ export function readCompany(files: Files): Company {
 export const rulesFor = (c: Company, employee: string) =>
   c.rules.filter((r) => r.status === "active" && (r.appliesTo === "everyone" || r.appliesTo.includes(employee)));
 
-/** The lines of the org chart. "you" is the person. */
-export function links(c: Pick<Company, "structure" | "coordinator" | "director"> & { employees: { id: string }[] }): [string, string][] {
+export type Chart = Pick<Company, "structure" | "coordinator" | "director"> & { employees: { id: string; leads?: boolean; manager?: string }[] };
+/** The coordinator, and the director above, when the team really has them. */
+function top(c: Chart) {
   const ids = c.employees.map((e) => e.id);
   const { coordinator: lead, director } = c;
-  if (c.structure === "coordinator" && lead && ids.includes(lead)) {
-    return [["you", lead], ...ids.filter((i) => i !== lead).map((i): [string, string] => [lead, i])];
-  }
-  if (c.structure === "director" && lead && director && lead !== director && ids.includes(lead) && ids.includes(director)) {
-    return [["you", director], [director, lead], ...ids.filter((i) => i !== lead && i !== director).map((i): [string, string] => [lead, i])];
-  }
-  const mine = ids.map((i): [string, string] => ["you", i]);
-  if (c.structure !== "open") return mine;
-  return [...mine, ...ids.flatMap((a, n) => ids.slice(n + 1).map((b): [string, string] => [a, b]))];
+  if (c.structure === "coordinator" && lead && ids.includes(lead)) return { lead };
+  if (c.structure === "director" && lead && director && lead !== director && ids.includes(lead) && ids.includes(director)) return { lead, director };
+  return {};
 }
-/** The coordinator and the director, when the team has them. */
-export const leaders = (c: Pick<Company, "structure" | "coordinator" | "director">) => (c.structure === "direct" ? [] : [c.coordinator, c.structure === "director" ? c.director : undefined].filter((x) => x !== undefined));
+/** Who each employee reports to: "you", or the id of whoever leads them. A manager who isn't there or no longer leads doesn't count. */
+export function bosses(c: Chart): Record<string, string> {
+  const { lead, director } = top(c);
+  const usual = lead ?? "you";
+  const chosen = (id: string) => {
+    if (id === lead || id === director) return;
+    const { manager } = c.employees.find((e) => e.id === id)!;
+    return manager === lead || c.employees.some((e) => e.id === manager && e.leads) ? manager : undefined;
+  };
+  return Object.fromEntries(c.employees.map(({ id }) => {
+    if (id === director) return [id, "you"];
+    if (id === lead) return [id, director ?? "you"];
+    // Two people can't lead each other, not even through somebody else.
+    const seen: string[] = [];
+    for (let up = chosen(id); up && !seen.includes(up); up = chosen(up)) seen.push(up);
+    return [id, seen.length && !seen.includes(id) ? seen[0] : usual];
+  }));
+}
+/** The people right below someone. */
+export const reports = (c: Chart, id: string) => { const all = bosses(c); return c.employees.map((e) => e.id).filter((e) => all[e] === id); };
+/** Everyone below someone, on any level. */
+export const below = (c: Chart, id: string): string[] => reports(c, id).flatMap((x) => [x, ...below(c, x)]);
+/** How many levels the chart has under the person. */
+export const levels = (c: Chart, from = "you"): number => Math.max(0, ...reports(c, from).map((x) => 1 + levels(c, x)));
+
+/** The lines of the org chart, from the top. "you" is the person. */
+export function links(c: Chart): [string, string][] {
+  const lines = (from: string): [string, string][] => { const under = reports(c, from); return [...under.map((i): [string, string] => [from, i]), ...under.flatMap(lines)]; };
+  if (c.structure !== "open") return lines("you");
+  const free = reports(c, "you");
+  return [...lines("you"), ...free.flatMap((a, n) => free.slice(n + 1).map((b): [string, string] => [a, b]))];
+}
+export const canTalk = (c: Chart, a: string, b: string) =>
+  links(c).some(([x, y]) => (x === a && y === b) || (x === b && y === a));
+/** Everyone who leads others: the coordinator, the director and the managers. */
+export const leaders = (c: Chart) => c.employees.filter((e) => e.leads || (c.structure !== "direct" && e.id === c.coordinator) || (c.structure === "director" && e.id === c.director)).map((e) => e.id);
+/** The job a manager starts with, so colleagues have a way to give work to their team. */
+export const leadJob = (e: { id: string; name: string }): Omit<Job, "id"> => ({
+  title: "Lead the team", employee: e.id, autonomy: "auto", maxCostUsd: 0.5, ask: `What should ${e.name}’s team work on?`,
+  instructions: "Take what you were asked for, and decide who on your team does which part. Give each one a clear piece of work and ask them to report back. Then check what they bring, and deliver one complete result.",
+});
 /** Which AI an employee uses for this work. What comes out of the database never goes to DeepSeek. */
 export function aiFor(c: Company, employee: string, data?: boolean): Ai {
   const ai = leaders(c).includes(employee) ? c.leadAi : c.ai;
   return data && ai === "deepseek" ? "claude" : ai;
 }
-export const canTalk = (c: Company, a: string, b: string) =>
-  links(c).some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 
 export function clock(timezone: string, date: Date) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
@@ -226,6 +262,18 @@ export function rootOf(c: Company, run: Run): Run {
     top = above;
   }
   return top;
+}
+/** The work someone was asked for, also when this run is about checking what their team brought. */
+export function askedFor(c: Company, run: Run): Run {
+  const up = run.trigger.wrapUp && c.runs.find((r) => r.id === run.trigger.run);
+  return up ? askedFor(c, up) : run;
+}
+/** What came out of a piece of work, after everyone below brought their part. Undefined while somebody is still working on it. */
+export function outcome(c: Company, run: Run): Run | undefined {
+  if (["next", "working", "waiting"].includes(run.status)) return;
+  const checked = c.runs.find((r) => r.trigger.wrapUp && r.trigger.run === run.id);
+  if (checked) return outcome(c, checked);
+  return c.runs.every((r) => !(r.trigger.reportBack && r.trigger.run === run.id) || outcome(c, r)) ? run : undefined;
 }
 /** What this job usually costs, with all the work it led to, from its last three finished runs. */
 export function usualCost(c: Company, job: Job) {

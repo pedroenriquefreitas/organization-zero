@@ -1,8 +1,8 @@
 // The org chart: who talks to whom, and what is moving between them right now.
-import { links, type Employee, type Structure } from "../../shared/model.ts";
+import { levels, links, reports, type Employee, type Structure } from "../../shared/model.ts";
 import { colorOf, Face, You } from "./parts.tsx";
 
-type Team = { employees: Employee[]; structure: Structure; coordinator?: string; director?: string };
+export type Team = { employees: Employee[]; structure: Structure; coordinator?: string; director?: string };
 export const STRUCTURES: [Structure, string, string][] = [
   ["coordinator", "One coordinator", "You talk to one employee, who organizes the others. One conversation for you, but if the coordinator misunderstands, everyone does."],
   ["direct", "You talk to each one", "Nothing gets lost on the way to you. As the team grows, you become the bottleneck."],
@@ -10,7 +10,26 @@ export const STRUCTURES: [Structure, string, string][] = [
   ["director", "A director on top", "A director sets priorities and a coordinator organizes the work. You stay out of the details, but news takes longer to reach you."],
 ];
 
+/** With managers, each one stands above their own people. Everybody at the end of a line gets the same width. */
+function tree(t: Team): Record<string, [number, number]> {
+  const ends = (id: string): number => reports(t, id).reduce((n, x) => n + ends(x), 0) || 1;
+  const wide = 100 / ends("you"), deep = levels(t);
+  const at: Record<string, [number, number]> = {};
+  const put = (id: string, left: number, level: number) => {
+    const under = reports(t, id);
+    let x = left;
+    for (const e of under) { put(e, x, level + 1); x += ends(e) * wide; }
+    const middle = under.length ? (at[under[0]][0] + at[under.at(-1)!][0]) / 2 : left + wide / 2;
+    // Where everyone talks, the people at the top stand in a curve, so the lines between them can be told apart.
+    const bend = t.structure === "open" && level === 1 ? (middle - 50) ** 2 / 200 : 0;
+    at[id] = [middle, 9 + level * (77 / deep) + bend];
+  };
+  put("you", 0, 0);
+  return at;
+}
+
 function places(t: Team): Record<string, [number, number]> {
+  if (levels(t) > { direct: 1, open: 1, coordinator: 2, director: 3 }[t.structure]) return tree(t);
   const ids = t.employees.map((e) => e.id);
   const spread = (list: string[], y: number, gap: number) => {
     const perRow = list.length > 5 ? Math.ceil(list.length / 2) : list.length;
@@ -48,7 +67,7 @@ export function OrgChart({ team, chosen, onChoose, onYou, needsYou = 0, working 
   const at = places(team);
   const lines = links(team);
   return (
-    <div className={`org ${small ? "small" : ""}`}>
+    <div className={`org ${small ? "small" : ""}`} style={levels(team) > 2 ? { minHeight: (levels(team) + 1) * (small ? 104 : 124) } : undefined}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         {lines.map(([a, b]) => <path key={a + b} className={moving.some(([x, y]) => (x === a && y === b) || (x === b && y === a)) ? "hot" : ""} d={`M${at[a]}L${at[b]}`} />)}
       </svg>

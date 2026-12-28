@@ -1,7 +1,7 @@
 // Runs a company: who works on what, when to stop for the person, and what happens after each answer.
 import type { Desk } from "./database.ts";
 import {
-  aiFor, AIS, canTalk, clock, overLimit, readCompany, ruleFrom, rulesFor, slug, titleFrom, writeCard,
+  aiFor, AIS, askedFor, canTalk, clock, leadJob, levels, outcome, overLimit, readCompany, ruleFrom, rulesFor, slug, titleFrom, writeCard,
   type Ai, type Company, type Database, type Employee, type Job, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { AgentError, answerSchema, promptFor, systemFor, webFor, type Answer, type Brain } from "./agent.ts";
@@ -10,7 +10,8 @@ import { Folder } from "./folder.ts";
 /** A problem the person can understand and fix. */
 export class Refused extends Error {}
 
-const MAX_CHAIN = 4; // Work passed from agent to agent stops here, so it can't go around forever.
+/** Work passed from agent to agent stops here, so it can't go around forever. Each level of managers needs two steps more: down and back up. */
+const maxChain = (c: Company) => 4 + 2 * Math.max(0, levels(c) - (c.structure === "open" ? 1 : 2));
 const now = () => new Date().toISOString();
 const need = <T>(value: T | undefined | null | false | "", message: string): T => {
   if (!value) throw new Refused(message);
@@ -190,21 +191,22 @@ export class Office {
       const problem = !job || !name ? "that job doesn't exist"
         : job.employee === run.employee ? "it was for the same employee"
           : !canTalk(c, run.employee, job.employee) ? `the org chart doesn't connect them`
-            : run.depth >= MAX_CHAIN ? "this chain of work got too long" : "";
+            : run.depth >= maxChain(c) ? "this chain of work got too long" : "";
       if (problem) run.activity.push({ at: now(), kind: "app", text: `The app stopped a handoff${name ? ` to ${name}` : ""}, because ${problem}` });
       return problem ? undefined : () => this.start(job!.id, trigger, request, run.depth + 1, more);
     };
     const starts = run.handoffs.slice(0, 5).map((h) =>
       passOn(c.jobs.find((j) => j.id === h.job), { by: "employee", employee: run.employee, run: run.id, reportBack: h.reportBack }, str(h.request) || run.title));
     // A colleague's work can go back once, so checking can't become an endless loop.
-    for (const { work, missing } of run.trigger.wrapUp ? (run.sendBack ?? []).slice(0, 5) : []) {
+    for (const { work, missing } of run.trigger.wrapUp && run.depth + 2 <= maxChain(c) ? (run.sendBack ?? []).slice(0, 5) : []) {
       const old = c.runs.find((r) => r.id === work && r.status === "done" && r.trigger.run === run.trigger.run && r.trigger.reportBack && !r.trigger.back);
-      if (!old || !str(missing) || c.runs.some((r) => r.trigger.back === old.id)) continue;
+      const last = old && outcome(c, old);
+      if (!old || !last || !str(missing) || c.runs.some((r) => r.trigger.back === old.id)) continue;
       const begin = passOn(c.jobs.find((j) => j.id === old.job), { by: "employee", employee: run.employee, run: run.id, reportBack: true, back: old.id },
-        `${old.request}\n\nI checked your work, and this is missing: ${str(missing)}`, { draft: old.result, redo: true });
+        `${old.request}\n\nI checked your work, and this is missing: ${str(missing)}`, { draft: last.result, redo: true });
       if (!begin) continue;
       starts.push(begin);
-      this.save({ ...old, unread: undefined }); // The person gets the better version instead.
+      this.save({ ...last, unread: undefined }); // The person gets the better version instead.
     }
     // Asking for results is only half of the job. The person reads the end of it.
     if (starts.some((begin, i) => begin && (i >= run.handoffs.slice(0, 5).length || run.handoffs[i].reportBack))) run.unread = undefined;
@@ -213,24 +215,29 @@ export class Office {
     this.wrapUp(run);
   }
 
-  /** When everyone who was asked has finished, whoever asked gets all the results at once. */
-  private wrapUp(last: Run) {
-    if (!last.trigger.reportBack) return;
+  /** When everyone who was asked has finished, whoever asked gets all the results at once. Then it goes on to whoever asked them. */
+  private wrapUp(last: Run): void {
     const c = this.company();
-    const asked = c.runs.find((r) => r.id === last.trigger.run);
-    const helpers = c.runs.filter((r) => r.trigger.reportBack && r.trigger.run === asked?.id).reverse();
-    if (!asked || helpers.some((r) => ["next", "working", "waiting"].includes(r.status)) || !helpers.some((r) => r.status === "done")) return;
-    if (c.runs.some((r) => r.trigger.wrapUp && r.trigger.run === asked.id)) return;
-    if (asked.depth + 2 > MAX_CHAIN || !c.jobs.some((j) => j.id === asked.job)) return;
-    const name = (id: string) => c.employees.find((e) => e.id === id)?.name ?? "A colleague";
-    const results = helpers.map((r) => (r.status === "done"
-      ? `${name(r.employee)} finished "${r.title}" (work id: ${r.id}).\nYou had asked: ${r.request.slice(0, 1000)}\n${r.result!.length > 6000 ? `${r.result!.slice(0, 6000)}\n[cut here]` : r.result}`
+    const mine = askedFor(c, last);
+    const asked = mine.trigger.reportBack && c.runs.find((r) => r.id === mine.trigger.run);
+    if (!asked || c.runs.some((r) => r.trigger.wrapUp && r.trigger.run === asked.id)) return;
+    const helpers = c.runs.filter((r) => r.trigger.reportBack && r.trigger.run === asked.id).reverse().map((r) => ({ r, end: outcome(c, r) }));
+    if (helpers.some((h) => !h.end)) return;
+    // Nothing to put together: what this employee already delivered stands.
+    if (!helpers.some((h) => h.end!.status === "done") || asked.depth + 2 > maxChain(c) || !c.jobs.some((j) => j.id === asked.job)) return this.wrapUp(asked);
+    const name = (id?: string) => c.employees.find((e) => e.id === id)?.name ?? "A colleague";
+    const results = helpers.map(({ r, end }) => (end!.status === "done"
+      ? `${name(r.employee)} finished "${r.title}" (work id: ${r.id}).\nYou had asked: ${r.request.slice(0, 1000)}\n${end!.result!.length > 6000 ? `${end!.result!.slice(0, 6000)}\n[cut here]` : end!.result}`
       : `${name(r.employee)} couldn't finish "${r.title}".`));
     const second = asked.trigger.wrapUp;
-    this.start(asked.job, { by: "employee", employee: last.employee, run: asked.id, wrapUp: true }, [
-      second ? `The work you sent back is here again. Don't send it back a second time: finish now, and tell the person if something is still missing.`
+    const first = askedFor(c, asked);
+    const boss = first.trigger.reportBack ? name(first.trigger.employee) : undefined;
+    this.start(asked.job, { by: "employee", employee: mine.employee, run: asked.id, wrapUp: true }, [
+      second ? `The work you sent back is here again. Don't send it back a second time: finish now, and say it if something is still missing.`
         : `Everyone you asked has finished. First check each result against what you asked for. If one can't be used without something essential, send it back with "sendBack" and say exactly what is missing. That costs money and works only once for each result, so don't do it for small improvements.`,
-      `Then use the results to finish your job, and tell the person what matters in a few lines. They can open each result themselves, so don't repeat it. Decide what comes next: usually nothing. Give new work only if the job asks for a next step.`,
+      boss ? `Then use the results to finish what ${boss} asked you for. ${boss} reads only what you write, not your team's results, so put in everything they need, with the sources. Give new work only if something essential is missing.`
+        : `Then use the results to finish your job, and tell the person what matters in a few lines. They can open each result themselves, so don't repeat it. Decide what comes next: usually nothing. Give new work only if the job asks for a next step.`,
+      ...(first.request ? [`What you were asked for:\n${first.request}`] : []),
       ...(second ? [`What you wrote before:\n${asked.result}`] : []),
       `The results:\n\n${results.join("\n\n---\n\n")}`,
     ].join("\n\n"), asked.depth + 2);
@@ -372,7 +379,17 @@ export class Office {
         const e = a.employee as Employee;
         need(str(e?.name), "Give the employee a name.");
         const id = c.employees.some((x) => x.id === e.id) ? e.id : slug(e.name, c.employees.map((x) => x.id));
-        this.folder.write(`employees/${id}.md`, writeCard({ name: str(e.name, 60), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions) }));
+        const manager = e.manager && c.employees.some((x) => x.id === e.manager && x.id !== id) ? e.manager : undefined;
+        this.folder.write(`employees/${id}.md`, writeCard({ name: str(e.name, 60), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), leads: !!e.leads, manager }));
+        // The people chosen for a manager's team report to them from now on. The ones taken out go back to the usual place.
+        const team: string[] = e.leads && Array.isArray(a.team) ? a.team : e.leads ? c.employees.filter((x) => x.manager === id).map((x) => x.id) : [];
+        for (const x of c.employees) {
+          if (x.id === id || (x.manager === id) === team.includes(x.id)) continue;
+          this.folder.write(`employees/${x.id}.md`, writeCard({ ...x, manager: team.includes(x.id) ? id : undefined }));
+        }
+        if (e.leads && !c.jobs.some((j) => j.employee === id)) {
+          this.folder.write(`jobs/${slug("Lead the team", ["forum", ...c.jobs.map((j) => j.id)])}.json`, leadJob({ id, name: str(e.name, 60) }));
+        }
         return id;
       }
       case "removeEmployee": {
@@ -381,6 +398,8 @@ export class Office {
         if (c.coordinator === e.id && ["coordinator", "director"].includes(c.structure) || c.director === e.id && c.structure === "director") {
           throw new Refused(`${e.name} leads the team. Change the structure first.`);
         }
+        // Their people move up to whoever they reported to.
+        for (const x of c.employees.filter((x) => x.manager === e.id)) this.folder.write(`employees/${x.id}.md`, writeCard({ ...x, manager: e.manager }));
         c.runs.filter((r) => r.employee === e.id).forEach((r) => this.stop(r.id));
         c.jobs.filter((j) => j.employee === e.id).forEach((j) => this.folder.remove(`jobs/${j.id}.json`));
         return this.folder.remove(`employees/${e.id}.md`);

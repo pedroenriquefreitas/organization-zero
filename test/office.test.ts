@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { headline, inbox, rootOf, spentToday, type Run } from "../shared/model.ts";
+import { aiFor, below, bosses, canTalk, headline, inbox, leaders, levels, reports, rootOf, spentToday, type Run } from "../shared/model.ts";
 import { logOf } from "../shared/log.ts";
 import { AgentError, type Ask, type Brain } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
@@ -205,6 +205,91 @@ test("the coordinator can send work back once, and the colleague builds on what 
   assert.match(asks[3].prompt, /this is missing: The kickoff times/);
   assert.equal(asks[3].web?.most, 2);
   assert.match(asks[4].prompt, /Don't send it back a second time[\s\S]*Summary[\s\S]*Version 2/);
+});
+
+/** Stoccer with Marta between Ernesto and two of the others. */
+function withManager(t: TestContext, script: Script) {
+  const x = office(t, script);
+  x.o.do({ type: "saveEmployee", employee: { name: "Marta", role: "Marketing manager", color: "pink", shape: "heart", instructions: "", leads: true }, team: ["nina", "bia"] });
+  return x;
+}
+const asking = (prompt: string) => prompt.match(/^Your job: (.*)$/m)![1];
+
+test("a manager stands between the coordinator and their own people", (t) => {
+  const { o } = withManager(t, () => ({}));
+  let c = o.company();
+  assert.deepEqual(bosses(c), { bia: "marta", ernesto: "you", marta: "ernesto", nina: "marta", teo: "ernesto" });
+  assert.deepEqual([levels(c), leaders(c), canTalk(c, "ernesto", "nina"), canTalk(c, "marta", "nina"), canTalk(c, "nina", "bia")], [3, ["ernesto", "marta"], false, true, false]);
+  assert.deepEqual(["marta", "nina", "teo"].map((e) => aiFor(c, e)), ["claude", "deepseek", "deepseek"]);
+  assert.equal(c.jobs.filter((j) => j.employee === "marta")[0].title, "Lead the team", "colleagues can give work to the new manager");
+  // Changing only a detail keeps the team.
+  o.do({ type: "saveEmployee", employee: { ...c.employees.find((e) => e.id === "marta")!, role: "Head of marketing" } });
+  assert.deepEqual(reports(o.company(), "marta"), ["bia", "nina"]);
+  // Nina leads too, below Marta. A circle doesn't break the chart.
+  o.do({ type: "saveEmployee", employee: { ...c.employees.find((e) => e.id === "nina")!, leads: true }, team: ["teo"] });
+  c = o.company();
+  assert.deepEqual([levels(c), below(c, "marta")], [4, ["bia", "nina", "teo"]]);
+  c.employees.find((e) => e.id === "marta")!.manager = "nina";
+  assert.deepEqual([bosses(c).marta, bosses(c).nina], ["ernesto", "ernesto"]);
+  o.do({ type: "removeEmployee", id: "nina" });
+  assert.equal(bosses(o.company()).teo, "marta", "their people move up");
+  o.do({ type: "saveEmployee", employee: { ...o.company().employees.find((e) => e.id === "marta")!, leads: false } });
+  assert.deepEqual([levels(o.company()), bosses(o.company()).bia], [2, "ernesto"]);
+});
+
+test("work goes down through a manager and comes back up one level at a time", async (t) => {
+  const { o, asks } = withManager(t, ({ prompt }) => {
+    const back = /Everyone you asked has finished/.test(prompt);
+    if (asking(prompt) === "Plan the day") return back ? { work: "The day" } : { handoffs: [{ job: "lead-the-team", request: "Prepare the derby", reportBack: true }] };
+    if (asking(prompt) === "Lead the team") return back ? { work: "Marketing result" } : { work: "Asked my team", handoffs: ["daily-matches", "write-post"].map((job) => ({ job, request: "Your part", reportBack: true })) };
+    return { needsYes: false, work: `Part: ${asking(prompt)}` };
+  });
+  const id = o.do({ type: "run", job: "plan-the-day" });
+  await o.quiet();
+  const c = o.company();
+  assert.deepEqual(c.runs.toReversed().map((r) => r.employee), ["ernesto", "marta", "nina", "bia", "marta", "ernesto"], "each leader checks once, after everyone below finished");
+  assert.ok(c.runs.every((r) => r.status === "done" && rootOf(c, r).id === id));
+  assert.match(asks[0].system, /lead-the-team: "Lead the team", done by Marta, who leads Bia and Nina/);
+  assert.doesNotMatch(asks[0].system, /daily-matches/);
+  assert.match(asks[1].system, /You report to Ernesto\. You lead Bia and Nina/);
+  assert.doesNotMatch(asks[1].system, /plan-the-day/, "work isn't given to the boss");
+  const [marta, ernesto] = asks.slice(-2).map((a) => a.prompt);
+  assert.match(marta, /Ernesto reads only what you write[\s\S]*Prepare the derby[\s\S]*Part: /);
+  assert.match(ernesto, /Marta finished "Lead the team"[\s\S]*Marketing result/);
+  assert.doesNotMatch(ernesto, /Asked my team|Part: /);
+  assert.equal(logOf(c).filter((l) => l.text === "Gave the result to Ernesto").length, 1);
+});
+
+test("both the manager and the coordinator can send work back once, and it ends", async (t) => {
+  const { o } = withManager(t, ({ prompt }) => {
+    const work = prompt.match(/work id: ([^)]+)/)?.[1];
+    if (/this is missing/.test(prompt) && asking(prompt) !== "Lead the team") return { needsYes: false, work: "Better part" };
+    if (work) return { work: `${asking(prompt)}: ${/Better part/.test(prompt) ? "better" : "first"}`, sendBack: [{ work, missing: "More" }] };
+    if (asking(prompt) === "Plan the day") return { handoffs: [{ job: "lead-the-team", request: "Go", reportBack: true }] };
+    if (asking(prompt) === "Lead the team") return { handoffs: [{ job: "daily-matches", request: "Go", reportBack: true }] };
+    return { needsYes: false, work: "Part" };
+  });
+  o.do({ type: "run", job: "plan-the-day" });
+  await o.quiet();
+  const c = o.company();
+  assert.ok(c.runs.every((r) => r.status === "done"));
+  assert.equal(c.runs[0].employee, "ernesto", "it ends where it started");
+  assert.equal(c.runs.filter((r) => r.employee === "ernesto").length, 3);
+  assert.ok(c.runs.length <= 12, `${c.runs.length} runs`);
+  assert.match(c.runs[0].request, /Lead the team: better/);
+});
+
+test("when a manager's whole team fails, the coordinator still hears back", async (t) => {
+  const { o, asks } = withManager(t, ({ prompt }) => {
+    if (/Everyone you asked/.test(prompt)) return {};
+    if (asking(prompt) === "Plan the day") return { handoffs: [{ job: "lead-the-team", request: "Go", reportBack: true }] };
+    if (asking(prompt) === "Lead the team") return { work: "My plan", handoffs: [{ job: "daily-matches", request: "Go", reportBack: true }] };
+    throw new AgentError("Broken", 0.1);
+  });
+  o.do({ type: "run", job: "plan-the-day" });
+  await o.quiet();
+  assert.deepEqual(o.company().runs.toReversed().map((r) => [r.employee, r.status]), [["ernesto", "done"], ["marta", "done"], ["nina", "failed"], ["ernesto", "done"]]);
+  assert.match(asks.at(-1)!.prompt, /My plan/);
 });
 
 test("the employee decides how deep to go, and it is kept with the work", async (t) => {

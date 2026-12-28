@@ -46,7 +46,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
   ] as [string, string, string?][]) { onActivity?.(kind as "step", text, detail); await wait(1500); }
   const jobs = [...system.matchAll(/^- ([\w-]+): "(.*)", done by (.*)$/gm)];
   const back = prompt.includes("Everyone you asked has finished");
-  const plans = /plan/i.test(title);
+  const plans = /plan|lead the team/i.test(title);
   const missing = back && !prompt.includes("What you wrote before") ? prompt.match(/work id: ([^)]+)/)?.[1] : undefined;
   const next = plans ? jobs[back ? 1 : 0] : undefined;
   const changed = /Deliver a new version|Your colleague needs more/.test(prompt);

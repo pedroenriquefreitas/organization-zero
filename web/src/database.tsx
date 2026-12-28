@@ -1,6 +1,6 @@
 // Connecting a database, and choosing what employees can see in it.
 import { useState } from "react";
-import type { Collection, Database, Job } from "../../shared/model.ts";
+import { leaders, type Collection, type Database, type Job } from "../../shared/model.ts";
 import { call, useOffice } from "./api.ts";
 import { JobForm, newJob } from "./editors.tsx";
 import { Icon } from "./parts.tsx";
@@ -26,7 +26,7 @@ export function DatabaseSettings({ id }: { id: string }) {
     if (r?.choose) setNames(r.choose);
     if (r?.map) { setMap(r.map); setNames(undefined); setAddress(""); }
   };
-  const readers = c.employees.filter((e) => e.id !== c.coordinator && e.id !== c.director);
+  const readers = c.employees.filter((e) => !leaders(c).includes(e.id));
   const count = c.database?.collections.filter((x) => x.open).length ?? 0;
   return (
     <section className="database" aria-label="Database">

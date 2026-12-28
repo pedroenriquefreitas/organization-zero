@@ -61,7 +61,7 @@ export function Team() {
         {live && !c.runs.length && first && <div className="first"><span><b>Your team is ready.</b> Give {nameOf(c, first.employee)} the first job: {first.title.toLowerCase()}.</span><StartButton job={first} /></div>}
       </section>
       {e && <aside aria-label={e.name}>
-        <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2>{e.name}</h2><p className="soft">{e.role}</p></div>
+        <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2>{e.name}</h2><p className="soft">{e.role}{e.leads && !/manager/i.test(e.role) ? ", manager" : ""}</p></div>
           {live && <button className="link" onClick={() => setEdit({ employee: e })}>Edit</button>}</div>
         <p className="bio">{e.instructions}</p>
         {live && <p className="soft note">Knows everything in <AboutButton about={about}>About {c.name}</AboutButton></p>}
@@ -81,8 +81,8 @@ export function Team() {
         <h3>Rules {e.name} follows</h3>
         <div className="row">{rulesFor(c, e.id).map((r) => <button key={r.number} className="num" title={r.text} onClick={() => open(`rules/${r.number}`)}>Rule {r.number}</button>)}</div>
       </aside>}
-      {edit.employee && <EmployeeForm value={edit.employee} about={about} onClose={() => setEdit({})}
-        onSave={async (employee) => { const r = await act({ type: "saveEmployee", employee }); if (r) { setEdit({}); choose(r.result); } }}
+      {edit.employee && <EmployeeForm value={edit.employee} about={about} chart={c} onClose={() => setEdit({})}
+        onSave={async (employee, team) => { const r = await act({ type: "saveEmployee", employee, team }); if (r) { setEdit({}); choose(r.result); } }}
         onRemove={edit.employee.id ? async () => { if (await act({ type: "removeEmployee", id: edit.employee!.id })) setEdit({}); } : undefined} />}
       {edit.job && <JobForm value={edit.job} employees={c.employees} database={!!c.database} onClose={() => setEdit({})}
         onSave={async (job) => { if (await act({ type: "saveJob", job })) setEdit({}); }}
@@ -98,7 +98,7 @@ function StructureDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="How your team works together" onClose={onClose} wide>
       <StructurePicker employees={c.employees} value={t} onChange={set} />
-      <p className="soft">The app follows this chart. Employees can only give work to the people they’re connected to.</p>
+      <p className="soft">The app follows this chart. Employees can only give work to the people they’re connected to. To put a manager in between, edit an employee and choose “Manager”.</p>
       <div className="row"><button className="btn main" onClick={async () => { if (await act({ type: "saveCompany", changes: t })) onClose(); }}>Use this structure</button></div>
     </Dialog>
   );
