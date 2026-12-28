@@ -396,8 +396,11 @@ test("a job that reads the database gets only what is open, and never the web", 
   o.do({ type: "run", job: "daily-matches" });
   await o.quiet();
   assert.equal(asked!.ai, "deepseek");
+  assert.match(asked!.prompt, /as many pages as the job really needs/);
+  assert.doesNotMatch(asked!.prompt, /up to \d+ searches/);
   const plan = async () => { const id = o.do({ type: "run", job: "plan-the-day" }); await o.quiet(); return o.company().runs.find((r) => r.id === id)!.ai; };
   assert.equal(await plan(), "claude", "the coordinator has its own choice");
+  assert.match(asked!.prompt, /up to 2 searches/, "each search on Claude has a price");
   o.do({ type: "saveCompany", changes: { leadAi: "opus" } });
   assert.equal(await plan(), "opus");
   o.do({ type: "saveCompany", changes: { structure: "direct" } });

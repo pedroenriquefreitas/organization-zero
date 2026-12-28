@@ -133,9 +133,10 @@ test("DeepSeek does the same work at its own address, with its own key and price
   const work = { status: "done", question: "", work: "Cheaper", needsYes: false, sendBack: [], decisions: [], handoffs: [], posts: [] };
   const seen = await pretendClaude(t, (tools, said) => !tools.includes("StructuredOutput") ? say("ok")
     : !said.includes("toolu_0") ? use("toolu_0", "mcp__desk__plan", { plan: "One look", depth: "quick" })
-      : !said.includes("toolu_s1") ? use("toolu_s1", "WebSearch", { query: "lamps" })
+      : !said.includes("toolu_s3") ? use(`toolu_s${[1, 2, 3].find((n) => !said.includes(`toolu_s${n}`))}`, "WebSearch", { query: "lamps" })
         : !said.includes("toolu_1") ? use("toolu_1", "StructuredOutput", work) : say("ok"));
-  const ask = { ai: "deepseek" as const, effort: "low" as const, system: "You are Nina.", prompt: "Go", schema: answerSchema, web: { most: 5 }, maxCostUsd: 1 };
+  let searches = 0;
+  const ask = { ai: "deepseek" as const, effort: "low" as const, system: "You are Nina.", prompt: "Go", schema: answerSchema, web: { most: 5 }, maxCostUsd: 1, onActivity: (kind: string) => { if (kind === "search") searches++; } };
   await assert.rejects(agent(ask), /Add your DeepSeek key/);
   assert.equal(seen.length, 0);
   process.env.DEEPSEEK_API_KEY = "sk-deep-pretend";
@@ -143,6 +144,7 @@ test("DeepSeek does the same work at its own address, with its own key and price
   process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:9"; // Nobody answers here.
   const { value, costUsd } = await agent(ask);
   assert.deepEqual(value, work);
+  assert.equal(searches, 3, "a quick look has no limit here");
   assert.ok(seen.length >= 4 && seen.every((b) => b.model === "deepseek-flash"), "every request uses DeepSeek");
   assert.ok(seen.every((b) => b.key.includes("sk-deep-pretend") && !b.key.includes("sk-ant")), "the Anthropic key is never sent");
   assert.ok(seen.every((b) => ["auto", undefined].includes(b.tool_choice?.type)), "DeepSeek refuses a forced tool");

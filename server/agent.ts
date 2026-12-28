@@ -14,7 +14,7 @@ export type Answer = {
 export type Ask = {
   system: string; prompt: string; schema: object; maxCostUsd: number;
   effort: "low" | "medium"; /** Claude, unless something else is chosen. */ ai?: Ai;
-  /** Opens the web, after the employee planned and chose how deep to go. "most" lowers what any depth allows. */
+  /** Opens the web, after the employee planned and chose how deep to go. "most" lowers what any depth allows. DeepSeek has no such limits. */
   web?: { most: number };
   /** Opens the database instead of the web. */
   data?: { most: number; ask: (collection: string, pipeline: unknown) => Promise<string> };
@@ -87,6 +87,7 @@ const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n[cut he
 export function promptFor(c: Company, run: Run, now = new Date()) {
   const { day, time } = clock(c.timezone, now);
   const name = (id?: string) => c.employees.find((e) => e.id === id)?.name ?? "A colleague";
+  const free = !run.data && searchesFreely(run.ai);
   const parts = [`It is ${day}, ${time} (${c.timezone}).`];
   parts.push(`Your job: ${run.title}`, `What the person wrote about this job:\n${run.instructions || run.title}`);
   if (run.request) {
@@ -105,11 +106,13 @@ export function promptFor(c: Company, run: Run, now = new Date()) {
     : run.redo ? `Deliver a new version that does what the person last asked.`
     : run.checked ? `The person looked at the work so far and said yes. Go on from there and finish the job.`
       : run.data ? `Plan before you ask the database. Decide which two to four numbers answer this job, and what you will leave out.`
+      : free ? `Plan before you search. Decide what the result must say, which facts it needs, and what you will leave out. Do searches that don't depend on each other at the same time.`
       : `Plan before you search. Decide what the result must say, which two to four facts it can't go without, and what you will leave out. Then look up only those facts, with one precise search for each. Do searches that don't depend on each other at the same time.`);
   const { most } = webFor(c, run);
-  const depths = Object.entries(DEPTHS).map(([d, n]) => run.data ? `"${d}" gives up to ${Math.min(n.questions, most)} questions to the database` : `"${d}" gives up to ${Math.min(n.searches, most)} searches and ${Math.min(n.pages, most)} pages`).join(", ");
+  const depths = free ? `"quick" for one thing to check, "focused" for a few facts, "deep" for real research. This tells the person what to expect, and limits nothing` : Object.entries(DEPTHS).map(([d, n]) => run.data ? `"${d}" gives up to ${Math.min(n.questions, most)} questions to the database` : `"${d}" gives up to ${Math.min(n.searches, most)} searches and ${Math.min(n.pages, most)} pages`).join(", ");
   parts.push(`Begin by calling the "plan" tool, alone. Say your plan in one short sentence and choose how deep this job needs to go: ${depths}. Choose the smallest one that does the job well: "quick" when you already know enough or only need to check one thing, "deep" only when a wrong or shallow answer would really hurt. If the person says how deep to go, do that.`,
-    run.data ? databaseFor(c) : `Every search and page costs the person money, and unused ones are money saved. Open a page only when the search result isn't enough. Don't look up what you were already given. When you have enough, stop and write. Say clearly what you couldn't confirm.`);
+    run.data ? databaseFor(c) : free ? `Search and open as many pages as the job really needs. Open the sources that matter instead of trusting the search summary, and confirm important facts in a second source. Don't look up what you were already given, and don't repeat a search. When more reading wouldn't change the result, stop and write. Say clearly what you couldn't confirm.`
+      : `Every search and page costs the person money, and unused ones are money saved. Open a page only when the search result isn't enough. Don't look up what you were already given. When you have enough, stop and write. Say clearly what you couldn't confirm.`);
   parts.push(`Keep the work short: at most about 500 words, unless the job asks for another length.`);
   parts.push(`The person follows you live. After the plan, each time you begin a step, call the "progress" tool with one short, concrete sentence, such as "Comparing the kickoff times on two sites". Call it together with the first ${run.data ? "question" : "search or page"} of that step, so it costs no extra time. No more than four in total.`);
   if (run.autonomy === "prepare") parts.push(`The person will do the final work themselves. Prepare everything they need to do it well.`);
@@ -128,6 +131,8 @@ function databaseFor(c: Company) {
   ].join("\n");
 }
 
+/** DeepSeek has no price per search, only for what is read. So the cost limit of the job is enough. */
+const searchesFreely = (ai?: Ai) => ai === "deepseek";
 /** A fresh piece of research can go as deep as it needs. Leading the team, joining results and corrections need much less. */
 export function webFor(c: Company, run: Run) {
   return { most: run.trigger.wrapUp ? 1 : leaders(c).includes(run.employee) || run.redo ? 2 : Infinity };
@@ -174,6 +179,7 @@ export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web,
   signal?.addEventListener("abort", stop);
   let costUsd = 0;
   const looks = web ?? data;
+  const free = !!web && searchesFreely(ai);
   let allowed: { searches: number; pages: number; questions: number } | undefined;
   const used = { searches: 0, pages: 0, questions: 0 };
   let partial = "";
@@ -186,12 +192,12 @@ export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web,
       plan: z.string().describe("One short sentence, in the language you write in."), depth: z.enum(["quick", "focused", "deep"]),
     }, async ({ plan, depth }) => {
       if (!allowed) {
-        const [searches, pages, questions] = (["searches", "pages", "questions"] as const).map((k) => Math.min(DEPTHS[depth][k], looks!.most));
+        const [searches, pages, questions] = (["searches", "pages", "questions"] as const).map((k) => (free ? Infinity : Math.min(DEPTHS[depth][k], looks!.most)));
         allowed = { searches, pages, questions };
         onDepth?.(depth);
         onActivity?.("step", plan.trim().slice(0, 300));
       }
-      return { content: [{ type: "text", text: data ? `You have up to ${allowed.questions} questions.` : `You have up to ${allowed.searches} searches and ${allowed.pages} pages.` }] };
+      return { content: [{ type: "text", text: free ? "Go on." : data ? `You have up to ${allowed.questions} questions.` : `You have up to ${allowed.searches} searches and ${allowed.pages} pages.` }] };
     }, { alwaysLoad: true });
     const ask = tool("query", "Asks the database one question. Read only.", {
       why: z.string().describe("What you want to know, in one short sentence, in the language you write in."),
@@ -224,7 +230,7 @@ export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web,
           return {};
         }] }] } } : {}),
         includePartialMessages: !!onPartial, effort,
-        settingSources: [], strictMcpConfig: true, persistSession: false, maxTurns: looks ? 35 : 10, maxBudgetUsd: maxCostUsd,
+        settingSources: [], strictMcpConfig: true, persistSession: false, maxTurns: free ? 200 : looks ? 35 : 10, maxBudgetUsd: maxCostUsd,
         cwd: desk, abortController,
       },
     })) {

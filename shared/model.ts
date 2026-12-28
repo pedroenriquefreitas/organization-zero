@@ -14,7 +14,7 @@ export const AIS: Record<Ai, { name: string; model: string }> = {
 };
 /** How deep a piece of work goes. The employee chooses it when it plans, and the app then keeps it to that. */
 export type Depth = "quick" | "focused" | "deep";
-/** Each search has a fixed price, and everything found is read again at every later step. So looking up less is what saves money. */
+/** The limits on Claude, where each search has a fixed price and everything found is read again at every later step. Work on DeepSeek has none of them. */
 export const DEPTHS: Record<Depth, { searches: number; pages: number; questions: number }> = {
   quick: { searches: 1, pages: 1, questions: 2 },
   focused: { searches: 4, pages: 4, questions: 5 },

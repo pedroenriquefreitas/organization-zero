@@ -51,7 +51,7 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 ## Limits that protect you
 
 - Employees can search and read the web. They can't run commands, and they can't touch your files.
-- The app keeps count of searches and pages. An agent can't search before it has a plan, and gets 1 search for a quick job, 4 for a focused one and 10 for a deep one.
+- An agent can't search before it has a plan. On DeepSeek, where searches have no price of their own, it can then search as much as the job needs, within the job's cost limit. On Claude it gets 1 search for a quick job, 4 for a focused one and 10 for a deep one.
 - The database is read only. The app refuses an address whose user could change data, and accepts only questions that read. Fields that look personal start hidden, and the hidden ones are removed inside the database, before an employee's question runs. Each question stops after 10 seconds and brings back at most 60 rows.
 - A job that reads the database can't open the web, so your data can't leave through a search. What the employee reads is sent to Claude, like everything else it works with.
 - The address of the database stays in `.databases.json` on your computer, outside the company's folder.
