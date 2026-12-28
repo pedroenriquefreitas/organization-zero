@@ -13,8 +13,8 @@ import { Folder } from "./folder.ts";
 export class Refused extends Error {
   /** When a tool didn't connect: what it said, and what to check. */
   trouble?: Trouble;
-  /** The tool answered, but didn't let the app in: because of the key, or because of what the key is allowed to do. */
-  denied?: "key" | "access";
+  /** The tool answered, but didn't let the app in: because of the key, what the key is allowed to do, or what the account includes. */
+  denied?: "key" | "access" | "plan";
 }
 
 /** Work passed from agent to agent stops here, so it can't go around forever. Each level of managers needs two steps more: down and back up. */

@@ -13,6 +13,7 @@ import { missing, ownSite, serviceNamed, type Connection } from "../shared/conne
 import { aiFor, readCompany } from "../shared/model.ts";
 import { agent, answerSchema, promptFor, systemFor, type Ask } from "../server/agent.ts";
 import { createApp } from "../server/app.ts";
+import { api, cleanNrql } from "../server/api.ts";
 import { choose, cleanUrl, fromForm, lookAround, mcp, trouble, words, type Kit } from "../server/connections.ts";
 import { email, isCode, plain } from "../server/email.ts";
 import { findGuide } from "../server/guide.ts";
@@ -40,6 +41,7 @@ async function pretendTool(t: TestContext) {
     if (req.url === "/moved") { res.writeHead(307, { location: "/mcp" }); return res.end(); }
     if (req.url === "/away") { res.writeHead(307, { location: "https://elsewhere.invalid/mcp" }); return res.end(); }
     if (req.url === "/no-role") { res.writeHead(403, { "content-type": "application/json" }); return res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message: `Missing required capabilities to access MCP server. ${req.headers.authorization}` } })); }
+    if (req.url === "/no-plan") { res.writeHead(403); return res.end("Missing required entitlements. Make sure that you enabled access to this feature."); }
     if (req.url === "/polite-no") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ jsonrpc: "2.0", id: 0, error: { code: -32600, message: "Authentication required" } })); }
     if (req.url === "/down") { res.writeHead(503, { "content-type": "text/html" }); return res.end("<html><head><title>x</title></head><body><h1>Back soon</h1></body></html>"); }
     if (req.headers.authorization !== `Bearer ${KEY}`) { res.writeHead(401); return res.end("no"); }
@@ -76,13 +78,15 @@ test("when a tool refuses, its own words are shown without the key, and what fit
   const { url } = await pretendTool(t);
   const at = (path: string) => ({ url: url.replace("/mcp", path), headers: { Authorization: `Bearer ${KEY}` } });
   const fail = (path: string, id = "x", known?: Parameters<typeof lookAround>[3]) => lookAround(mcp, at(path), { id, name: "X", kind: "mcp" }, known).then(() => assert.fail(), (e: Refused) => e);
-  const role = await fail("/no-role", "new-relic");
+  const known = [{ text: "Copied badly" }, { text: "Role", link: "https://x.example", when: /capabilit/ }];
+  const role = await fail("/no-role", "x", known);
   assert.deepEqual([role.message, role.trouble!.said], ["It didn't allow this key to connect.", "Missing required capabilities to access MCP server. [hidden]"]);
-  assert.match(role.trouble!.fixes[0].text, /Organization Read Only/);
-  assert.equal(role.trouble!.fixes.length, 3);
-  const polite = await fail("/polite-no", "new-relic");
+  assert.deepEqual(role.trouble!.fixes, [{ text: "Role", link: "https://x.example" }, { text: "Copied badly" }]);
+  const polite = await fail("/polite-no");
   assert.deepEqual([polite.denied, polite.trouble!.said], ["key", "Authentication required"]);
-  assert.match(polite.trouble!.fixes[0].text, /not copied completely/);
+  assert.match(polite.trouble!.fixes[0].text, /Copy the whole key/);
+  const plan = await fail("/no-plan");
+  assert.deepEqual([plan.denied, /key isn't the problem/.test(plan.message), /paid plan/.test(plan.trouble!.fixes[0].text)], ["plan", true, true]);
   const down = await fail("/down");
   assert.match(down.message, /code 503/);
   assert.deepEqual([down.trouble!.said, down.trouble!.fixes], ["Back soon", []]);
@@ -94,14 +98,49 @@ test("when a tool refuses, its own words are shown without the key, and what fit
 test("a key from another region is found on the tool's own addresses, and nowhere else", async () => {
   const asked: string[] = [];
   const source = (yes: string, how: "key" | "" = "key") => ({ ...mcp, look: async (s: any) => { asked.push(new URL(s.url).hostname); if (s.url.includes(yes)) return []; throw Object.assign(trouble("No.", ""), { denied: how || undefined }); } });
-  const f = fromForm({ service: "new-relic", place: "United States", key: "NRAK-1" });
-  assert.match(((await lookAround(source(".eu."), f.secret, f.connection)).secret as any).url, /mcp\.eu\.newrelic\.com/);
-  assert.deepEqual(asked.splice(0), ["mcp.newrelic.com", "mcp.eu.newrelic.com"]);
+  const f = fromForm({ service: "new-relic", key: "NRAK-1" });
+  assert.match(((await lookAround(source(".eu."), f.secret, f.connection)).secret as any).url, /api\.eu\.newrelic\.com/);
+  assert.deepEqual(asked.splice(0), ["api.newrelic.com", "api.eu.newrelic.com"]);
   await assert.rejects(lookAround(source("nowhere"), f.secret, f.connection), (e: Refused) => { assert.deepEqual(e.trouble!.tried, ["United States", "Europe", "Japan"]); return true; });
   assert.equal(asked.splice(0).length, 3);
   await assert.rejects(lookAround(source("nowhere", ""), f.secret, f.connection));
   assert.equal(asked.splice(0).length, 1, "a tool that is down isn't asked everywhere");
+  const says = (at: (url: string) => [string, "plan" | "access"]) => ({ ...mcp, look: async (s: any) => { asked.push(s.url); const [said, denied] = at(s.url); throw Object.assign(trouble("No.", said), { denied }); } });
+  const best = await lookAround(says((u) => (u.includes(".eu.") ? ["Missing entitlements", "plan"] : ["not authorized for account region", "access"])), f.secret, f.connection).catch((e) => e);
+  assert.deepEqual([best.trouble.said, asked.splice(0).length], ["Missing entitlements", 2], "the region that knows the account explains it");
   assert.throws(() => fromForm({ service: "new-relic", key: "NRAL-license" }), /begins with NRAK-/);
+});
+
+test("New Relic through its normal API: only questions, few rows, and no key in the answers", { timeout: 20000 }, async (t) => {
+  const asked: string[] = [];
+  const server = createServer(async (req, res) => {
+    let body = ""; for await (const x of req) body += x;
+    const { query } = JSON.parse(body); asked.push(query);
+    const send = (status: number, data: object) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(data)); };
+    if (req.headers["api-key"] !== "NRAK-right-key") return send(401, { errors: [{ message: `Invalid key ${req.headers["api-key"]}` }] });
+    if (query.includes("accounts")) return send(200, { data: { actor: { accounts: [{ id: 7, name: "Stoccer" }] } } });
+    if (query.includes("SELEC ")) return send(200, { data: { actor: { account: { nrql: null } } }, errors: [{ message: "NRQL Syntax Error: near SELEC" }] });
+    const results = query.includes("SHOW") ? [{ eventType: "PageView" }] : Array.from({ length: 150 }, (_, n) => ({ n, by: "NRAK-right-key" }));
+    send(200, { data: { actor: { account: { nrql: { results } } } } });
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const secret = (key: string) => ({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/graphql`, headers: { "API-Key": key } });
+  const wrong = await api.look(secret("NRAK-wrong-key"), "new-relic").catch((e) => e);
+  assert.deepEqual([wrong.denied, wrong.trouble.said], ["key", "Invalid key [hidden]"]);
+  const tools = await api.look(secret("NRAK-right-key"), "new-relic");
+  assert.deepEqual(tools.map((x) => [x.name, x.on]), [["what_is_there", true], ["query", true]]);
+  const kit = await api.open(secret("NRAK-right-key"), { id: "new-relic", name: "New Relic", kind: "api", tools });
+  assert.equal(await kit.call("what_is_there", {}), '[{"account":7,"name":"Stoccer","events":["PageView"]}]');
+  const rows = await kit.call("query", { account: 7, nrql: `SELECT * FROM PageView WHERE city = "x') { results } } } } mutation {" SINCE 1 day ago` });
+  assert.match(rows, /50 more rows left out/); assert.doesNotMatch(rows, /right-key/);
+  assert.equal(asked.at(-1)!.replace(/"(\\.|[^"\\])*"/g, "TEXT"), "{ actor { account(id: 7) { nrql(query: TEXT, timeout: 30) { results } } } }", "a query stays one quoted text");
+  await assert.rejects(kit.call("query", { account: 7, nrql: "FROM PageView SELEC x" }), /Syntax Error/, "the mistake helps to ask better");
+  const before = asked.length;
+  for (const bad of [{ account: "7) { x }", nrql: "SELECT 1" }, { account: 7, nrql: "DELETE FROM PageView" }, { account: 7, nrql: "FROM PageView DELETE *" }, { account: 7, nrql: "" }]) await assert.rejects(kit.call("query", bad), Refused);
+  await assert.rejects(kit.call("what_is_there", { account: 7, event: "x` DELETE" }), Refused);
+  assert.equal(asked.length, before, "nothing of that was sent");
+  assert.ok(cleanNrql("SELECT count(*) FROM Log WHERE message LIKE '%delete%'"));
 });
 
 test("what starts switched on is useful and small", () => {
@@ -114,7 +153,7 @@ test("what starts switched on is useful and small", () => {
 });
 
 test("the form: known tools bring their address, and anything else needs a safe one", () => {
-  assert.deepEqual(fromForm({ service: "new-relic", place: "Europe", key: " NRAK-1 " }), { connection: { id: "new-relic", name: "New Relic", kind: "mcp" }, secret: { url: "https://mcp.eu.newrelic.com/mcp/", headers: { "api-key": "NRAK-1" } } });
+  assert.deepEqual(fromForm({ service: "new-relic", key: " NRAK-1 " }), { connection: { id: "new-relic", name: "New Relic", kind: "api" }, secret: { url: "https://api.newrelic.com/graphql", headers: { "API-Key": "NRAK-1" } } });
   assert.deepEqual((fromForm({ service: "posthog", key: "phx_1" }).secret as any).headers, { "x-posthog-read-only": "true", "x-posthog-mcp-mode": "tools", Authorization: "Bearer phx_1" });
   assert.throws(() => fromForm({ service: "supabase", key: "sbp_1", extra: "a&read_only=false" }), /Project ID/);
   assert.deepEqual(fromForm({ name: "Our CRM", url: "https://crm.example/mcp", key: "abc" }), { connection: { id: "our-crm", name: "Our CRM", kind: "mcp" }, secret: { url: "https://crm.example/mcp", headers: { Authorization: "Bearer abc" } } });
@@ -203,7 +242,7 @@ test("Pedro's request becomes a team that waits only for what is missing", (t) =
 test("connecting in the app: the key goes to a private file, and never to the screen or a recording", { timeout: 20000 }, async (t) => {
   const { url: tool } = await pretendTool(t);
   const dir = mkdtempSync(join(tmpdir(), "oz-app-"));
-  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp, email } });
+  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp, api, email } });
   await new Promise<void>((ok) => app.listen(0, "127.0.0.1", ok));
   t.after(() => { app.closeAllConnections(); app.close(); rmSync(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}/api/companies/stoccer`;
@@ -213,10 +252,10 @@ test("connecting in the app: the key goes to a private file, and never to the sc
   await post("/do", { type: "record", on: true });
   const wrong = await post("/connection", { type: "connect", name: "Our numbers", url: tool, key: "wrong" });
   assert.match(wrong.body, /"trouble":\{"said":"no","tried":\[\],"fixes":\[\{/);
-  assert.deepEqual([wrong.status, existsSync(join(dir, ".connections.json")), (await company()).connections], [409, false, []]);
+  assert.deepEqual([wrong.status, existsSync(join(dir, ".connections.json")), (await company()).connections], [200, false, []]);
   assert.deepEqual(await post("/connection", { type: "connect", name: "Our numbers", url: tool, key: KEY }), { status: 200, body: '{"id":"our-numbers"}' });
   assert.match(file(), /very-secret/);
-  assert.equal((await post("/connection", { type: "tools", id: "our-numbers", on: [] })).status, 409);
+  assert.match((await post("/connection", { type: "tools", id: "our-numbers", on: [] })).body, /"error":/);
   await post("/connection", { type: "tools", id: "our-numbers", on: ["lookup", "delete-player"] });
   await post("/connection", { type: "refresh", id: "our-numbers" });
   assert.deepEqual((await company()).connections[0].tools.filter((x) => x.on).map((x) => x.name), ["lookup"], "choices stay after looking again");

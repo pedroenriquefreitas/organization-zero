@@ -4,12 +4,12 @@ import { slug, type Company, type Job } from "./model.ts";
 /** One thing a tool can look up. "about" comes from the tool itself. */
 export type Lookup = { name: string; about: string; on: boolean; /** The tool doesn't say that this only reads. */ unsure?: boolean; /** Long to explain, so it makes each job more expensive. */ heavy?: boolean };
 /** What the company's files say about a connection. The address and the key are kept somewhere else. */
-export type Connection = { id: string; name: string; kind: "mcp" | "email"; tools: Lookup[] };
+export type Connection = { id: string; name: string; kind: "mcp" | "api" | "email"; tools: Lookup[] };
 
 export type Service = {
-  id: string; name: string; kind: "mcp" | "email" | "database"; /** What employees can do with it. */ what: string;
+  id: string; name: string; kind: "mcp" | "api" | "email" | "database"; /** What employees can do with it. */ what: string;
   /** Other words people use for it. */ also?: RegExp;
-  /** Where it is. With more than one place, the person chooses. "{extra}" is replaced by what the person types. */
+  /** Where it is. With more than one place, the app tries them in this order. "{extra}" is replaced by what the person types. */
   places?: [name: string, url: string][]; extra?: { label: string; hint: string };
   /** How the key is sent. */ header?: string; headers?: Record<string, string>;
   /** With these headers or this address, the service itself refuses every change. */ readOnly?: boolean;
@@ -33,14 +33,12 @@ export const SERVICES: Service[] = [
       { text: "The key must include the project your employees should read.", link: "https://app.posthog.com/settings/user-api-keys", when: /project|organi[sz]ation/i },
     ],
   }, {
-    id: "new-relic", name: "New Relic", kind: "mcp", what: "Errors, speed and health of your product", also: /^new ?relic$/,
-    places: [["United States", "https://mcp.newrelic.com/mcp/"], ["Europe", "https://mcp.eu.newrelic.com/mcp/"], ["Japan", "https://mcp.jp.newrelic.com/mcp/"]], header: "api-key", readOnly: true,
-    first: ["list_available_new_relic_accounts", "execute_nrql_query", "list_recent_issues", "analyze_golden_metrics", "get_error_statistics"],
-    key: "NRAK-…", steps: [["In New Relic, an administrator opens Administration, then Feature Control, and switches on New Relic MCP Server and the smaller switch API Keys below it.", "https://docs.newrelic.com/docs/accounts/accounts-billing/new-relic-one-user-management/feature-control-manager/"], ["Open API keys and create one of the type User.", "https://one.newrelic.com/api-keys"], ["Copy the key and paste it here. Choose where your data is: Europe if your New Relic address has “eu” in it."]],
+    id: "new-relic", name: "New Relic", kind: "api", what: "Errors, speed and health of your product", also: /^new ?relic$/,
+    places: [["United States", "https://api.newrelic.com/graphql"], ["Europe", "https://api.eu.newrelic.com/graphql"], ["Japan", "https://api.jp.newrelic.com/graphql"]], header: "API-Key", readOnly: true,
+    key: "NRAK-…", steps: [["In New Relic, open API keys and create one of the type User. The Free plan is enough.", "https://one.newrelic.com/api-keys"], ["Copy the key and paste it here."]],
     starts: "NRAK-", fixes: [
-      { text: "API keys may be switched off for the New Relic MCP Server. An administrator opens Administration, then Feature Control, and switches on New Relic MCP Server and the smaller switch API Keys below it.", link: "https://docs.newrelic.com/docs/accounts/accounts-billing/new-relic-one-user-management/feature-control-manager/", when: /disabled|not enabled|feature/i },
-      { text: "The person who made the key may not be allowed to use the MCP server. An administrator adds them to a group with a role for the whole organization, such as Organization Read Only.", link: "https://docs.newrelic.com/docs/accounts/accounts-billing/new-relic-one-user-management/user-management-concepts/", when: /capabilit|permission/i },
-      { text: "The key may be deleted, or not copied completely. Create a new one of the type User.", link: "https://one.newrelic.com/api-keys", when: /authentication required|invalid|expired/i },
+      { text: "The key may be deleted, or not copied completely. Create a new one of the type User.", link: "https://one.newrelic.com/api-keys" },
+      { text: "The key can only open what its owner can open. The owner needs access to the account with your data.", link: "https://docs.newrelic.com/docs/accounts/accounts-billing/new-relic-one-user-management/user-management-concepts/", when: /access|permission|account/i },
     ],
   }, {
     id: "email", name: "Email", kind: "email", what: "An inbox, at Gmail, iCloud, Yahoo and others", also: /^(g ?mail|google mail|e ?mails?|inbox|outlook|hotmail|icloud mail|yahoo mail|imap|mailbox|support (e ?mail|inbox))$/,

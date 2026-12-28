@@ -11,7 +11,7 @@ export async function call<T = any>(path: string, data?: object): Promise<T> {
     res = await fetch(`/api/${path}`, data ? { method: "POST", body: JSON.stringify(data) } : undefined);
   } catch { throw new Error("The app isn't answering. Check that its window is still open."); }
   const body = await res.json();
-  if (!res.ok) throw Object.assign(new Error(body.error), { trouble: body.trouble });
+  if (!res.ok || body.error) throw Object.assign(new Error(body.error), { trouble: body.trouble });
   return body;
 }
 
@@ -21,7 +21,7 @@ export async function* stream<T = any>(path: string, data: object, signal: Abort
   try {
     res = await fetch(`/api/${path}`, { method: "POST", body: JSON.stringify(data), signal });
   } catch { throw new Error("The app isn't answering. Check that its window is still open."); }
-  if (!res.ok) throw new Error((await res.json()).error);
+  if (res.headers.get("content-type") === "application/json") throw new Error((await res.json()).error);
   const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   for (let rest = ""; ;) {
     const { value, done } = await reader.read();

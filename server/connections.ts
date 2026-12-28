@@ -108,16 +108,18 @@ export function helped(e: unknown, known: Fix[] = [], tried: string[] = []): unk
   return e;
 }
 
+const PLAN = /entitlement|\bplan\b|subscription|upgrade|not included/i;
 const KEY_FIXES: Fix[] = [
   { text: "Copy the whole key again, without spaces. Some tools show it only once, so you may need a new one." },
   { text: "The key needs permission to read. Look at what it’s allowed to do where you created it.", when: /permission|scope|capabilit|forbidden/i },
   { text: "In some tools an administrator first has to allow keys, or AI agents, for the whole company." },
+  { text: "Some tools offer this only in a paid plan. Look at what yours includes.", when: PLAN },
 ];
 
 /** Words of a tool that doesn't let the app in, for tools that say it without the usual code. */
-const REFUSED = /unauthori[sz]ed|forbidden|authenticat|permission|capabilit|(invalid|missing|expired|incorrect|wrong)\W+(api\W?)?(key|token|credential)|access denied/i;
+const REFUSED = /unauthori[sz]ed|forbidden|authenticat|permission|capabilit|entitlement|(invalid|missing|expired|incorrect|wrong)\W+(api\W?)?(key|token|credential)|access denied/i;
 
-function explain(e: any, secret: Extract<Secret, { url: string }>): Refused {
+export function explain(e: any, secret: Extract<Secret, { url: string }>): Refused {
   if (e instanceof Refused) return e;
   const code = typeof e?.code === "number" ? e.code : 0, raw = String(e?.message ?? "");
   const answered = /Error POSTing to endpoint: /.test(raw);
@@ -127,6 +129,7 @@ function explain(e: any, secret: Extract<Secret, { url: string }>): Refused {
   if (/Redirect .*not followed/.test(raw)) return trouble("This address sends the app on to another website. The app doesn't follow, so your key stays safe. Use the new address if you trust it.", said);
   if (code === 401 || code === 403 || (REFUSED.test(said) && code < 500)) {
     if (!hasKey) return trouble("It wants a key, or a sign-in in the browser. The app can only use a key for now. Look for “API key” or “token” in the settings of the tool.", said);
+    if (PLAN.test(said)) return Object.assign(trouble("The key isn't the problem. The tool says that your account doesn't include this.", said, [KEY_FIXES[3], KEY_FIXES[2]]), { denied: "plan" as const });
     const access = code === 403 || (code !== 401 && /permission|capabilit/i.test(said));
     return Object.assign(trouble(access ? "It didn't allow this key to connect." : "It didn't accept this key.", said, KEY_FIXES), { denied: access ? "access" as const : "key" as const });
   }
@@ -135,7 +138,7 @@ function explain(e: any, secret: Extract<Secret, { url: string }>): Refused {
   if (code >= 500) return trouble(`The tool itself has a problem right now (code ${code}). Try again later.`, said);
   if (!answered && /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|fetch failed/i.test(text)) return new Refused("Nothing answered at this address. Check it, and your internet connection.");
   if (!answered && /timed? ?out|abort/i.test(text)) return new Refused("It took too long to answer. Try again in a moment.");
-  return trouble(`This address answered${code >= 400 ? ` with code ${code}` : ""}, but not in the way the app needs. It should be the tool's MCP address.`, said);
+  return trouble(`This address answered${code >= 400 ? ` with code ${code}` : ""}, but not in the way the app needs. If you typed the address, check that it's the tool's MCP address.`, said);
 }
 
 async function connect(secret: Extract<Secret, { url: string }>) {
@@ -161,6 +164,9 @@ async function connect(secret: Extract<Secret, { url: string }>) {
 /** For the employee, who sees only the message. */
 const spoken = (e: Refused) => (e.trouble?.said ? new Refused(`${e.message} It said: ${e.trouble.said}`) : e);
 
+/** How much a refusal explains. "Not in this region" says the least. */
+const weight = (e: unknown) => (!(e instanceof Refused) || !e.denied ? 0 : e.denied === "plan" ? 4 : /region/i.test(e.trouble?.said ?? "") ? 1 : e.denied === "key" ? 2 : 3);
+
 /** The same tool can be in several places, such as Europe. When one doesn't know the key, the others of the same tool are asked too. */
 export async function lookAround(source: ToolSource, secret: Secret, connection: Omit<Connection, "tools">, known?: Fix[]): Promise<{ secret: Secret; tools: Lookup[] }> {
   const s = serviceOf(connection.id), first = "url" in secret ? s?.places?.find(([, url]) => url === secret.url) : undefined;
@@ -172,9 +178,9 @@ export async function lookAround(source: ToolSource, secret: Secret, connection:
     try { return { secret: now, tools: await source.look(now, connection.id) }; } catch (e) {
       if (place) tried.push(place[0]);
       // A place that knows the key and says what is missing explains more than one that doesn't know it.
-      const denied = e instanceof Refused ? e.denied : undefined;
-      if (!worst || (denied === "access" && (worst as Refused).denied !== "access")) worst = e;
-      if (tried.length < 2 && !denied) break;
+      if (!worst || weight(e) > weight(worst)) worst = e;
+      // Here the account is known, or the tool is down. Asking in other places wouldn't help.
+      if (weight(e) > 3 || (tried.length < 2 && !weight(e))) break;
     }
   }
   throw helped(worst, s?.fixes ?? known, tried.length > 1 ? tried : []);
@@ -236,13 +242,13 @@ export function fromForm(d: any): { connection: Omit<Connection, "tools">; secre
   }
   const key = str(d.key, 4000);
   if (/[\r\n]/.test(key)) throw new Refused("The key has more than one line. Copy only the key.");
-  if (s?.kind === "mcp") {
+  if (s?.kind === "mcp" || s?.kind === "api") {
     const extra = str(d.extra, 100);
     if (!key) throw new Refused(`Paste the key from ${s.name}.`);
-    if (s.starts && !key.startsWith(s.starts)) throw trouble(`This is another kind of key. The one the app needs begins with ${s.starts}.`, "", [{ text: s.steps![1][0], link: s.steps![1][1] }]);
+    if (s.starts && !key.startsWith(s.starts)) throw trouble(`This is another kind of key. The one the app needs begins with ${s.starts}.`, "", [{ text: s.steps![0][0], link: s.steps![0][1] }]);
     if (s.extra && !/^[\w-]+$/.test(extra)) throw new Refused(`${s.extra.label} is missing. ${s.extra.hint}`);
-    const [, url] = s.places!.find(([name]) => name === d.place) ?? s.places![0];
-    return { connection: { id: s.id, name: s.name, kind: "mcp" }, secret: { url: url.replace("{extra}", extra), headers: { ...s.headers, [s.header!]: s.header === "Authorization" ? `Bearer ${key}` : key } } };
+    const [, url] = s.places![0];
+    return { connection: { id: s.id, name: s.name, kind: s.kind }, secret: { url: url.replace("{extra}", extra), headers: { ...s.headers, [s.header!]: s.header === "Authorization" ? `Bearer ${key}` : key } } };
   }
   const name = str(d.name, 40);
   if (!name) throw new Refused("Give this tool a name.");

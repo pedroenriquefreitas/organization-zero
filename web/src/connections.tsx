@@ -61,7 +61,7 @@ export function Connections({ id, item }: { id: string; item?: string }) {
     close();
     const jobs = c.jobs.filter((j) => j.uses?.includes(id) && missing(c, j).every((x) => x === id));
     const more = [...new Set(c.jobs.filter((j) => j.uses?.includes(id)).flatMap((j) => missing(c, j)))].filter((x) => x !== id);
-    setDone(`${name} is connected.${place ? ` Your data is in ${place}, so the app chose that.` : ""} ${jobs.length ? `${listed(jobs.map((j) => `“${j.title}”`))} can start now.` : more.length ? `Next, connect ${listed(more.map((x) => toolName(c, x)))}.` : "Choose it in a job, and the employee can read it."}`);
+    setDone(`${name} is connected.${place ? ` Your data is in ${place}.` : ""} ${jobs.length ? `${listed(jobs.map((j) => `“${j.title}”`))} can start now.` : more.length ? `Next, connect ${listed(more.map((x) => toolName(c, x)))}.` : "Choose it in a job, and the employee can read it."}`);
   };
   const again = (x: Connection) => { const s = serviceOf(x.id), g = c.guides.find((g) => g.id === x.id); return s ? { service: s } : g ? { guide: g } : { manual: true as const }; };
   const tiles = SERVICES.filter((s) => (s.kind === "database" ? !c.database : !c.connections.some((x) => x.id === s.id)));
@@ -106,7 +106,7 @@ const choose = (s: Service): Open => (s.kind === "database" ? { database: true }
 /** The steps and the form in one place, for a ready-made tool, one an agent looked up, or an address the person has. */
 function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { service: Service } | { guide: Guide } | { manual: true }; onClose: () => void; onDone: (id: string, name: string, place?: string) => void; onSearch: (name: string) => void }) {
   const s = "service" in what ? what.service : undefined, g = "guide" in what ? what.guide : undefined;
-  const [f, set] = useState<Record<string, string>>({ place: s?.places?.[0][0] ?? "" });
+  const [f, set] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Failure>();
   const typed = (key: string) => ({ value: f[key] ?? "", onChange: (e: { target: { value: string } }) => set({ ...f, [key]: e.target.value }) });
@@ -137,9 +137,8 @@ function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { 
           <Field label="App password"><input {...secret} {...typed("password")} /></Field>
           {!mailKnown && f.user?.includes("@") && <Field label="Mail server" hint="If this address is run by Google, it’s imap.gmail.com. Otherwise your email company calls it the IMAP server."><input required placeholder="imap.example.com" {...typed("host")} /></Field>}</>}
         <Steps steps={steps} />
-        {s?.places && s.places.length > 1 && <Field label="Where your data is"><select {...typed("place")}>{s.places.map(([n]) => <option key={n}>{n}</option>)}</select></Field>}
         {s?.extra && <Field label={s.extra.label} hint={s.extra.hint}><input required autoComplete="off" {...typed("extra")} /></Field>}
-        {s?.kind === "mcp" && <Field label={`Key from ${s.name}`}><input {...secret} placeholder={s.key} {...typed("key")} /></Field>}
+        {(s?.kind === "mcp" || s?.kind === "api") && <Field label={`Key from ${s.name}`}><input {...secret} placeholder={s.key} {...typed("key")} /></Field>}
         {g?.url && <>
           {blanks.map((b) => <Field key={b} label={`Your ${b.replaceAll("_", " ")}`} hint="A part of the address that is only yours."><input required pattern="[A-Za-z0-9._\-]+" autoComplete="off" {...typed(`blank-${b}`)} /></Field>)}
           <Where g={g} url={url} />

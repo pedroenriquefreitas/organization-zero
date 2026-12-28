@@ -12,7 +12,7 @@ import { pretendClaude, say, use } from "./pretend.ts";
 
 async function open(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "oz-app-"));
-  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp: practiceTools, email: practiceTools } });
+  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools } });
   await new Promise<void>((ok) => app.listen(0, "127.0.0.1", ok));
   t.after(() => { app.closeAllConnections(); app.close(); rmSync(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;
@@ -24,12 +24,12 @@ test("only the app's own page can change things", { timeout: 5000 }, async (t) =
   const { url, post } = await open(t);
   assert.equal((await post("/api/companies/stoccer/do", { type: "run", job: "daily-matches" }, "https://evil.example")).status, 403);
   assert.equal((await fetch(`${url}/..%2f..%2fetc%2fpasswd`)).status, 404);
-  assert.equal((await fetch(`${url}/api/companies/..%2f..`)).status, 409);
+  assert.ok((await (await fetch(`${url}/api/companies/..%2f..`)).json()).error);
   assert.equal((await post("/api/companies/stoccer/do", { type: "run", job: "daily-matches" })).status, 200);
   const runs = async () => readCompany((await (await fetch(`${url}/api/companies/stoccer`)).json()).files).runs;
   while ((await runs()).some((r) => r.status !== "done")) await new Promise((ok) => setTimeout(ok, 10));
   assert.equal((await runs()).length, 1);
-  assert.equal((await post("/api/companies/stoccer/do", { type: "run", job: "nope" })).status, 409);
+  assert.ok((await (await post("/api/companies/stoccer/do", { type: "run", job: "nope" })).json()).error);
 });
 
 test("onboarding: suggest a team, change it, create it", async (t) => {
@@ -45,18 +45,18 @@ test("onboarding: suggest a team, change it, create it", async (t) => {
   const c = readCompany((await (await fetch(`${url}/api/companies/${id}`)).json()).files);
   assert.deepEqual([c.employees.length, c.jobs.length, c.rules[1].appliesTo], [3, 3, ["mia"]]);
   assert.equal((await (await post("/api/companies", draft)).json()).id, "lume-lampadas-2");
-  assert.equal((await post("/api/companies", { ...draft, employees: [{ ...draft.employees[0], id: "../../x" }] })).status, 409);
+  assert.ok((await (await post("/api/companies", { ...draft, employees: [{ ...draft.employees[0], id: "../../x" }] })).json()).error);
 });
 
 test("the key is saved on this computer and never sent back", async (t) => {
   const { dir, url, post } = await open(t);
   const before = process.env.ANTHROPIC_API_KEY;
   t.after(() => { if (before === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = before; });
-  assert.equal((await post("/api/key", { key: "hello" })).status, 409);
+  assert.ok((await (await post("/api/key", { key: "hello" })).json()).error);
   assert.equal((await post("/api/key", { key: " sk-ant-test-0123456789 " })).status, 200);
   assert.equal(readFileSync(join(dir, ".env"), "utf8"), "ANTHROPIC_API_KEY=sk-ant-test-0123456789\n");
   t.after(() => { delete process.env.DEEPSEEK_API_KEY; });
-  assert.equal((await post("/api/key", { ai: "deepseek", key: "sk-ant-test-0123456789" })).status, 409, "a key can't land at the wrong company");
+  assert.ok((await (await post("/api/key", { ai: "deepseek", key: "sk-ant-test-0123456789" })).json()).error, "a key can't land at the wrong company");
   assert.equal((await post("/api/key", { ai: "deepseek", key: "sk-deep-0123456789" })).status, 200);
   assert.equal(readFileSync(join(dir, ".env"), "utf8"), "ANTHROPIC_API_KEY=sk-ant-test-0123456789\nDEEPSEEK_API_KEY=sk-deep-0123456789\n");
   assert.doesNotMatch(await (await fetch(`${url}/api/companies`)).text(), /sk-(ant|deep)/);
@@ -93,7 +93,7 @@ test("connecting a database: the address stays on this computer, and choices are
   const { dir, url, post } = await open(t);
   const path = "/api/companies/stoccer/database";
   const files = async () => (await (await fetch(`${url}/api/companies/stoccer`)).json()).files;
-  assert.equal((await post(path, { type: "look" })).status, 409);
+  assert.ok((await (await post(path, { type: "look" })).json()).error);
   const { map } = await (await post(path, { type: "look", address: "mongodb://ana:pw123@host/x" })).json();
   map.collections[1].open = false;
   assert.equal((await post(path, { type: "save", database: map })).status, 200);
