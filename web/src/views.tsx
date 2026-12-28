@@ -9,6 +9,7 @@ import { AboutButton, EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } f
 import { NewManager, NobodyToManage, type Takes } from "./managers.tsx";
 import { activityText } from "../../shared/log.ts";
 import { Choice, colorOf, Dialog, Face, Field, Icon, LEVELS, nameOf, team, Text, usd, when, Who } from "./parts.tsx";
+import { RoutinesOf } from "./routines.tsx";
 import { YourEmail } from "./email.tsx";
 import { Write } from "./voice.tsx";
 import { BuildTeam } from "./wants.tsx";
@@ -56,7 +57,7 @@ function Manages({ e, onPlan }: { e: Employee; onPlan: (job: Job) => void }) {
         <div className="tools"><button className="btn main">Ask {e.name}</button>{sent && <small role="status">Sent. You can follow it on the board.</small>}</div>
       </form>}
       <div className="job">
-        <div><b>{plan.title}</b><small>{plan.schedule?.on ? `Routine at ${plan.schedule.time}` : "Decides what the team does next"}{usualCost(c, plan) !== undefined && `. Usually ${usd(usualCost(c, plan)!)}`}</small></div>
+        <div><b>{plan.title}</b><small>Decides what the team does next{usualCost(c, plan) !== undefined && `. Usually ${usd(usualCost(c, plan)!)}`}</small></div>
         <div className="row">{live && <button className="link" onClick={() => onPlan(plan)}>Edit</button>}<StartButton job={plan} /></div>
       </div>
     </>
@@ -113,11 +114,12 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
         {leading && jobs.length > 0 && <p className="soft">These are from before. Choose “Edit” and give each one to an employee. Until then they still work.</p>}
         {jobs.map((j) => (
           <div className="job" key={j.id}>
-            <div><b>{j.title}</b><small>{live && needsText(c, j) ? <em className="lacks">{needsText(c, j)}</em> : <>{LEVELS[j.autonomy][0]}{readsText(c, j) && `. ${readsText(c, j)}`}</>}{j.schedule?.on ? `. Routine at ${j.schedule.time}` : ""}{usualCost(c, j) !== undefined && `. Usually ${usd(usualCost(c, j)!)}`}</small></div>
+            <div><b>{j.title}</b><small>{live && needsText(c, j) ? <em className="lacks">{needsText(c, j)}</em> : <>{LEVELS[j.autonomy][0]}{readsText(c, j) && `. ${readsText(c, j)}`}</>}{usualCost(c, j) !== undefined && `. Usually ${usd(usualCost(c, j)!)}`}</small></div>
             <div className="row">{live && <button className="link" onClick={() => setEdit({ job: j })}>Edit</button>}<StartButton job={j} /></div>
           </div>
         ))}
         {live && !leading && <button className="btn" onClick={() => setEdit({ job: newJob(e.id) })}>Add a job</button>}
+        <RoutinesOf id={e.id} />
         <h3>Latest work</h3>
         {past.length ? <div className="past">{past.slice(0, all ? 100 : 5).map((r) => (
           <button key={r.id} onClick={() => open(`work/${r.id}`)}><span><b>{r.title}</b><small>{when(c, r.createdAt)}. {startedBy(c, r)}</small></span><em className={r.status}>{statusOf(r)}</em></button>

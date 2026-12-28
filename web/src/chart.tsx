@@ -1,6 +1,6 @@
 // The org chart: who talks to whom, and what is moving between them right now.
 import { useRef, useState } from "react";
-import { canMove, levels, links, reports, type Employee, type Structure } from "../../shared/model.ts";
+import { canMove, coordinatorOf, leaders, levels, links, reports, type Employee, type Structure } from "../../shared/model.ts";
 import { colorOf, Face, Icon, You } from "./parts.tsx";
 
 export type Team = { employees: Employee[]; structure: Structure; coordinator?: string; director?: string };
@@ -10,6 +10,14 @@ export const STRUCTURES: [Structure, string, string][] = [
   ["open", "Everyone talks", "Colleagues solve things together without waiting. It's livelier, and harder to follow."],
   ["director", "A director on top", "A director sets priorities and a coordinator organizes the work. You stay out of the details, but news takes longer to reach you."],
 ];
+
+/** What someone is in the team, with an icon and a sentence for whoever points at it. */
+function kindOf(t: Team, id: string): ["compass" | "flag" | "people" | "one", string] {
+  return !leaders(t).includes(id) ? ["one", "Employee: does the jobs"]
+    : id === coordinatorOf(t) ? ["compass", "Coordinator: plans the work, gives it out and checks it"]
+      : t.structure === "director" && id === t.director ? ["flag", "Director: sets the priorities"]
+        : ["people", "Manager: leads their own people and checks their work"];
+}
 
 /** With managers, each one stands above their own people. Everybody at the end of a line gets the same width. */
 function tree(t: Team): Record<string, [number, number]> {
@@ -113,7 +121,7 @@ export function OrgChart({ team, chosen, onChoose, onMove, onYou, marks = {}, ne
           className={`node ${working.includes(e.id) ? "busy" : ""} ${free(e.id) ? "free" : ""} ${drag?.id === e.id ? "held" : ""} ${drag?.over === e.id ? "target" : ""}`}
           style={{ left: `${at[e.id][0]}%`, top: `${at[e.id][1]}%`, ...(drag?.id === e.id ? { translate: `${drag.x}px ${drag.y}px` } : {}) }} aria-pressed={chosen === e.id} onClick={() => { if (!moved.current) onChoose?.(e.id); }} disabled={!onChoose && !onMove}>
           <span className="pic"><Face e={e} size={small ? 44 : 68} working={working.includes(e.id)} />{ready.includes(e.id) && !working.includes(e.id) && <em className="ready" title="Finished. The result is in your inbox"><Icon name="check" size={14} /></em>}{["new", "changed"].includes(marks[e.id]) && <em className="mark">{marks[e.id] === "new" ? "New" : "Changes"}</em>}</span>
-          <b>{e.name}</b><small>{e.role}</small>
+          <b><span className="kind" title={kindOf(team, e.id)[1]}><Icon name={kindOf(team, e.id)[0]} size={small ? 13 : 15} /></span><span>{e.name}</span></b><small>{e.role}</small>
         </button>
       ))}
     </div>
