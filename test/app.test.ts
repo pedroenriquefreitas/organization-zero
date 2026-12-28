@@ -36,7 +36,7 @@ test("onboarding: suggest a team, change it, create it", async (t) => {
   const { url, post } = await open(t);
   const lines = (await (await post("/api/suggest", { name: "Lume", about: "We sell lamps online", language: "English" })).text()).trim().split("\n").map((l) => JSON.parse(l));
   assert.ok(lines.some((l) => l.soFar?.employees.length === 1), "people appear one by one");
-  assert.equal(lines.at(-2).soFar.jobs.length, 3);
+  assert.equal(lines.at(-2).soFar.jobs.length, 2);
   const { team } = lines.at(-1);
   assert.equal(team.coordinator, "rosa");
   const draft = { ...team, name: "Lume Lâmpadas", about: "Lamps", language: "English", timezone: "America/Sao_Paulo", dailyLimitUsd: 2, approveRules: true };

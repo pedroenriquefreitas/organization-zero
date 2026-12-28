@@ -1,10 +1,11 @@
 // The screens of a company.
 import { useEffect, useState } from "react";
-import { costOf, FORUM_READ, inbox, leaders, links, overLimit, ruleFrom, rulesFor, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
+import { costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
 import { useAbout, call, useOffice } from "./api.ts";
 import { OrgChart, STRUCTURES } from "./chart.tsx";
 import { DatabaseSettings } from "./database.tsx";
 import { AboutButton, EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } from "./editors.tsx";
+import { NewManager, NobodyToManage, type Takes } from "./managers.tsx";
 import { activityText } from "../../shared/log.ts";
 import { Choice, colorOf, Dialog, Face, Field, Icon, LEVELS, nameOf, team, Text, usd, when, Who } from "./parts.tsx";
 import { Write } from "./voice.tsx";
@@ -32,6 +33,31 @@ export function StartButton({ job, small }: { job: Job; small?: boolean }) {
   );
 }
 
+/** A manager has no jobs. The person asks them for anything, and they plan and give out the work. */
+function Manages({ e, onPlan }: { e: Employee; onPlan: (job: Job) => void }) {
+  const { c, act, live } = useOffice();
+  const [text, setText] = useState("");
+  const [sent, setSent] = useState(false);
+  const plan = planOf(c, e.id);
+  const people = reports(c, e.id).map((id) => nameOf(c, id));
+  if (!plan) return null;
+  return (
+    <>
+      <h3>Manages</h3>
+      <p>{people.length ? new Intl.ListFormat("en").format(people) : "Nobody yet"}</p>
+      <p className="soft">Managers don’t have jobs. {e.name} plans, gives work to the team and checks it.</p>
+      {live && <form className="composer askbox" onSubmit={async (x) => { x.preventDefault(); if (await act({ type: "run", job: plan.id, request: text.trim() })) { setText(""); setSent(true); } }}>
+        <Write required rows={3} value={text} aria-label={`Ask ${e.name} for something`} placeholder={`Ask ${e.name} for something. For example: prepare next week’s posts.`} onText={(t) => { setText(t); setSent(false); }} />
+        <div className="tools"><button className="btn main">Ask {e.name}</button>{sent && <small role="status">Sent. You can follow it on the board.</small>}</div>
+      </form>}
+      <div className="job">
+        <div><b>{plan.title}</b><small>{plan.schedule?.on ? `Routine at ${plan.schedule.time}` : "Decides what the team does next"}{usualCost(c, plan) !== undefined && `. Usually ${usd(usualCost(c, plan)!)}`}</small></div>
+        <div className="row">{live && <button className="link" onClick={() => onPlan(plan)}>Edit</button>}<StartButton job={plan} /></div>
+      </div>
+    </>
+  );
+}
+
 export function Team() {
   const { c, act, live, open, now } = useOffice();
   const about = useAbout();
@@ -44,12 +70,18 @@ export function Team() {
     ...c.runs.filter((r) => recent(r.waiting?.at)).map((r): [string, string] => [r.employee, "you"]),
   ].filter(([a, b], i, all) => all.findIndex(([x, y]) => x === a && y === b) === i);
   const e = c.employees.find((x) => x.id === chosen) ?? c.employees[0];
+  const lead = leaders(c);
+  const leading = !!e && lead.includes(e.id);
+  const jobs = c.jobs.filter((j) => j.employee === e?.id && !(leading && j.id === planOf(c, e.id)?.id));
+  const [put, setPut] = useState<{ id: string; boss: string }>();
+  const move = (id: string, boss: string) => { if (boss === "you" || lead.includes(boss)) act({ type: "move", id, boss }); else setPut({ id, boss }); };
   const [all, setAll] = useState(false);
   useEffect(() => setAll(false), [chosen]);
   const past = c.runs.filter((r) => r.employee === e?.id && r.kind === "job");
   const waiting = inbox(c).length;
   const entry = links(c).filter(([a]) => a === "you").map(([, b]) => b);
-  const first = c.jobs.find((j) => entry.includes(j.employee) && /plan/i.test(j.title)) ?? c.jobs.find((j) => entry.includes(j.employee)) ?? c.jobs[0];
+  const starter = entry.find((id) => leaders(c).includes(id));
+  const first = (starter && planOf(c, starter)) ?? c.jobs.find((j) => entry.includes(j.employee)) ?? c.jobs[0];
   return (
     <div className="teamview">
       <section className="stage" aria-label="Org chart">
@@ -57,22 +89,25 @@ export function Team() {
           <button className="icon plain" title={`How the team works together: ${STRUCTURES.find(([s]) => s === c.structure)?.[1]}`} aria-label="Change how the team works together" onClick={() => setEdit({ structure: true })}><Icon name="chart" /></button>
           <button className="icon plain" title="Add an employee" aria-label="Add an employee" onClick={() => setEdit({ employee: newEmployee(c.employees.length) })}><Icon name="person" /></button>
         </div>}
-        <OrgChart team={c} chosen={e?.id} onChoose={choose} onYou={() => open("inbox")} needsYou={waiting} working={working} moving={moving} />
-        {live && !c.runs.length && first && <div className="first"><span><b>Your team is ready.</b> Give {nameOf(c, first.employee)} the first job: {first.title.toLowerCase()}.</span><StartButton job={first} /></div>}
+        <OrgChart team={c} chosen={e?.id} onChoose={choose} onMove={live ? move : undefined} onYou={() => open("inbox")} needsYou={waiting} working={working} moving={moving} />
+        {live && c.employees.length > 1 && <p className="soft tip">Drag someone onto a colleague to change who they report to.</p>}
+        {live && !c.runs.length && first && <div className="first"><span><b>Your team is ready.</b> Start with {nameOf(c, first.employee)}: {first.title.toLowerCase()}.</span><StartButton job={first} /></div>}
       </section>
       {e && <aside aria-label={e.name}>
         <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2>{e.name}</h2><p className="soft">{e.role}{e.leads && !/manager/i.test(e.role) ? ", manager" : ""}</p></div>
           {live && <button className="link" onClick={() => setEdit({ employee: e })}>Edit</button>}</div>
         <p className="bio">{e.instructions}</p>
         {live && <p className="soft note">Knows everything in <AboutButton about={about}>About {c.name}</AboutButton></p>}
-        <h3>Jobs</h3>
-        {c.jobs.filter((j) => j.employee === e.id).map((j) => (
+        {leading && <Manages key={e.id} e={e} onPlan={(job) => setEdit({ job })} />}
+        {(!leading || jobs.length > 0) && <h3>{leading ? "Jobs to give away" : "Jobs"}</h3>}
+        {leading && jobs.length > 0 && <p className="soft">These are from before. Choose “Edit” and give each one to an employee. Until then they still work.</p>}
+        {jobs.map((j) => (
           <div className="job" key={j.id}>
             <div><b>{j.title}</b><small>{LEVELS[j.autonomy][0]}{j.data && ". Reads your database"}{j.schedule?.on ? `. Routine at ${j.schedule.time}` : ""}{usualCost(c, j) !== undefined && `. Usually ${usd(usualCost(c, j)!)}`}</small></div>
             <div className="row">{live && <button className="link" onClick={() => setEdit({ job: j })}>Edit</button>}<StartButton job={j} /></div>
           </div>
         ))}
-        {live && <button className="btn" onClick={() => setEdit({ job: newJob(e.id) })}>Add a job</button>}
+        {live && !leading && <button className="btn" onClick={() => setEdit({ job: newJob(e.id) })}>Add a job</button>}
         <h3>Latest work</h3>
         {past.length ? <div className="past">{past.slice(0, all ? 100 : 5).map((r) => (
           <button key={r.id} onClick={() => open(`work/${r.id}`)}><span><b>{r.title}</b><small>{when(c, r.createdAt)}. {startedBy(c, r)}</small></span><em className={r.status}>{statusOf(r)}</em></button>
@@ -82,11 +117,15 @@ export function Team() {
         <div className="row">{rulesFor(c, e.id).map((r) => <button key={r.number} className="num" title={r.text} onClick={() => open(`rules/${r.number}`)}>Rule {r.number}</button>)}</div>
       </aside>}
       {edit.employee && <EmployeeForm value={edit.employee} about={about} chart={c} onClose={() => setEdit({})}
-        onSave={async (employee, team) => { const r = await act({ type: "saveEmployee", employee, team }); if (r) { setEdit({}); choose(r.result); } }}
+        onSave={async (employee, team, takes) => { const r = await act({ type: "saveEmployee", employee, team, takes }); if (r) { setEdit({}); choose(r.result); } }}
         onRemove={edit.employee.id ? async () => { if (await act({ type: "removeEmployee", id: edit.employee!.id })) setEdit({}); } : undefined} />}
-      {edit.job && <JobForm value={edit.job} employees={c.employees} database={!!c.database} onClose={() => setEdit({})}
+      {edit.job && <JobForm value={edit.job} plans={leaders(c).includes(edit.job.employee) && planOf(c, edit.job.employee)?.id === edit.job.id ? nameOf(c, edit.job.employee) : undefined}
+        employees={c.employees.filter((x) => !lead.includes(x.id) || x.id === edit.job!.employee)} database={!!c.database} onClose={() => setEdit({})}
         onSave={async (job) => { if (await act({ type: "saveJob", job })) setEdit({}); }}
-        onRemove={edit.job.id ? async () => { if (await act({ type: "removeJob", id: edit.job!.id })) setEdit({}); } : undefined} />}
+        onRemove={edit.job.id && planOf(c, edit.job.employee)?.id !== edit.job.id || edit.job.id && !lead.includes(edit.job.employee) ? async () => { if (await act({ type: "removeJob", id: edit.job!.id })) setEdit({}); } : undefined} />}
+      {put && <NewManager before={c} after={moveUnder(c, put.id, put.boss)} who={[put.boss]} onClose={() => setPut(undefined)}
+        onConfirm={async (takes) => { const r = await act({ type: "move", ...put, takes }); if (r) { setPut(undefined); choose(put.boss); } }} />}
+      {live && <NobodyToManage team={c} onEmployee={(id) => act({ type: "saveEmployee", employee: { ...c.employees.find((x) => x.id === id)!, leads: false } })} />}
       {edit.structure && <StructureDialog onClose={() => setEdit({})} />}
     </div>
   );
@@ -95,16 +134,21 @@ export function Team() {
 function StructureDialog({ onClose }: { onClose: () => void }) {
   const { c, act } = useOffice();
   const [t, set] = useState<Shape>({ structure: c.structure, coordinator: c.coordinator ?? c.employees[0]?.id, director: c.director });
+  const [asking, setAsking] = useState(false);
+  const after = { ...c, ...t };
+  const who = handOver(c, after).map((x) => x.id);
+  const save = async (takes?: Takes) => { if (await act({ type: "saveCompany", changes: t, takes })) onClose(); };
   return (
     <Dialog title="How your team works together" onClose={onClose} wide>
+      {asking && <NewManager before={c} after={after} who={who} onClose={() => setAsking(false)} onConfirm={save} />}
       <StructurePicker employees={c.employees} value={t} onChange={set} />
-      <p className="soft">The app follows this chart. Employees can only give work to the people they’re connected to. To put a manager in between, edit an employee and choose “Manager”.</p>
-      <div className="row"><button className="btn main" onClick={async () => { if (await act({ type: "saveCompany", changes: t })) onClose(); }}>Use this structure</button></div>
+      <p className="soft">The app follows this chart. Employees can only give work to the people they’re connected to. To add a manager, drag someone onto a colleague in the org chart.</p>
+      <div className="row"><button className="btn main" onClick={() => (who.length ? setAsking(true) : save())}>Use this structure</button></div>
     </Dialog>
   );
 }
 type Shape = { structure: Structure; coordinator?: string; director?: string };
-export function StructurePicker({ employees, value, onChange }: { employees: Employee[]; value: Shape; onChange: (t: Shape) => void }) {
+export function StructurePicker({ employees, value, onChange, onMove }: { employees: Employee[]; value: Shape; onChange: (t: Shape) => void; onMove?: (id: string, boss: string) => void }) {
   const pick = (structure: Shape["structure"]) => {
     const coordinator = value.coordinator ?? employees[0]?.id;
     const director = value.director && value.director !== coordinator ? value.director : employees.find((e) => e.id !== coordinator)?.id;
@@ -121,7 +165,7 @@ export function StructurePicker({ employees, value, onChange }: { employees: Emp
         {value.structure === "director" && select("Director", "director")}
         {(value.structure === "coordinator" || value.structure === "director") && select("Coordinator", "coordinator")}
       </div>
-      <OrgChart team={{ employees, ...value }} small />
+      <OrgChart team={{ ...value, employees }} onMove={onMove} small />
     </div>
   );
 }

@@ -207,12 +207,53 @@ export function links(c: Chart): [string, string][] {
 export const canTalk = (c: Chart, a: string, b: string) =>
   links(c).some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 /** Everyone who leads others: the coordinator, the director and the managers. */
-export const leaders = (c: Chart) => c.employees.filter((e) => e.leads || (c.structure !== "direct" && e.id === c.coordinator) || (c.structure === "director" && e.id === c.director)).map((e) => e.id);
-/** The job a manager starts with, so colleagues have a way to give work to their team. */
-export const leadJob = (e: { id: string; name: string }): Omit<Job, "id"> => ({
-  title: "Lead the team", employee: e.id, autonomy: "auto", maxCostUsd: 0.5, ask: `What should ${e.name}’s team work on?`,
-  instructions: "Take what you were asked for, and decide who on your team does which part. Give each one a clear piece of work and ask them to report back. Then check what they bring, and deliver one complete result.",
+export const leaders = (c: Chart) => { const { lead, director } = top(c); return c.employees.filter((e) => e.leads || e.id === lead || e.id === director).map((e) => e.id); };
+
+// ---- Managers have no jobs. Planning, giving out work and checking it is what they are there for.
+
+/** The part of a company that changes when people move in the chart. */
+export type Group = Pick<Company, "structure" | "coordinator" | "director" | "employees" | "jobs">;
+/** What lets a leader start: by a routine, when the person asks, or when a colleague gives them work. It's kept like a job, but isn't shown as one. */
+export const leadJob = (e: { id: string }): Omit<Job, "id"> => ({
+  title: "Lead the team", employee: e.id, autonomy: "auto", maxCostUsd: 0.5,
+  instructions: "If you were asked for something, decide who on your team does which part. If nobody asked for anything, decide what matters most for your team today, using what is already done. Give each person a clear piece of work and ask them to report back. Then check what they bring, and deliver one complete result.",
 });
+const standing = (j: Job) => /^(plan the day|lead the team)$/i.test(j.title);
+/** How a leader plans. Older companies, and other languages, have their own name for it. */
+export const planOf = (c: Pick<Company, "jobs">, id: string) => {
+  const mine = c.jobs.filter((j) => j.employee === id);
+  return mine.find(standing) ?? mine.find((j) => /plan/i.test(j.title)) ?? mine[0];
+};
+const newLeaders = (before: Group, after: Group) => { const was = leaders(before); return leaders(after).filter((id) => !was.includes(id)); };
+/** The people who start to lead and still have jobs, with those jobs. */
+export const handOver = (before: Group, after: Group) =>
+  newLeaders(before, after).map((id) => ({ id, jobs: after.jobs.filter((j) => j.employee === id && !standing(j)) })).filter((x) => x.jobs.length);
+/** Puts the jobs in order after people moved. "takes" says who gets the jobs of each new leader. Without it they stay where they are, so nothing gets lost. */
+export function settle(before: Group, after: Group, takes: Record<string, string> = {}): Group {
+  const now = leaders(after);
+  const was = leaders(before).filter((id) => !now.includes(id));
+  // Who stops leading doesn't need the way to start leading, unless the person changed it.
+  let jobs = after.jobs.filter((j) => !(was.includes(j.employee) && j.instructions === leadJob({ id: j.employee }).instructions && !j.schedule?.on));
+  for (const { id } of handOver(before, after)) {
+    if (after.employees.some((e) => e.id === takes[id]) && !now.includes(takes[id])) jobs = jobs.map((j) => (j.employee === id && !standing(j) ? { ...j, employee: takes[id] } : j));
+  }
+  for (const id of now) {
+    const mine = jobs.filter((j) => j.employee === id);
+    if (newLeaders(before, after).includes(id) ? !mine.some(standing) : !mine.length) jobs = [...jobs, { ...leadJob({ id }), id: slug("Lead the team", ["forum", ...jobs.map((j) => j.id)]) }];
+  }
+  return { ...after, jobs };
+}
+/** If someone can be put under someone else. The coordinator and the director have their place because of the structure. */
+export function canMove(c: Chart, id: string, boss: string) {
+  const { lead, director } = top(c);
+  return id !== boss && id !== lead && id !== director && boss !== director && !(boss === "you" && lead) && bosses(c)[id] !== boss && !below(c, id).includes(boss);
+}
+/** Puts someone under someone else, who becomes a manager if they weren't one. */
+export function moveUnder<T extends Group>(c: T, id: string, boss: string): T {
+  const lead = leaders(c);
+  return { ...c, employees: c.employees.map((e) => (e.id === id ? { ...e, manager: boss === "you" || boss === top(c).lead ? undefined : boss } : e.id === boss && !lead.includes(boss) ? { ...e, leads: true } : e)) };
+}
+
 /** Which AI an employee uses for this work. What comes out of the database never goes to DeepSeek. */
 export function aiFor(c: Company, employee: string, data?: boolean): Ai {
   const ai = leaders(c).includes(employee) ? c.leadAi : c.ai;

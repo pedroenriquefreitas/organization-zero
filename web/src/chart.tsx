@@ -1,5 +1,6 @@
 // The org chart: who talks to whom, and what is moving between them right now.
-import { levels, links, reports, type Employee, type Structure } from "../../shared/model.ts";
+import { useRef, useState } from "react";
+import { canMove, levels, links, reports, type Employee, type Structure } from "../../shared/model.ts";
 import { colorOf, Face, You } from "./parts.tsx";
 
 export type Team = { employees: Employee[]; structure: Structure; coordinator?: string; director?: string };
@@ -58,16 +59,42 @@ function places(t: Team): Record<string, [number, number]> {
   return { you: [50, 17], ...spread(ids, 68, 34) };
 }
 
-export function OrgChart({ team, chosen, onChoose, onYou, needsYou = 0, working = [], moving = [], small }: {
-  team: Team; chosen?: string; onChoose?: (id: string) => void; onYou?: () => void; needsYou?: number;
+export function OrgChart({ team, chosen, onChoose, onMove, onYou, needsYou = 0, working = [], moving = [], small }: {
+  team: Team; chosen?: string; onChoose?: (id: string) => void; /** Someone was dragged onto someone else, and reports to them from now on. */ onMove?: (id: string, boss: string) => void; onYou?: () => void; needsYou?: number;
   /** Who is busy right now. */
   working?: string[];
   moving?: [from: string, to: string][]; small?: boolean;
 }) {
   const at = places(team);
   const lines = links(team);
+  const [drag, setDrag] = useState<{ id: string; x: number; y: number; over?: string }>();
+  const moved = useRef(false);
+  const free = (id: string) => !!onMove && ["you", ...team.employees.map((e) => e.id)].some((b) => canMove(team, id, b));
+  /** Follows the mouse until the button is let go. On a phone a finger scrolls, so there the change is made in "Edit". */
+  const grab = (id: string) => (e: React.PointerEvent) => {
+    moved.current = false;
+    if (e.pointerType === "touch" || e.button || !free(id)) return;
+    const { clientX, clientY } = e;
+    let over: string | undefined;
+    const move = (m: PointerEvent) => {
+      const x = m.clientX - clientX, y = m.clientY - clientY;
+      if (!moved.current && Math.hypot(x, y) < 7) return;
+      moved.current = true;
+      const under = document.elementsFromPoint(m.clientX, m.clientY).map((el) => el.closest<HTMLElement>("[data-who]")?.dataset.who).find((w) => w && w !== id);
+      over = under && canMove(team, id, under) ? under : undefined;
+      setDrag({ id, x, y, over });
+    };
+    const end = (drop: boolean) => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", cancel); removeEventListener("keydown", key, true);
+      setDrag(undefined);
+      if (drop && over) onMove!(id, over);
+    };
+    const up = () => end(true), cancel = () => end(false);
+    const key = (k: KeyboardEvent) => { if (k.key === "Escape") { k.preventDefault(); k.stopPropagation(); cancel(); } };
+    addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", cancel); addEventListener("keydown", key, true);
+  };
   return (
-    <div className={`org ${small ? "small" : ""}`} style={levels(team) > 2 ? { minHeight: (levels(team) + 1) * (small ? 104 : 124) } : undefined}>
+    <div className={`org ${small ? "small" : ""} ${drag ? "dragging" : ""}`} style={levels(team) > 2 ? { minHeight: (levels(team) + 1) * (small ? 104 : 124) } : undefined}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         {lines.map(([a, b]) => <path key={a + b} className={moving.some(([x, y]) => (x === a && y === b) || (x === b && y === a)) ? "hot" : ""} d={`M${at[a]}L${at[b]}`} />)}
       </svg>
@@ -75,11 +102,13 @@ export function OrgChart({ team, chosen, onChoose, onYou, needsYou = 0, working 
         <i key={a + b} className="dot" style={{ background: a === "you" ? "var(--ink)" : colorOf(team.employees.find((e) => e.id === a)),
           "--x1": `${at[a][0]}%`, "--y1": `${at[a][1]}%`, "--x2": `${at[b][0]}%`, "--y2": `${at[b][1]}%` } as React.CSSProperties} />
       ))}
-      <button className="node" style={{ left: `${at.you[0]}%`, top: `${at.you[1]}%` }} onClick={onYou} disabled={!onYou} aria-label={needsYou ? `You. ${needsYou} waiting for you` : "You"}>
+      <button className={`node ${drag?.over === "you" ? "target" : ""}`} data-who="you" style={{ left: `${at.you[0]}%`, top: `${at.you[1]}%` }} onClick={onYou} disabled={!onYou && !onMove} aria-label={needsYou ? `You. ${needsYou} waiting for you` : "You"}>
         <span className="pic"><You size={small ? 44 : 64} />{needsYou > 0 && <em>{needsYou}</em>}</span>
       </button>
       {team.employees.map((e) => (
-        <button key={e.id} className={`node ${working.includes(e.id) ? "busy" : ""}`} style={{ left: `${at[e.id][0]}%`, top: `${at[e.id][1]}%` }} aria-pressed={chosen === e.id} onClick={() => onChoose?.(e.id)} disabled={!onChoose}>
+        <button key={e.id} data-who={e.id} onPointerDown={grab(e.id)}
+          className={`node ${working.includes(e.id) ? "busy" : ""} ${free(e.id) ? "free" : ""} ${drag?.id === e.id ? "held" : ""} ${drag?.over === e.id ? "target" : ""}`}
+          style={{ left: `${at[e.id][0]}%`, top: `${at[e.id][1]}%`, ...(drag?.id === e.id ? { translate: `${drag.x}px ${drag.y}px` } : {}) }} aria-pressed={chosen === e.id} onClick={() => { if (!moved.current) onChoose?.(e.id); }} disabled={!onChoose && !onMove}>
           <span className="pic"><Face e={e} size={small ? 44 : 68} working={working.includes(e.id)} /></span>
           <b>{e.name}</b><small>{e.role}</small>
         </button>

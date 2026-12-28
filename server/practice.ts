@@ -22,7 +22,6 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
       ],
       coordinator: "Rosa",
       jobs: [
-        { title: "Plan the day", employee: "Rosa", autonomy: "auto", needsFromPerson: "", instructions: "Decide what matters most today. Give work to colleagues." },
         { title: "Research a topic", employee: "Leo", autonomy: "auto", needsFromPerson: "What should Leo research?", instructions: "Search for good sources. Write a one-page summary." },
         { title: "Write a post", employee: "Mia", autonomy: "review", needsFromPerson: "", instructions: "Pick an idea. Write the post." },
       ],

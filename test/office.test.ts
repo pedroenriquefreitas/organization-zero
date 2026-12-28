@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { aiFor, below, bosses, canTalk, headline, inbox, leaders, levels, reports, rootOf, spentToday, type Run } from "../shared/model.ts";
+import { aiFor, below, bosses, canTalk, handOver, headline, inbox, leaders, levels, moveUnder, planOf, reports, rootOf, spentToday, type Run } from "../shared/model.ts";
 import { logOf } from "../shared/log.ts";
 import { AgentError, type Ask, type Brain } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
@@ -276,7 +276,7 @@ test("both the manager and the coordinator can send work back once, and it ends"
   assert.equal(c.runs[0].employee, "ernesto", "it ends where it started");
   assert.equal(c.runs.filter((r) => r.employee === "ernesto").length, 3);
   assert.ok(c.runs.length <= 12, `${c.runs.length} runs`);
-  assert.match(c.runs[0].request, /Lead the team: better/);
+  assert.match(c.runs[0].request, /Lead the team: /);
 });
 
 test("when a manager's whole team fails, the coordinator still hears back", async (t) => {
@@ -290,6 +290,38 @@ test("when a manager's whole team fails, the coordinator still hears back", asyn
   await o.quiet();
   assert.deepEqual(o.company().runs.toReversed().map((r) => [r.employee, r.status]), [["ernesto", "done"], ["marta", "done"], ["nina", "failed"], ["ernesto", "done"]]);
   assert.match(asks.at(-1)!.prompt, /My plan/);
+});
+
+test("managers have no jobs, so theirs go to someone else", async (t) => {
+  const { o, asks } = office(t, () => ({ needsYes: false }));
+  const owner = (job: string) => o.company().jobs.find((j) => j.id === job)?.employee;
+  // Téo is put under Nina. She becomes a manager, and he takes her jobs.
+  const c = o.company();
+  assert.deepEqual(handOver(c, moveUnder(c, "teo", "nina")).map((x) => [x.id, x.jobs.map((j) => j.id)]), [["nina", ["daily-matches"]]]);
+  o.do({ type: "run", job: "daily-matches" });
+  await o.quiet();
+  o.do({ type: "move", id: "teo", boss: "nina", takes: { nina: "teo" } });
+  assert.deepEqual([leaders(o.company()), bosses(o.company()).teo, owner("daily-matches"), planOf(o.company(), "nina")!.title], [["ernesto", "nina"], "nina", "teo", "Lead the team"]);
+  assert.equal(o.company().runs[0].employee, "nina", "old work stays with who did it");
+  assert.throws(() => o.do({ type: "saveJob", job: { title: "X", instructions: "Do X", employee: "nina", autonomy: "auto", maxCostUsd: 0.5 } }), /managers don't have jobs/);
+  // Places that make no sense are refused.
+  for (const [id, boss] of [["ernesto", "nina"], ["nina", "teo"], ["teo", "teo"], ["teo", "nina"], ["teo", "you"], ["teo", "nobody"]]) assert.throws(() => o.do({ type: "move", id, boss }));
+  // The person asks a manager for something in their own words, and that is the work.
+  o.do({ type: "run", job: planOf(o.company(), "nina")!.id, request: "Prepare the derby week" });
+  await o.quiet();
+  assert.equal(o.company().runs[0].title, "Prepare the derby week");
+  o.do({ type: "run", job: "plan-the-day", request: "Prepare the derby week" });
+  await o.quiet();
+  assert.doesNotMatch(asks.at(-1)!.prompt, /matches aren't known/, "the usual planning doesn't get in the way");
+  // Téo goes back to Ernesto, and Nina stops being a manager.
+  o.do({ type: "move", id: "teo", boss: "ernesto" });
+  o.do({ type: "saveEmployee", employee: { ...o.company().employees.find((e) => e.id === "nina")!, leads: false } });
+  assert.deepEqual([leaders(o.company()), planOf(o.company(), "nina"), owner("daily-matches")], [["ernesto"], undefined, "teo"]);
+  // A new coordinator gives away their jobs too. With nobody chosen, nothing gets lost.
+  o.do({ type: "saveCompany", changes: { coordinator: "bia" }, takes: { bia: "nina" } });
+  assert.deepEqual([owner("write-post"), owner("plan-the-day"), planOf(o.company(), "bia")!.title], ["nina", "ernesto", "Lead the team"]);
+  o.do({ type: "move", id: "teo", boss: "nina" });
+  assert.equal(owner("write-post"), "nina");
 });
 
 test("the employee decides how deep to go, and it is kept with the work", async (t) => {

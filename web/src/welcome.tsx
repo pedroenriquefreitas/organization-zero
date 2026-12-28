@@ -1,8 +1,9 @@
 // The first steps: from an empty page to a team that is ready to work.
 import { useRef, useState } from "react";
-import { COLORS, leadJob, SHAPES, slug, titleFrom, type Draft, type Employee, type Job } from "../../shared/model.ts";
+import { COLORS, handOver, leaders, moveUnder, planOf, reports, settle, SHAPES, slug, titleFrom, type Draft, type Employee, type Group, type Job } from "../../shared/model.ts";
 import { call, stream, type Home } from "./api.ts";
 import { OrgChart } from "./chart.tsx";
+import { NewManager, NobodyToManage, type Takes } from "./managers.tsx";
 import { EmployeeForm, JobForm, newEmployee, newJob, RuleFields } from "./editors.tsx";
 import { Choice, Face, Field, Icon, LEVELS } from "./parts.tsx";
 import { Write } from "./voice.tsx";
@@ -72,6 +73,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
   };
   const attempt = async (what: () => Promise<void>) => { setBusy(true); setError(""); try { await what(); } catch (e) { setError((e as Error).message); } setBusy(false); };
 
+  const [next, setNext] = useState<{ after: Group; who: string[] }>();
   if (step < 0) return (
     <main className="hello">
       <Crowd />
@@ -82,6 +84,10 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
     </main>
   );
 
+  /** Changes who leads whom. A new manager with jobs first needs someone to take them. */
+  const arrange = (after: Group, takes?: Takes) => { change(settle(d, after, takes)); setNext(undefined); };
+  const propose = (after: Group) => { const was = leaders(d); const who = leaders(after).filter((id) => !was.includes(id)); if (who.length && (handOver(d, after).length || after.structure === d.structure)) setNext({ after, who }); else arrange(after); };
+  const plans = (j: Job) => leaders(d).includes(j.employee) && planOf(d, j.employee)?.id === j.id;
   const removeEmployee = (id: string) => {
     const gone = d.employees.find((e) => e.id === id);
     const employees = d.employees.filter((e) => e.id !== id).map((e) => (e.manager === id ? { ...e, manager: gone?.manager } : e));
@@ -123,8 +129,9 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
           <section key={e.id}>
             <div className="person"><Face e={e} size={56} /><div><h2>{e.name}</h2><p className="soft">{e.role}</p></div><button className="link" onClick={() => setEdit({ employee: e, was: e.id })}>Edit</button></div>
             <p className="bio">{e.instructions}</p>
-            {d.jobs.filter((j) => j.employee === e.id).map((j) => <button key={j.id} className="job" onClick={() => setEdit({ job: j, was: j.id })}><span><b>{j.title}</b><small>{LEVELS[j.autonomy][0]}</small></span></button>)}
-            <button className="link" onClick={() => setEdit({ job: newJob(e.id) })}>Add a job</button>
+            {leaders(d).includes(e.id) && <p className="soft">Leads {new Intl.ListFormat("en").format(reports(d, e.id).map((id) => d.employees.find((x) => x.id === id)!.name)) || "the team"}. Plans, gives out the work and checks it.</p>}
+            {d.jobs.filter((j) => j.employee === e.id && !plans(j)).map((j) => <button key={j.id} className="job" onClick={() => setEdit({ job: j, was: j.id })}><span><b>{j.title}</b><small>{LEVELS[j.autonomy][0]}</small></span></button>)}
+            {!leaders(d).includes(e.id) && <button className="link" onClick={() => setEdit({ job: newJob(e.id) })}>Add a job</button>}
           </section>))}
           {d.employees.length < 12 && <button className="add" onClick={() => setEdit({ employee: newEmployee(d.employees.length) })}>Add an employee</button>}
         </div>
@@ -137,7 +144,8 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
       {step === 2 && <>
         <h1>How do they work together?</h1>
         <p className="lead">The app follows this chart. Employees only give work to the people they’re connected to.</p>
-        <StructurePicker employees={d.employees} value={d} onChange={(t) => change(t)} />
+        <StructurePicker employees={d.employees} value={d} onChange={(t) => propose({ ...d, ...t })} onMove={(id, boss) => propose(moveUnder(d, id, boss))} />
+        {d.employees.length > 1 && <p className="soft">Drag someone onto a colleague to change who they report to.</p>}
         <div className="row"><button className="btn main big" onClick={() => go(3)}>Next</button><button className="btn big" onClick={() => go(1)}>Back</button></div>
       </>}
 
@@ -154,14 +162,16 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
       </form>}
 
       {edit.employee && <EmployeeForm value={edit.employee} about={{ name: d.name, text: d.about, onSave: (about) => { change({ about }); return Promise.resolve(true); } }} chart={d} onClose={() => setEdit({})} onRemove={edit.was && d.employees.length > 1 ? () => { removeEmployee(edit.was!); setEdit({}); } : undefined}
-        onSave={(e, team) => {
+        onSave={(e, team, takes) => {
           const id = edit.was ?? slug(e.name, d.employees.map((x) => x.id));
           const employees = (edit.was ? d.employees.map((x) => (x.id === id ? { ...e, id } : x)) : [...d.employees, { ...e, id }])
             .map((x) => (x.id === id || (x.manager === id) === team.includes(x.id) ? x : { ...x, manager: team.includes(x.id) ? id : undefined }));
-          change({ employees, ...(e.leads && !d.jobs.some((j) => j.employee === id) ? { jobs: [...d.jobs, { ...leadJob({ id, name: e.name }), id: slug("Lead the team", ["forum", ...d.jobs.map((j) => j.id)]) }] } : {}) });
+          arrange({ ...d, employees }, takes);
           setEdit({});
         }} />}
-      {edit.job && <JobForm value={edit.job} employees={d.employees} onClose={() => setEdit({})} onRemove={edit.was ? () => { change({ jobs: d.jobs.filter((j) => j.id !== edit.was) }); setEdit({}); } : undefined}
+      {next && <NewManager before={d} after={next.after} who={next.who} onClose={() => setNext(undefined)} onConfirm={(takes) => arrange(next.after, takes)} />}
+      <NobodyToManage key={String(!d.employees.length)} team={d} onEmployee={(id) => arrange({ ...d, employees: d.employees.map((e) => (e.id === id ? { ...e, leads: undefined } : e)) })} />
+      {edit.job && <JobForm value={edit.job} employees={d.employees.filter((e) => !leaders(d).includes(e.id))} onClose={() => setEdit({})} onRemove={edit.was ? () => { change({ jobs: d.jobs.filter((j) => j.id !== edit.was) }); setEdit({}); } : undefined}
         onSave={(j) => { change({ jobs: edit.was ? d.jobs.map((x) => (x.id === edit.was ? { ...j, title: j.title.trim() || titleFrom(j.instructions), id: x.id } : x)) : [...d.jobs, { ...j, title: j.title.trim() || titleFrom(j.instructions), id: slug(j.title.trim() || titleFrom(j.instructions), ["forum", ...d.jobs.map((x) => x.id)]) }] }); setEdit({}); }} />}
     </main>
   );

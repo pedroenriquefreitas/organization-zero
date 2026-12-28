@@ -1,8 +1,8 @@
 // Runs a company: who works on what, when to stop for the person, and what happens after each answer.
 import type { Desk } from "./database.ts";
 import {
-  aiFor, AIS, askedFor, canTalk, clock, leadJob, levels, outcome, overLimit, readCompany, ruleFrom, rulesFor, slug, titleFrom, writeCard,
-  type Ai, type Company, type Database, type Employee, type Job, type Post, type Rule, type Run, type Settings, type Trigger,
+  aiFor, AIS, askedFor, canMove, canTalk, clock, leaders, leadJob, levels, moveUnder, outcome, overLimit, planOf, readCompany, ruleFrom, rulesFor, settle, slug, titleFrom, writeCard,
+  type Ai, type Company, type Database, type Employee, type Group, type Job, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { AgentError, answerSchema, promptFor, systemFor, webFor, type Answer, type Brain } from "./agent.ts";
 import { Folder } from "./folder.ts";
@@ -55,9 +55,13 @@ export class Office {
     need(c.employees.some((e) => e.id === job.employee), "Nobody owns this job. Choose an employee for it.");
     if (job.data) need(c.database, "This job reads your database. Connect it in Settings first.");
     if (job.ask && !request) throw new Refused(job.ask);
+    // A person can ask a leader for anything, in their own words. Then that is the work, and not the usual planning.
+    const own = trigger.by === "you" && request && !job.ask && leaders(c).includes(job.employee) && planOf(c, job.employee)?.id === job.id;
+    const earlier = trigger.wrapUp && c.runs.find((r) => r.id === trigger.run);
+    const { title, instructions } = earlier || (own ? { title: titleFrom(request), instructions: leadJob({ id: job.employee }).instructions } : job);
     const run = this.newRun({
-      job: job.id, title: job.title, employee: job.employee, trigger, request, depth,
-      autonomy: job.autonomy, instructions: job.instructions, maxCostUsd: job.maxCostUsd, data: job.data, ...more,
+      job: job.id, title, employee: job.employee, trigger, request, depth,
+      autonomy: job.autonomy, instructions, maxCostUsd: job.maxCostUsd, data: job.data, ...more,
     });
     if (job.autonomy === "human") this.wait(run, "human", "");
     else this.save(run);
@@ -243,6 +247,14 @@ export class Office {
     ].join("\n\n"), asked.depth + 2);
   }
 
+  /** Saves who changed place in the team, and gives the jobs of new managers to somebody else. */
+  private arrange(before: Company, after: Group, takes?: Record<string, string>) {
+    const { employees, jobs } = settle(before, after, takes ?? {});
+    for (const e of employees) if (!before.employees.includes(e)) this.folder.write(`employees/${e.id}.md`, writeCard(e));
+    for (const j of before.jobs) if (!jobs.some((x) => x.id === j.id)) this.folder.remove(`jobs/${j.id}.json`);
+    for (const j of jobs) if (!before.jobs.includes(j)) { const { id, ...job } = j; this.folder.write(`jobs/${id}.json`, job); }
+  }
+
   // ---- The person's answers
 
   private respond(a: any) {
@@ -380,17 +392,17 @@ export class Office {
         need(str(e?.name), "Give the employee a name.");
         const id = c.employees.some((x) => x.id === e.id) ? e.id : slug(e.name, c.employees.map((x) => x.id));
         const manager = e.manager && c.employees.some((x) => x.id === e.manager && x.id !== id) ? e.manager : undefined;
-        this.folder.write(`employees/${id}.md`, writeCard({ name: str(e.name, 60), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), leads: !!e.leads, manager }));
+        const saved: Employee = { id, name: str(e.name, 60), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), ...(e.leads ? { leads: true } : {}), manager };
         // The people chosen for a manager's team report to them from now on. The ones taken out go back to the usual place.
-        const team: string[] = e.leads && Array.isArray(a.team) ? a.team : e.leads ? c.employees.filter((x) => x.manager === id).map((x) => x.id) : [];
-        for (const x of c.employees) {
-          if (x.id === id || (x.manager === id) === team.includes(x.id)) continue;
-          this.folder.write(`employees/${x.id}.md`, writeCard({ ...x, manager: team.includes(x.id) ? id : undefined }));
-        }
-        if (e.leads && !c.jobs.some((j) => j.employee === id)) {
-          this.folder.write(`jobs/${slug("Lead the team", ["forum", ...c.jobs.map((j) => j.id)])}.json`, leadJob({ id, name: str(e.name, 60) }));
-        }
+        const team: string[] = !e.leads ? [] : Array.isArray(a.team) ? a.team : c.employees.filter((x) => x.manager === id).map((x) => x.id);
+        const others = c.employees.map((x) => (x.id === id || (x.manager === id) === team.includes(x.id) ? x : { ...x, manager: team.includes(x.id) ? id : undefined }));
+        this.arrange(c, { ...c, employees: others.some((x) => x.id === id) ? others.map((x) => (x.id === id ? saved : x)) : [...others, saved] }, a.takes);
         return id;
+      }
+      case "move": {
+        need(c.employees.some((x) => x.id === a.id) && (a.boss === "you" || c.employees.some((x) => x.id === a.boss)), "This employee doesn't exist.");
+        need(canMove(c, a.id, a.boss), "They can't report to this person.");
+        return this.arrange(c, moveUnder(c, a.id, a.boss), a.takes);
       }
       case "removeEmployee": {
         const e = need(c.employees.find((x) => x.id === a.id), "This employee doesn't exist.");
@@ -406,6 +418,9 @@ export class Office {
       }
       case "saveJob": {
         const job = cleanJob(a.job, c.employees);
+        if (leaders(c).includes(job.employee) && c.jobs.find((j) => j.id === a.job.id)?.employee !== job.employee) {
+          throw new Refused(`${c.employees.find((e) => e.id === job.employee)!.name} is a manager, and managers don't have jobs. Give it to an employee.`);
+        }
         const id = c.jobs.some((j) => j.id === a.job.id) ? a.job.id : slug(job.title, ["forum", ...c.jobs.map((j) => j.id)]);
         this.folder.write(`jobs/${id}.json`, job);
         if (!str(a.job.title)) this.jobsDone.push(this.nameJob(id, job));
@@ -415,7 +430,9 @@ export class Office {
       case "saveCompany": {
         const { about, ...changes } = a.changes ?? {};
         if (about !== undefined) this.folder.write("about.md", str(about) + "\n");
-        this.folder.write("company.json", cleanSettings({ ...c, ...changes }, c.employees));
+        const settings = cleanSettings({ ...c, ...changes }, c.employees);
+        this.folder.write("company.json", settings);
+        this.arrange(c, { ...c, structure: settings.structure, coordinator: settings.coordinator, director: settings.director }, a.takes);
         return this.tick();
       }
       case "record": return this.folder.record(!!a.on);
