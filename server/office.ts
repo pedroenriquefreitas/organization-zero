@@ -8,6 +8,7 @@ import {
 } from "../shared/model.ts";
 import { AgentError, answerSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type LastLook } from "./agent.ts";
 import { Folder } from "./folder.ts";
+import { coveredFor, coveredNow } from "./covered.ts";
 import { cleanLines, planPrompt, planSchema } from "./plan.ts";
 import { isDue, linesOf, lineState } from "../shared/plan.ts";
 
@@ -35,6 +36,7 @@ export class Office {
   private busy = new Map<string, AbortController>(); // Runs being worked on right now.
   private spent = new Map<string, number>(); // About what the AI has cost in the step it is in now.
   private jobsDone: Promise<unknown>[] = [];
+  private held = false; // Several pieces of work are being handed out, and nobody starts before the last one.
 
   constructor(dir: string, private brain: Brain, private openData?: (d: Database) => Promise<Desk>, private openTool?: (c: Connection) => Promise<Kit>) {
     this.folder = new Folder(dir);
@@ -87,8 +89,14 @@ export class Office {
     };
   }
 
-  /** Gives each free employee their next job, and starts the routines that are due. */
-  tick(date = new Date()) {
+  /** Hands out several pieces of work before anyone starts, so each employee sees what the others got. */
+  private together(give: () => void) {
+    const before = this.held;
+    this.held = true;
+    try { give(); } finally { this.held = before; }
+  }
+  /** The routines and the parts of a plan whose time came. */
+  private begin(date: Date) {
     let c = this.company();
     const { day, time, weekday } = clock(c.timezone, date);
     for (const job of c.jobs) {
@@ -103,6 +111,12 @@ export class Office {
     for (const plan of c.plans.filter((p) => p.status === "approved" && !p.endedAt)) for (const line of linesOf(plan)) {
       if (isDue(c, plan, line, date)) { this.startLine(plan.id, line.id); c = this.company(); }
     }
+  }
+  /** Gives each free employee their next job, and starts the routines that are due. */
+  tick(date = new Date()) {
+    if (this.held) return;
+    this.together(() => this.begin(date));
+    let c = this.company();
     for (const e of c.employees) {
       c = this.company();
       if (c.runs.some((r) => r.employee === e.id && r.status === "working")) continue;
@@ -210,6 +224,7 @@ export class Office {
       }
       const { text, sources } = tidy(answer.work, (answer.sources ?? []).map((s) => ({ title: str(s?.title, 120), url: str(s?.url, 2000) })));
       run.draft = text;
+      run.covered = str(answer.covered, 400) || undefined;
       run.sources = sources.length ? sources : this.partsBelow(run).flatMap((r) => r.sources ?? []).slice(0, 10);
       // Someone who read private things can't ask others to do something with them, not even when an email says so. The result goes up, and that's all.
       run.handoffs = isPrivate(run) ? [] : answer.handoffs;
@@ -296,6 +311,7 @@ export class Office {
     // Keep the rules exactly as the employee saw them, so "why" stays true after a rule changes.
     const given = rulesFor(c, run.employee).map(({ number, text }) => ({ number, text }));
     run.rules = given;
+    run.knew = coveredFor(c, run);
     run.ai = ready(aiFor(c, run.employee, run));
     this.save(run);
     // The connection opens with the first question, and closes when the work ends.
@@ -318,6 +334,7 @@ export class Office {
         ai: run.ai, effort: "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
         ...(run.data ? { data: { ...webFor(c, run), ask } } : {}), ...(kits.length ? { kits: { ...webFor(c, run), list: kits } } : {}), ...(isPrivate(run) ? {} : { web: webFor(c, run) }), maxCostUsd: run.maxCostUsd, signal,
         onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); },
+        colleagues: () => coveredNow(this.company(), run),
         onDepth: (depth) => { run.went = depth; },
         onActivity: (kind, text, detail) => {
           if (signal.aborted) return;
@@ -356,7 +373,8 @@ export class Office {
     const next = this.nextUp(this.company(), run);
     for (const { stopped } of next) if (stopped) run.activity.push({ at: now(), kind: "app", text: stopped });
     this.save(run);
-    for (const { begin } of next) begin?.();
+    this.together(() => { for (const { begin } of next) begin?.(); });
+    this.tick();
     this.wrapUp(run);
   }
   /** The work this run gives to others, or sends back. Everything comes back to it, so a request always ends in one result. */

@@ -54,7 +54,7 @@ async function pretendTool(t: TestContext) {
   t.after(() => { server.closeAllConnections(); server.close(); });
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, calls };
 }
-const answerOf = (over: object = {}) => ({ status: "done", question: "", work: "Work", needsYes: false, sendBack: [], sources: [], decisions: [], handoffs: [], posts: [], ...over });
+const answerOf = (over: object = {}) => ({ status: "done", question: "", work: "Work", needsYes: false, covered: "", sendBack: [], sources: [], decisions: [], handoffs: [], posts: [], ...over });
 
 test("a tool with an address: only what reads is offered, and the key stays with the app", { timeout: 20000 }, async (t) => {
   const { url, calls } = await pretendTool(t);

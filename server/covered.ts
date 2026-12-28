@@ -1,0 +1,42 @@
+// What the team already looks into, in one short line for each piece of work. An employee reads it before starting, so nobody pays for the same search twice.
+// The lines come from what the app keeps anyway, so they cost no extra AI call.
+import { clock, leaders, partsOf, rootOf, type Company, type Run } from "../shared/model.ts";
+import { toolsOf } from "../shared/connections.ts";
+
+const LINES = 12, DAYS_BACK = 2;
+const cut = (s: string, n: number) => { const one = s.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n)}…` : one; };
+const busy = (r: Run) => ["next", "working", "waiting"].includes(r.status);
+
+/** The private tools behind a piece of work: its own, and those of the plan's line it builds on. */
+function readFor(c: Company, r: Run): string[] {
+  const lines = c.plans.find((p) => p.id === r.trigger.plan)?.lines ?? [];
+  const before = lines.find((l) => l.id === lines.find((x) => x.id === r.trigger.line)?.after)?.run;
+  const earlier = before && before !== r.id && c.runs.find((x) => x.id === before);
+  return [...toolsOf(r), ...(earlier ? toolsOf(earlier) : [])];
+}
+/** What was read in a private tool is only for who reads the same tool. Leaders put private results together, so their own work isn't listed at all. */
+const maySee = (c: Company, reader: Run, r: Run) => !leaders(c).includes(r.employee) && readFor(c, r).every((t) => toolsOf(reader).includes(t));
+
+function lineOf(c: Company, reader: Run, r: Run) {
+  const who = r.employee === reader.employee ? "You" : c.employees.find((e) => e.id === r.employee)?.name ?? "A former colleague";
+  const { day, time } = clock(c.timezone, new Date(r.finishedAt ?? r.startedAt ?? r.createdAt));
+  const state = r.status === "next" ? "starts soon" : r.status === "working" ? "working on it now" : `${day} ${time}${r.status === "failed" || r.status === "stopped" ? ", didn't finish" : ""}`;
+  const did = r.activity.filter((a) => !a.who);
+  const plan = did.find((a) => a.kind === "step")?.text;
+  const searched = [...new Set(did.filter((a) => a.kind === "search" || a.kind === "data").map((a) => cut(a.text, 70)))].slice(0, 4);
+  const text = r.covered && !busy(r) ? r.covered : [plan, searched.length ? `Looked up: ${searched.join("; ")}` : ""].filter(Boolean).join(" ");
+  // Who has the web can open a page directly, which is cheaper than finding it again.
+  const pages = !busy(r) && !toolsOf(reader).length ? (r.sources ?? []).slice(0, 2).map((s) => s.url).filter((u) => u.length < 200) : [];
+  return `${who}, ${state}, "${cut(r.title, 80)}"${text ? `: ${cut(text, 260)}` : ""}${pages.length ? ` Pages: ${pages.join(" ")}` : ""}`;
+}
+
+/** The same request comes first, then the latest. */
+export function coveredFor(c: Company, run: Run, now = new Date()): string[] {
+  const root = rootOf(c, run).id;
+  const mine = new Set([...partsOf(c, run).map((r) => r.id), ...(run.trigger.plan ? c.runs.filter((r) => rootOf(c, r).trigger.plan === run.trigger.plan).map((r) => r.id) : [])]);
+  const known = c.runs.filter((r) => r.kind === "job" && r.id !== run.id && r.id !== root && r.id !== run.trigger.back && r.autonomy !== "human" && maySee(c, run, r)
+    && (busy(r) || ((r.covered || r.activity.some((a) => ["step", "search", "data"].includes(a.kind))) && +now - Date.parse(r.finishedAt ?? r.createdAt) < DAYS_BACK * 86_400_000)));
+  return [...known.filter((r) => mine.has(r.id)), ...known.filter((r) => !mine.has(r.id) && busy(r)), ...known.filter((r) => !mine.has(r.id) && !busy(r))].slice(0, LINES).map((r) => lineOf(c, run, r));
+}
+/** Only what is going on this minute, for when somebody finished planning. Others may have planned at the same time. */
+export const coveredNow = (c: Company, run: Run) => c.runs.filter((r) => r.kind === "job" && r.id !== run.id && r.status === "working" && r.employee !== run.employee && r.activity.length && maySee(c, run, r)).slice(0, 6).map((r) => lineOf(c, run, r));

@@ -95,7 +95,10 @@ export type Run = {
   draft: string; talk: { by: "you" | "employee"; at: string; text: string }[];
   waiting?: Waiting; result?: string; resultBy?: "you" | "employee"; error?: string;
   /** The person should say yes before it is used. The last version of a request asks, not every part of it. */
-  wantsYes?: boolean; sources?: Source[];
+  wantsYes?: boolean;
+  /** One line for colleagues: what this work found and what it ruled out. */
+  covered?: string; /** Such lines from others, as the employee read them before starting. */ knew?: string[];
+  sources?: Source[];
   decisions: Decision[]; rules: { number: number; text: string }[]; handoffs: Handoff[]; sendBack?: SendBack[];
   costs: { at: string; usd: number; searches?: number }[];
 };

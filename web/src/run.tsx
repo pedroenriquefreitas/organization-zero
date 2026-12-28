@@ -201,6 +201,11 @@ export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => voi
           {["done", "waiting"].includes(run.status) && <section><h3>Decisions, and why</h3><Why run={run} /></section>}
           {run.startedAt || run.rules.length ? <section><h3>Rules it was given</h3><RulesGiven run={run} /></section> : null}
         </>}
+        {!!run.knew?.length && <section><h3>What the team already knew</h3><p className="soft">{nameOf(c, run.employee)} read this first, so nothing is searched twice.</p>
+          <ul className="knew">{run.knew.map((line, i) => {
+            const [text, pages] = line.split(" Pages: ");
+            return <li key={i}>{text.replace(/^You,/, `${nameOf(c, run.employee)},`)}{pages?.split(" ").map((u) => <span key={u}> <Link url={u} /></span>)}</li>;
+          })}</ul></section>}
         {run.talk.length > 0 && <section><h3>What you two said</h3>{run.talk.map((t, i) => <p key={i} className="said"><b>{t.by === "you" ? "You" : nameOf(c, run.employee)}</b> {t.text}</p>)}</section>}
         {(from || passed.length > 0) && <section><h3>Connected work</h3>
           {from && <button className="link" onClick={() => onOpen(from.id)}>Came from: {from.title}, {nameOf(c, from.employee)}</button>}

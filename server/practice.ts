@@ -105,6 +105,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
   const next = plans && !prompt.includes("Don't give new work now") ? jobs[back ? 1 : 0] : undefined;
   const changed = /Deliver a new version|Your colleague needs more|coordinates the team, looked at/.test(prompt);
   return { costUsd: 0, value: { ...empty, sendBack: missing ? [{ work: missing, missing: "Practice check: say where the second number came from." }] : [], needsYes: /write|answer/i.test(title),
+    covered: web ? `Practice line: two pages about “${title.toLowerCase()}” found. Nothing on last year.` : "",
     sources: web ? [{ title: "Practice page", url: "https://example.com/practice" }, { title: "", url: "https://example.org/practice?day=today" }] : [],
     work: `# ${title}, practice result\n\n**This is practice work. No AI wrote it.**\n\n${changed ? "This is the new version, after what was asked.\n\n" : ""}In a real run, you'd read the employee's finished work here.\n\n| Item | Note |\n| --- | --- |\n| First | An example line |\n| Second | Another example line |`,
     decisions: [

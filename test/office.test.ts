@@ -290,7 +290,8 @@ test("work goes down through a manager and comes back up one level at a time", a
   const id = o.do({ type: "run", job: "plan-the-day" });
   await o.quiet();
   const c = o.company();
-  assert.deepEqual(c.runs.toReversed().map((r) => r.employee), ["ernesto", "marta", "nina", "bia", "marta", "ernesto"], "each leader checks once, after everyone below finished");
+  const order = c.runs.toReversed().map((r) => r.employee);
+  assert.deepEqual([...order.slice(0, 2), ...order.slice(2, 4).sort(), ...order.slice(4)], ["ernesto", "marta", "bia", "nina", "marta", "ernesto"], "each leader checks once, after everyone below finished");
   assert.ok(c.runs.every((r) => r.status === "done" && rootOf(c, r).id === id));
   assert.match(asks[0].system, /lead-the-team: "Lead the team", done by Marta, who leads Bia and Nina/);
   assert.doesNotMatch(asks[0].system, /daily-matches/);
@@ -414,6 +415,7 @@ test("a forum message carries its rule, and making it a rule doesn't use the AI"
   const mine = o.do({ type: "post", text: "Never use an exclamation mark" }) as string;
   o.do({ type: "makeRule", post: mine });
   assert.equal(o.company().rules.at(-1)!.text, "Never use an exclamation mark", "a person's message is used word for word");
+  await new Promise((r) => setTimeout(r, 2)); // Messages are ordered by the millisecond.
   const twin = o.do({ type: "post", text: "Check the date of each page!" });
   assert.throws(() => o.do({ type: "makeRule", post: twin }), /Rule 6 already says this/);
 

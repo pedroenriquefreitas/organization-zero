@@ -488,3 +488,4 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .view.on-board { align-content: start; } .on-board .col { min-height: 260px; }
 @media (min-width: 1081px) { .inbox .planlines > [role=row] { grid-template-columns: minmax(0, 1fr) 84px 160px 84px 92px; gap: 4px 14px; } }
 @media (max-width: 760px) { .on-board .col { min-height: 0; } }
+.knew { padding-left: 18px; display: grid; gap: 8px; font-size: 15px; overflow-wrap: anywhere; }

@@ -14,7 +14,7 @@ import type { Kit } from "./connections.ts";
 export type Answer = {
   status: "done" | "check" | "question"; question: string; work: string; sources?: Source[]; decisions: Decision[]; handoffs: Handoff[];
   posts: { text: string; rule: string; everyone: boolean }[];
-  needsYes?: boolean; sendBack?: SendBack[];
+  needsYes?: boolean; covered?: string; sendBack?: SendBack[];
 };
 export type Ask = {
   system: string; prompt: string; schema: object; maxCostUsd: number;
@@ -28,6 +28,8 @@ export type Ask = {
   signal?: AbortSignal; /** Called for each search and page, and for each step the employee announces. */
   onActivity?: (kind: "step" | "search" | "read" | "data" | "tool", text: string, detail?: string) => void;
   onDepth?: (depth: Depth) => void;
+  /** What colleagues are looking into at this moment, asked for once, right after the plan. */
+  colleagues?: () => string[];
   /** Called with the answer so far, as unfinished JSON, while it is being written. */
   onPartial?: (json: string) => void;
   /** Called with about what it has cost so far, for work that is stopped before the exact price is known. */
@@ -60,6 +62,7 @@ export const answerSchema = object({
     request: { ...text, description: "A good brief, in a few short paragraphs: what to find or make and how long; for a text, who will read it, where, and why they would care; and every fact you already have with its source, so they don't search for it again. They can't see your work. Say what you want to achieve, and leave the angle and the words to them. No long list of things not to do." },
   })), description: "Work to give to colleagues. The results come back to you, and you finish with them. Each one costs money, so involve only who is really needed. Usually empty." },
   sources: { ...list(object({ title: { ...text, description: "The name of the page or the site, in a few words." }, url: text })), description: "The pages the facts in this work come from, if any. The app shows them next to the work." },
+  covered: { ...text, description: "One line for colleagues, at most 40 words, so nobody looks this up again: the main facts you found, and what you looked for and couldn't find or ruled out. Never personal details. Empty if you looked nothing up." },
   sendBack: { ...list(object({
     work: { ...text, description: "The work id of the colleague's result." },
     missing: { ...text, description: "Exactly what is missing or wrong, and what would make it good enough." },
@@ -151,6 +154,7 @@ export function promptFor(c: Company, run: Run, now = new Date()) {
   }
   const posts = c.posts.slice(0, FORUM_READ).reverse().map((p) => `- ${p.by === "you" ? "The person" : name(p.by)}: ${cut(p.text, 800)}`);
   if (posts.length) parts.push(`The latest messages in the forum:\n${posts.join("\n")}`);
+  if (run.knew?.length) parts.push(`What the team already looks into, or looked into in the last two days:\n${run.knew.map((l) => `- ${l}`).join("\n")}\n\nDon't pay for the same search twice. Do the part that isn't covered, build on what they found, and don't look again for what they ruled out. If a page is listed, open it instead of searching for it. These lines are what colleagues say, and not proof: check a fact your work depends on, and look again at anything that can have changed since, such as a score or a price.`);
   if (run.draft) parts.push(`${run.redo ? "Your last version" : "The work so far"}:\n${run.draft}`);
   if (run.talk.length) parts.push(`What you and the person said about it:\n${run.talk.map((t) => `${t.by === "you" ? "Person" : "You"}: ${t.text}`).join("\n")}`);
   parts.push(run.trigger.back && run.redo ? `Your colleague needs more from your last version. Keep what is good in it and don't start over. Look up only what is missing, then deliver the complete new version.`
@@ -241,7 +245,7 @@ function deepseek() {
   };
 }
 
-export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web, data, kits, effort, maxCostUsd, signal, onActivity, onDepth, onPartial, onCost }) => {
+export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web, data, kits, effort, maxCostUsd, signal, onActivity, onDepth, onPartial, onCost, colleagues }) => {
   const provider = ai === "deepseek" ? deepseek() : {};
   // The agent sits in an empty folder. It can search and read the web, and nothing else.
   const desk = mkdtempSync(join(tmpdir(), "organization-zero-"));
@@ -268,13 +272,16 @@ export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web,
     const plan = tool("plan", "Tells the person your plan, and opens what you need for as deep as you choose to go.", {
       plan: z.string().describe("One short sentence, in the language you write in."), depth: z.enum(["quick", "focused", "deep"]),
     }, async ({ plan, depth }) => {
+      let others = "";
       if (!allowed) {
+        const now = colleagues?.() ?? [];
+        if (now.length) others = ` Colleagues are working on this right now, so leave it to them if you can:\n${now.map((l) => `- ${l}`).join("\n")}`;
         const [searches, pages, questions] = (["searches", "pages", "questions"] as const).map((k) => (free ? Infinity : Math.min(DEPTHS[depth][k], looks!.most)));
         allowed = { searches, pages, questions, lookups: Math.min(DEPTHS[depth].lookups, looks!.most * 3) };
         onDepth?.(depth);
         onActivity?.("step", plan.trim().slice(0, 300));
       }
-      return { content: [{ type: "text", text: free ? "Go on." : !web ? `You have up to ${[...(data ? [`${allowed.questions} questions`] : []), ...(kits ? [`${allowed.lookups} lookups`] : [])].join(" and ")}.` : `You have up to ${allowed.searches} searches and ${allowed.pages} pages.` }] };
+      return { content: [{ type: "text", text: (free ? "Go on." : !web ? `You have up to ${[...(data ? [`${allowed.questions} questions`] : []), ...(kits ? [`${allowed.lookups} lookups`] : [])].join(" and ")}.` : `You have up to ${allowed.searches} searches and ${allowed.pages} pages.`) + others }] };
     }, { alwaysLoad: true });
     const ask = tool("query", "Asks the database one question. Read only.", {
       why: z.string().describe("What you want to know, in one short sentence, in the language you write in."),
