@@ -7,12 +7,12 @@ import { test, type TestContext } from "node:test";
 import { parseCard, readCompany } from "../shared/model.ts";
 import { agent, answerSchema, deepseekPrices } from "../server/agent.ts";
 import { createApp } from "../server/app.ts";
-import { practice, practiceData } from "../server/practice.ts";
+import { practice, practiceData, practiceTools } from "../server/practice.ts";
 import { pretendClaude, say, use } from "./pretend.ts";
 
 async function open(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "oz-app-"));
-  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData });
+  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp: practiceTools, email: practiceTools } });
   await new Promise<void>((ok) => app.listen(0, "127.0.0.1", ok));
   t.after(() => { app.closeAllConnections(); app.close(); rmSync(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;

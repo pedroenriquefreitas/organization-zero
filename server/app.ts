@@ -5,9 +5,12 @@ import { createServer, type IncomingMessage } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import { readCompany, slug, type Draft } from "../shared/model.ts";
 import type { Brain } from "./agent.ts";
+import type { Connection, Guide } from "../shared/connections.ts";
+import { fromForm, type Secret, type ToolSource } from "./connections.ts";
 import { Addresses, cleanDatabase, type DataSource } from "./database.ts";
-import { Office, Refused } from "./office.ts";
+import { Office, ready, Refused } from "./office.ts";
 import { createCompany } from "./onboarding.ts";
+import { findGuide } from "./guide.ts";
 import { promptForOwnAi, readAnswer, suggestTeam, teamSoFar, type Now } from "./team.ts";
 
 const types: Record<string, string> = {
@@ -19,6 +22,8 @@ export type Options = {
   practice: boolean;
   /** Where the addresses of databases are kept. */
   addresses: string; data: DataSource;
+  /** Where the keys of connected tools are kept. */
+  secrets: string; tools: Record<Connection["kind"], ToolSource>;
 };
 
 const str = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
@@ -37,6 +42,7 @@ export function createApp(o: Options) {
     if (existsSync(o.examples)) cpSync(o.examples, o.companies, { recursive: true });
   }
   const addresses = new Addresses(o.addresses);
+  const secrets = new Addresses<Record<string, Secret>>(o.secrets);
   const offices = new Map<string, Office>();
   const ids = () => readdirSync(o.companies).filter((d) => slug(d) === d && existsSync(join(o.companies, d, "company.json")));
   const office = (id: string) => {
@@ -45,6 +51,10 @@ export function createApp(o: Options) {
       const address = addresses.get(id);
       if (!address) throw new Refused("The address of the database is missing. Connect it again in Settings.");
       return o.data.open(address, d);
+    }, (x) => {
+      const secret = secrets.get(id)?.[x.id];
+      if (!secret) throw new Refused(`The key is missing. Connect ${x.name} again under Connections.`);
+      return o.tools[x.kind].open(secret, x);
     }));
     return offices.get(id)!;
   };
@@ -71,6 +81,12 @@ export function createApp(o: Options) {
       if (req.method === "POST") {
         if (req.headers.origin !== `http://${host}`) return send(403, { error: "This request came from another website." });
         const data = await body(req);
+        const live = () => {
+          const stop = new AbortController();
+          res.on("close", () => stop.abort());
+          res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
+          return { stop, line: (x: object) => { if (!res.writableEnded) res.write(`${JSON.stringify(x)}\n`); } };
+        };
         if (area === "key") {
           const key = String(data.key ?? "").trim();
           const deepseek = data.ai === "deepseek";
@@ -90,10 +106,7 @@ export function createApp(o: Options) {
         if (area === "suggest") {
           if (wish.wants.length < 10) throw new Refused("Say a little more about what you want.");
           // The answer is sent line by line, so the screen can show the team while it's being put together.
-          const stop = new AbortController();
-          res.on("close", () => stop.abort());
-          res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
-          const line = (x: object) => { if (!res.writableEnded) res.write(`${JSON.stringify(x)}\n`); };
+          const { stop, line } = live();
           let last = "";
           try {
             line({ team: await suggestTeam(o.brain, now, wish, { signal: stop.signal, onPartial: (json) => {
@@ -128,6 +141,49 @@ export function createApp(o: Options) {
             }
             return send(200, found);
           }
+          return send(200, {});
+        }
+        if (area === "companies" && action === "connection") {
+          const { folder } = office(id);
+          if (data.type === "guide") {
+            const c = office(id).company();
+            const { stop, line } = live();
+            try {
+              const guide = await findGuide(o.brain, str(data.name, 60), { ai: ready(c.ai), language: c.language, signal: stop.signal, onActivity: (kind, text) => line({ kind, text }) });
+              // Kept, so opening it again costs nothing.
+              folder.write("guides.json", [guide, ...office(id).company().guides.filter((g: Guide) => g.id !== guide.id)].slice(0, 30));
+              line({ guide });
+            } catch (e) { line({ error: e instanceof Error ? e.message : "Something went wrong." }); }
+            return void res.end();
+          }
+          const all = office(id).company().connections;
+          const save = (list: Connection[]) => folder.write("connections.json", list);
+          const old = all.find((x) => x.id === data.id);
+          if (data.type === "connect" || data.type === "refresh") {
+            const known = old && secrets.get(id)?.[old.id];
+            if (data.type === "refresh" && !known) throw new Refused("The key is missing. Connect it again.");
+            const { connection, secret } = data.type === "refresh" ? { connection: old!, secret: known! } : fromForm(data);
+            const tools = await o.tools[connection.kind].look(secret, connection.id);
+            // Nothing is kept until it worked. What the person switched on or off stays that way, and new things start switched off.
+            const list = office(id).company().connections;
+            const was = list.find((x) => x.id === connection.id);
+            const now: Connection = { ...connection, tools: was ? tools.map((t) => ({ ...t, on: !!was.tools.find((x) => x.name === t.name)?.on })) : tools };
+            secrets.set(id, { ...secrets.get(id), [now.id]: secret });
+            save([...list.filter((x) => x.id !== now.id), now]);
+            office(id).tick();
+            return send(200, { id: now.id });
+          }
+          if (!old) throw new Refused("This isn't connected anymore.");
+          if (data.type === "disconnect") {
+            const { [old.id]: _, ...rest } = secrets.get(id) ?? {};
+            secrets.set(id, Object.keys(rest).length ? rest : undefined);
+            save(all.filter((x) => x !== old));
+          } else if (data.type === "tools") {
+            const on: unknown[] = Array.isArray(data.on) ? data.on : [];
+            const tools = old.tools.map((t) => ({ ...t, on: on.includes(t.name) }));
+            if (!tools.some((t) => t.on)) throw new Refused("Leave at least one switched on, or disconnect it.");
+            save(all.map((x) => (x === old ? { ...x, tools } : x)));
+          } else throw new Refused("The app doesn't know this action.");
           return send(200, {});
         }
         return send(404, { error: "Not found." });

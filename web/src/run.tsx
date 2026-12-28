@@ -128,7 +128,7 @@ function Steps({ run }: { run: Run }) {
       {groups.map((g, i) => (
         <li key={i} className={run.status === "working" && i === groups.length - 1 ? "now" : ""}>
           <time>{time(g.at)}</time><b>{g.title}</b>
-          {g.inside.length > 0 && <ul>{g.inside.map((a, n) => <li key={n}>{a.kind === "read" ? <>Read <Link url={a.text} /></> : a.kind === "search" ? `Searched “${a.text}”` : a.kind === "data" ? <details><summary>Asked the database: {a.text}</summary><code>{a.detail}</code></details> : a.text}</li>)}</ul>}
+          {g.inside.length > 0 && <ul>{g.inside.map((a, n) => <li key={n}>{a.kind === "read" ? <>Read <Link url={a.text} /></> : a.kind === "search" ? `Searched “${a.text}”` : a.kind === "tool" ? <details><summary>Looked up {a.text}</summary><code>{a.detail}</code></details> : a.kind === "data" ? <details><summary>Asked the database: {a.text}</summary><code>{a.detail}</code></details> : a.text}</li>)}</ul>}
         </li>
       ))}
     </ol>

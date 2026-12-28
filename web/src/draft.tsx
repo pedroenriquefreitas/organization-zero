@@ -1,9 +1,11 @@
 // A team that isn't saved yet: for a new company, or a proposal for one that exists. Everything on it can be changed.
 import { useState } from "react";
-import { bosses, handOver, leaders, moveUnder, planOf, reports, settle, slug, titleFrom, type Employee, type Group, type Job } from "../../shared/model.ts";
+import { bosses, handOver, leaders, moveUnder, planOf, reports, settle, slug, titleFrom, type Company, type Employee, type Group, type Job } from "../../shared/model.ts";
+import { missing, toolName } from "../../shared/connections.ts";
 import { equal, type TeamDraft } from "./apply.ts";
 import { OrgChart } from "./chart.tsx";
 import { EmployeeForm, JobForm, newEmployee, newJob, type About } from "./editors.tsx";
+import { readsText } from "./connections.tsx";
 import { NewManager, NobodyToManage, type Takes } from "./managers.tsx";
 import { DAY_NAMES, Face, Icon, LEVELS } from "./parts.tsx";
 
@@ -43,9 +45,11 @@ function changesFor(base: TeamDraft, d: TeamDraft, e: Employee): string[] {
     ...was.filter((j) => !now.some((x) => x.id === j.id)).map((j) => { const to = d.jobs.find((x) => x.id === j.id); return to ? `“${j.title}” goes to ${name(to.employee)}` : `Stops doing “${j.title}”`; }),
   ];
 }
-export function Crew<T extends TeamDraft>({ d, base, about, database, onChange }: { d: T; /** The team as it is today, when there is one. */ base?: TeamDraft; about: About; database?: boolean; onChange: (d: T) => void }) {
+export function Crew<T extends TeamDraft>({ d, base, about, tools: has, onChange }: { d: T; /** The team as it is today, when there is one. */ base?: TeamDraft; about: About; /** What is connected. */ tools?: Pick<Company, "database" | "connections">; onChange: (d: T) => void }) {
   const [edit, setEdit] = useState<{ employee?: Employee; job?: Job; was?: string }>({});
   const [next, setNext] = useState<{ after: T; who: string[] }>();
+  const tools = has ?? { connections: [] };
+  const waits = [...new Set(d.jobs.filter((j) => !base?.jobs.some((x) => equal(x, j))).flatMap((j) => missing(tools, j)))];
   const change = (x: Partial<TeamDraft>) => onChange({ ...d, ...x });
   const arrange = (after: T, takes?: Takes) => { onChange({ ...after, ...settle(d, after, takes) }); setNext(undefined); };
   const lead = leaders(d);
@@ -60,6 +64,7 @@ export function Crew<T extends TeamDraft>({ d, base, about, database, onChange }
       <OrgChart team={d} small marks={base && Object.fromEntries(d.employees.map((e) => [e.id, state(e)]))} onChoose={(id) => setEdit({ employee: d.employees.find((e) => e.id === id), was: id })}
         onMove={(id, boss) => { const after = moveUnder(d, id, boss); if (boss === "you" || lead.includes(boss)) arrange(after); else setNext({ after, who: [boss] }); }} />
       {d.employees.length > 1 && <p className="soft tip">Drag someone onto a colleague to change who they report to.</p>}
+      {waits.length > 0 && <p className="where">Some jobs read {listed(waits.map((id) => toolName(tools, id)))}, which you haven’t connected yet. You can say yes now. Those jobs wait, and the app then helps you connect each one.</p>}
       <div className="crew">
         {people.map((e) => (
           <section key={e.id}>
@@ -67,7 +72,7 @@ export function Crew<T extends TeamDraft>({ d, base, about, database, onChange }
             {base && state(e) === "changed" ? <ul className="diff">{changesFor(base, d, e).map((x) => <li key={x}>{x}</li>)}</ul> : <>
               <p className="bio">{e.instructions}</p>
               {lead.includes(e.id) && <p className="soft">Leads {listed(reports(d, e.id).map((id) => d.employees.find((x) => x.id === id)!.name)) || "the team"}. Plans, gives out the work and checks it.</p>}</>}
-            {(!base || state(e) === "new") && jobsOf(d, e.id).map((j) => <button key={j.id} className="job" onClick={() => setEdit({ job: j, was: j.id })}><span><b>{j.title}</b><small>{LEVELS[j.autonomy][0]}{j.data && ". Reads your database"}{routine(j)}</small></span></button>)}
+            {(!base || state(e) === "new") && jobsOf(d, e.id).map((j) => <button key={j.id} className="job" onClick={() => setEdit({ job: j, was: j.id })}><span><b>{j.title}</b><small>{LEVELS[j.autonomy][0]}{readsText(tools, j) && `. ${readsText(tools, j)}`}{routine(j)}</small></span></button>)}
             {!base && !lead.includes(e.id) && <button className="link" onClick={() => setEdit({ job: newJob(e.id) })}>Add a job</button>}
             {base && (state(e) === "new" ? <button className="link" onClick={() => onChange(without(d, e.id))}>Leave {e.name} out</button>
               : <button className="link" onClick={() => arrange({ ...d, ...asBefore(base, d, e.id) })}>Keep {e.name} as today</button>)}
@@ -92,7 +97,7 @@ export function Crew<T extends TeamDraft>({ d, base, about, database, onChange }
           arrange({ ...d, employees }, takes);
           setEdit({});
         }} />}
-      {edit.job && <JobForm value={edit.job} database={database} employees={d.employees.filter((e) => !lead.includes(e.id))} onClose={() => setEdit({})} onRemove={edit.was ? () => { change({ jobs: d.jobs.filter((j) => j.id !== edit.was) }); setEdit({}); } : undefined}
+      {edit.job && <JobForm value={edit.job} tools={tools} employees={d.employees.filter((e) => !lead.includes(e.id))} onClose={() => setEdit({})} onRemove={edit.was ? () => { change({ jobs: d.jobs.filter((j) => j.id !== edit.was) }); setEdit({}); } : undefined}
         onSave={(j) => {
           const title = j.title.trim() || titleFrom(j.instructions);
           change({ jobs: edit.was ? d.jobs.map((x) => (x.id === edit.was ? { ...j, title, id: x.id } : x)) : [...d.jobs, { ...j, title, id: slug(title, ["forum", ...[...d.jobs, ...(base?.jobs ?? [])].map((x) => x.id)]) }] });

@@ -1,21 +1,29 @@
 // Practice mode: made-up answers instead of the AI. It's free, needs no key, and lets you try every screen.
 import { titleFrom } from "../shared/model.ts";
+import type { ToolSource } from "./connections.ts";
 import type { DataSource } from "./database.ts";
 import type { Brain } from "./agent.ts";
+import { EMAIL_LOOKUPS } from "./email.ts";
 
 const pause = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((ok) => { const t = setTimeout(ok, ms); signal?.addEventListener("abort", () => { clearTimeout(t); ok(); }); });
 
-export const practice = (speed = 1): Brain => async ({ prompt, system, web, data, signal, onActivity, onDepth, onPartial }) => {
+export const practice = (speed = 1): Brain => async ({ prompt, system, web, data, kits, signal, onActivity, onDepth, onPartial }) => {
   const wait = (ms: number) => pause(ms * speed, signal);
   if (system.startsWith("You name jobs")) {
     await wait(800);
     return { costUsd: 0, value: { title: titleFrom(prompt.split("\n\n")[1]), needs: "" } };
   }
+  if (system.startsWith("You explain to someone")) {
+    const name = JSON.parse(prompt.match(/misspelled: (".*")/)![1]) as string;
+    for (const [kind, text] of [["step", "Looking for the official page (practice)"], ["search", `${name} official MCP server`], ["read", "https://example.com/docs/mcp"], ["search", `${name} create API key`]]) { onActivity?.(kind as "step", text); await wait(1100); }
+    return { costUsd: 0, value: { name, summary: `Practice example, no AI looked this up. In a real search, this says what employees can read in ${name}.`, url: "https://mcp.example.com/mcp", source: "https://example.com/docs/mcp",
+      keys: [{ label: "API key", header: "Authorization", prefix: "Bearer" }], steps: [{ text: `Open the settings of ${name} and choose API keys.`, link: "https://example.com/settings" }, { text: "Create a key that can only read.", link: "" }, { text: "Copy it and paste it here.", link: "" }] } };
+  }
   if (!system.includes("Your name is")) {
     await wait(1500);
     // Someone who already has a team gets a manager and two people. Everything else stays.
-    const value = prompt.includes("The team now:") ? {
+    const value: { employees: object[]; jobs: object[]; [k: string]: unknown } = prompt.includes("The team now:") ? {
       about: "", why: "Clara turns your goal into weekly work for Ivo and Zoe, and brings you one result. (Practice example)",
       employees: [
         { name: "Clara", role: "Marketing manager", instructions: "You are Clara. You turn goals into clear work for your people. (Practice example)", manager: true, reportsTo: "" },
@@ -24,8 +32,8 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
       ],
       coordinator: "",
       jobs: [
-        { title: "Write three posts", employee: "Ivo", autonomy: "review", needsFromPerson: "", instructions: "Pick the best idea of the week. Write three short posts about it.", readsDatabase: false, routineDays: ["Mon"], routineTime: "09:00" },
-        { title: "Find search ideas", employee: "Zoe", autonomy: "auto", needsFromPerson: "", instructions: "Find five things people search for about our subject. Say why each one is worth an article.", readsDatabase: false, routineDays: [], routineTime: "" },
+        { title: "Write three posts", employee: "Ivo", autonomy: "review", needsFromPerson: "", instructions: "Pick the best idea of the week. Write three short posts about it.", routineDays: ["Mon"], routineTime: "09:00" },
+        { title: "Find search ideas", employee: "Zoe", autonomy: "auto", needsFromPerson: "", instructions: "Find five things people search for about our subject. Say why each one is worth an article.", routineDays: [], routineTime: "" },
       ],
       rules: [{ text: "Never copy a sentence from a competitor.", employees: ["Ivo", "Zoe"] }], leaving: [], endingJobs: [],
     } : {
@@ -42,6 +50,16 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
       ],
       rules: [{ text: "Say where every number came from.", employees: [] }, { text: "Never promise a delivery date.", employees: ["Mia"] }],
     };
+    // When the person names a tool, somebody reads it.
+    const tools = [[/gmail|e-?mail|inbox/i, "Email"], [/post ?h[ao][wg]k?/i, "PostHog"], [/new ?relic/i, "New Relic"]].filter(([word]) => (word as RegExp).test(prompt.split("in their own words").at(-1)!.split("\n\n")[0])).map(([, name]) => name as string);
+    if (tools.includes("Email")) {
+      value.employees.push({ name: "Sol", role: "Player support", instructions: "You are Sol. You notice who needs help. (Practice example)", manager: false, reportsTo: "" });
+      value.jobs.push({ title: "Check the inbox", employee: "Sol", autonomy: "auto", needsFromPerson: "", instructions: "Read the new emails. Say who needs an answer, what about and how urgent it is.", tools: ["Gmail"], routineDays: ["Mon", "Tue", "Wed", "Thu", "Fri"], routineTime: "08:00" });
+    }
+    if (tools.some((x) => x !== "Email")) {
+      value.employees.push({ name: "Uma", role: "Engagement", instructions: "You are Uma. You read the numbers and say what they mean. (Practice example)", manager: false, reportsTo: "" });
+      value.jobs.push({ title: "See how people play", employee: "Uma", autonomy: "auto", needsFromPerson: "", instructions: "Compare the last seven days with the seven before. Say what changed and why it could be.", tools: tools.filter((x) => x !== "Email"), routineDays: [], routineTime: "" });
+    }
     const json = JSON.stringify(value);
     for (let n = 0; n < json.length + 60; n += 60) { onPartial?.(json.slice(0, n)); await wait(220); }
     return { costUsd: 0, value };
@@ -56,6 +74,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     ["step", "Plan (practice): find two facts and leave the rest out"],
     ...(web ? [["search", `${title.toLowerCase()} examples`], ["step", "Practice step: comparing two pages"], ["read", "https://example.com/practice"], ["read", "https://example.org/practice"]] : []),
     ...(data ? [["data", "How many people came each day (practice)", 'matches [{"$group":{"_id":"$day","people":{"$sum":1}}}]']] : []),
+    ...(kits?.list ?? []).map((k) => ["tool", `${k.name}: ${k.tools[0].name.replace(/[_-]/g, " ")}`, '{ "period": "last 7 days" }']),
     ["step", "Practice step: writing the result"],
   ] as [string, string, string?][]) { onActivity?.(kind as "step", text, detail); await wait(1500); }
   const jobs = [...system.matchAll(/^- ([\w-]+): "(.*)", done by (.*)$/gm)];
@@ -83,4 +102,13 @@ export const practiceData: DataSource = {
     { name: "sessions", count: 5300, open: false, fields: [{ path: "token", type: "string", open: false, personal: true }, { path: "expires", type: "date", open: true }] },
   ] } }),
   open: async () => ({ ask: async () => "Practice.", close: async () => {} }),
+};
+
+/** A made-up tool or inbox, to try the screens. Any key works. */
+export const practiceTools: ToolSource = {
+  look: async (_, service) => service === "email" ? EMAIL_LOOKUPS : [
+    { name: "read-data-schema", about: "Practice: see which events and properties exist", on: true }, { name: "execute-sql", about: "Practice: ask a question about the events", on: true },
+    { name: "query-retention", about: "Practice: how many people come back", on: true }, { name: "query-funnel", about: "Practice: where people stop", on: false, heavy: true }, { name: "session-notes", about: "Practice: notes about visits", on: false, unsure: true },
+  ],
+  open: async (_, c) => ({ id: c.id, name: c.name, tools: c.tools.filter((t) => t.on).map((t) => ({ name: t.name, description: t.about, inputSchema: { type: "object" } })), call: async () => "Practice.", close: async () => {} }),
 };

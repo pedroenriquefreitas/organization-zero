@@ -3,6 +3,7 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
+import { isPrivate } from "../shared/connections.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const practice = process.argv.includes("--practice");
@@ -14,8 +15,8 @@ if (!existsSync(file)) {
 }
 const changes = readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
 // Reports about your own data are not something to publish by accident.
-if (!process.argv.includes("--with-database") && changes.some((c) => c.path.startsWith("runs/") && c.text && JSON.parse(c.text).data)) {
-  console.error(`\nThis day has work that read your database, and the page would show its results.\nRecord another day without it, or add --with-database after reading everything.\n`);
+if (!process.argv.includes("--with-database") && changes.some((c) => c.path.startsWith("runs/") && c.text && isPrivate(JSON.parse(c.text)))) {
+  console.error(`\nThis day has work that read your database or a connected tool, and the page would show its results.\nRecord another day without it, or add --with-database after reading everything.\n`);
   process.exit(1);
 }
 const out = resolve(root, "demo");

@@ -1,4 +1,6 @@
 // Runs a company: who works on what, when to stop for the person, and what happens after each answer.
+import { isPrivate, missing, toolName, type Connection } from "../shared/connections.ts";
+import type { Kit } from "./connections.ts";
 import type { Desk } from "./database.ts";
 import {
   aiFor, AIS, askedFor, canMove, canTalk, clock, leaders, leadJob, levels, moveUnder, outcome, overLimit, planOf, readCompany, ruleFrom, rulesFor, settle, slug, titleFrom, writeCard,
@@ -26,7 +28,7 @@ export class Office {
   private busy = new Map<string, AbortController>(); // Runs being worked on right now.
   private jobsDone: Promise<unknown>[] = [];
 
-  constructor(dir: string, private brain: Brain, private openData?: (d: Database) => Promise<Desk>) {
+  constructor(dir: string, private brain: Brain, private openData?: (d: Database) => Promise<Desk>, private openTool?: (c: Connection) => Promise<Kit>) {
     this.folder = new Folder(dir);
     // After a restart nothing is really working, so say so instead of showing it forever.
     for (const run of this.company().runs.filter((r) => r.status === "working")) {
@@ -53,7 +55,8 @@ export class Office {
     const c = this.company();
     const job = need(c.jobs.find((j) => j.id === jobId), "This job doesn't exist.");
     need(c.employees.some((e) => e.id === job.employee), "Nobody owns this job. Choose an employee for it.");
-    if (job.data) need(c.database, "This job reads your database. Connect it in Settings first.");
+    const waits = missing(c, job);
+    need(!waits.length, `This job needs ${named(c, waits)}. Connect it first, under Connections.`);
     if (job.ask && !request) throw new Refused(job.ask);
     // A person can ask a leader for anything, in their own words. Then that is the work, and not the usual planning.
     const own = trigger.by === "you" && request && !job.ask && leaders(c).includes(job.employee) && planOf(c, job.employee)?.id === job.id;
@@ -61,7 +64,7 @@ export class Office {
     const { title, instructions } = earlier || (own ? { title: titleFrom(request), instructions: leadJob({ id: job.employee }).instructions } : job);
     const run = this.newRun({
       job: job.id, title, employee: job.employee, trigger, request, depth,
-      autonomy: job.autonomy, instructions, maxCostUsd: job.maxCostUsd, data: job.data, ...more,
+      autonomy: job.autonomy, instructions, maxCostUsd: job.maxCostUsd, data: job.data, uses: job.uses, ...more,
     });
     if (job.autonomy === "human") this.wait(run, "human", "");
     else this.save(run);
@@ -83,7 +86,7 @@ export class Office {
       const s = job.schedule;
       const slot = `${day} ${s?.time}`;
       // A routine starts within ten minutes of its time. If the app was closed, it waits for the next day.
-      if (!s?.on || job.ask || !s.days.includes(weekday) || time < s.time || minutes(time) - minutes(s.time) > 10) continue;
+      if (!s?.on || job.ask || missing(c, job).length || !s.days.includes(weekday) || time < s.time || minutes(time) - minutes(s.time) > 10) continue;
       if (c.runs.some((r) => r.job === job.id && r.trigger.slot === slot)) continue;
       this.start(job.id, { by: "schedule", slot });
       c = this.company();
@@ -115,11 +118,12 @@ export class Office {
         return this.wait(run, "question", answer.question);
       }
       run.draft = answer.work;
-      run.handoffs = answer.handoffs;
+      // Someone who read private things can't ask others to do something with them, not even when an email says so. The result goes up, and that's all.
+      run.handoffs = isPrivate(run) ? [] : answer.handoffs;
       run.sendBack = run.trigger.wrapUp ? answer.sendBack ?? [] : undefined;
       run.redo = run.checked = false;
       run.resultBy = undefined;
-      this.speak(run, answer);
+      if (!run.uses?.length) this.speak(run, answer);
       if (answer.status === "check") return this.wait(run, "check", "");
       if (run.autonomy === "prepare") return this.wait(run, "prepare", "");
       // "review" lets the employee say if this one matters enough to ask. When it doesn't say, the app asks.
@@ -142,19 +146,27 @@ export class Office {
     // Keep the rules exactly as the employee saw them, so "why" stays true after a rule changes.
     const given = rulesFor(c, run.employee).map(({ number, text }) => ({ number, text }));
     run.rules = given;
-    run.ai = ready(aiFor(c, run.employee, run.data));
+    run.ai = ready(aiFor(c, run.employee, run));
     this.save(run);
     // The connection opens with the first question, and closes when the work ends.
     let desk: Promise<Desk> | undefined;
-    if (run.data) need(c.database, "This job reads your database. Connect it in Settings first.");
+    const waits = missing(c, run);
+    need(!waits.length, `This job needs ${named(c, waits)}. Connect it first, under Connections.`);
+    const kits: Kit[] = [];
     const ask: Desk["ask"] = async (collection, pipeline) => {
       desk ??= this.openData ? this.openData(c.database!) : Promise.reject(new Refused("No database is connected."));
       return (await desk).ask(collection, pipeline);
     };
     try {
+      // The tools open before the AI starts, so a tool that doesn't answer costs nothing.
+      for (const id of run.uses ?? []) {
+        const x = c.connections.find((x) => x.id === id)!;
+        try { kits.push(await need(this.openTool, "Tools can't be opened here.")(x)); } catch (e) { throw new Error(`${x.name}: ${e instanceof Error ? e.message : e}`); }
+      }
+      if (signal.aborted) throw new Error("Stopped.");
       const { value, costUsd, searches } = await this.brain({
         ai: run.ai, effort: "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
-        ...(run.data ? { data: { ...webFor(c, run), ask } } : { web: webFor(c, run) }), maxCostUsd: run.maxCostUsd, signal,
+        ...(run.data ? { data: { ...webFor(c, run), ask } } : {}), ...(kits.length ? { kits: { ...webFor(c, run), list: kits } } : {}), ...(isPrivate(run) ? {} : { web: webFor(c, run) }), maxCostUsd: run.maxCostUsd, signal,
         onDepth: (depth) => { run.went = depth; },
         onActivity: (kind, text, detail) => {
           if (signal.aborted) return;
@@ -174,6 +186,7 @@ export class Office {
       throw e;
     } finally {
       desk?.then((d) => d.close()).catch(() => {});
+      for (const k of kits) k.close().catch(() => {});
     }
   }
 
@@ -195,7 +208,8 @@ export class Office {
       const problem = !job || !name ? "that job doesn't exist"
         : job.employee === run.employee ? "it was for the same employee"
           : !canTalk(c, run.employee, job.employee) ? `the org chart doesn't connect them`
-            : run.depth >= maxChain(c) ? "this chain of work got too long" : "";
+            : run.depth >= maxChain(c) ? "this chain of work got too long"
+              : missing(c, job).length ? `the job needs ${named(c, missing(c, job))} first` : "";
       if (problem) run.activity.push({ at: now(), kind: "app", text: `The app stopped a handoff${name ? ` to ${name}` : ""}, because ${problem}` });
       return problem ? undefined : () => this.start(job!.id, trigger, request, run.depth + 1, more);
     };
@@ -474,8 +488,9 @@ export class Office {
   }
 }
 
+const named = (c: Company, ids: string[]) => new Intl.ListFormat("en").format(ids.map((id) => (id === "database" ? "your database" : toolName(c, id))));
 /** Without a key for DeepSeek, the work goes to Claude Sonnet. */
-const ready = (ai: Ai): Ai => (ai === "deepseek" && !process.env.DEEPSEEK_API_KEY ? "claude" : ai);
+export const ready = (ai: Ai): Ai => (ai === "deepseek" && !process.env.DEEPSEEK_API_KEY ? "claude" : ai);
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const money = (v: unknown, message: string) => {
   const n = Number(v);
@@ -486,6 +501,7 @@ const money = (v: unknown, message: string) => {
 export function cleanJob(j: any, employees: { id: string }[]): Omit<Job, "id"> {
   const instructions = need(str(j?.instructions), "Write what the employee should do.");
   need(employees.some((e) => e.id === j.employee), "Choose who does this job.");
+  const uses = [...new Set((Array.isArray(j.uses) ? j.uses : []).filter((u: unknown) => typeof u === "string" && slug(u) === u))].slice(0, 5) as string[];
   const s = j.schedule;
   if (s?.on) {
     need(/^([01]\d|2[0-3]):[0-5]\d$/.test(s.time) && Array.isArray(s.days) && s.days.length, "Choose the days and the time for the routine.");
@@ -495,7 +511,7 @@ export function cleanJob(j: any, employees: { id: string }[]): Omit<Job, "id"> {
     title: str(j.title, 120) || titleFrom(instructions), employee: j.employee, instructions,
     autonomy: ["auto", "review", "always", "prepare", "human"].includes(j.autonomy) ? j.autonomy : "review",
     maxCostUsd: money(j.maxCostUsd ?? 0.5, "The cost limit must be between US$0.01 and US$100."),
-    ...(j.data ? { data: true } : {}),
+    ...(j.data ? { data: true } : {}), ...(uses.length ? { uses } : {}),
     ...(str(j.ask) ? { ask: str(j.ask, 300) } : {}),
     ...(s?.time ? { schedule: { on: !!s.on, time: str(s.time, 5), days: (s.days ?? []).filter((d: unknown) => Number.isInteger(d) && (d as number) >= 0 && (d as number) < 7) } } : {}),
   };

@@ -1,0 +1,194 @@
+// Connecting the tools a company already uses. The person only needs to know the name of the tool.
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { MAIL, missing, serviceNamed, serviceOf, SERVICES, toolName, toolsOf, type Connection, type Guide, type Service } from "../../shared/connections.ts";
+import type { Company, Job } from "../../shared/model.ts";
+import { call, stream, useOffice } from "./api.ts";
+import { DatabaseSettings } from "./database.tsx";
+import { Dialog, Field, Icon, Link, site } from "./parts.tsx";
+import { Write } from "./voice.tsx";
+
+const listed = (names: string[]) => new Intl.ListFormat("en").format(names);
+type Has = Pick<Company, "database" | "connections">;
+/** "Reads PostHog and your database" */
+export const readsText = (c: Pick<Company, "connections">, j: Job) => (toolsOf(j).length ? `Reads ${listed(toolsOf(j).map((id) => (id === "database" ? "your database" : toolName(c, id))))}` : "");
+export const needsText = (c: Has, j: Job) => { const m = missing(c, j); return m.length ? `Needs ${listed(m.map((id) => toolName(c, id)))}` : ""; };
+/** Every connection that some job waits for, with those jobs. */
+export function waitingFor(c: Has & { jobs: Job[] }) {
+  const ids = [...new Set(c.jobs.flatMap((j) => missing(c, j)))];
+  return ids.map((id) => ({ id, jobs: c.jobs.filter((j) => missing(c, j).includes(id)) }));
+}
+
+type Open = { service: Service } | { guide: Guide } | { manual: true } | { tools: Connection } | { database: true };
+
+export function Connections({ id, item }: { id: string; item?: string }) {
+  const { c, open } = useOffice();
+  const [shown, setShown] = useState<Open>();
+  const [name, setName] = useState("");
+  const [ask, setAsk] = useState<{ name: string; lines: string[] }>();
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+  const asking = useRef<AbortController>(null);
+  useEffect(() => () => asking.current?.abort(), []);
+  const waiting = waitingFor(c);
+
+  const search = async (wanted: string) => {
+    const stop = asking.current = new AbortController();
+    setAsk({ name: wanted, lines: [] });
+    try {
+      for await (const x of stream(`companies/${id}/connection`, { type: "guide", name: wanted }, stop.signal)) {
+        if (x.error) throw new Error(x.error);
+        if (x.text) setAsk((a) => a && { ...a, lines: [...a.lines, x.kind === "search" ? `Searching the web for “${x.text}”` : x.kind === "read" ? `Reading ${site(x.text)}` : x.text] });
+        if (x.guide) { const known = serviceNamed(x.guide.name); setShown(known ? choose(known) : { guide: x.guide }); setName(""); }
+      }
+    } catch (e) { if (!stop.signal.aborted) setError((e as Error).message); }
+    setAsk(undefined);
+  };
+  /** What the app already knows opens at once, for free. Everything else is looked up. */
+  const find = (wanted: string) => {
+    setError(""); setDone("");
+    const known = serviceNamed(wanted);
+    const saved = c.guides.find((g) => [g.name, g.id].some((x) => x.toLowerCase() === wanted.trim().toLowerCase()));
+    if (known) { setShown(choose(known)); setName(""); } else if (saved) setShown({ guide: saved }); else search(wanted.trim());
+  };
+  // Coming from a job that waits for something.
+  useEffect(() => {
+    if (!item || c.connections.some((x) => x.id === item)) return;
+    const s = serviceOf(item), saved = c.guides.find((g) => g.id === item);
+    if (s) setShown(choose(s)); else if (saved) setShown({ guide: saved }); else setName(toolName(c, item));
+  }, [item]);
+  const close = () => { setShown(undefined); if (item) open("connections"); };
+  const connected = (id: string, name: string) => {
+    close();
+    const jobs = c.jobs.filter((j) => j.uses?.includes(id) && missing(c, j).every((x) => x === id));
+    const more = [...new Set(c.jobs.filter((j) => j.uses?.includes(id)).flatMap((j) => missing(c, j)))].filter((x) => x !== id);
+    setDone(`${name} is connected. ${jobs.length ? `${listed(jobs.map((j) => `“${j.title}”`))} can start now.` : more.length ? `Next, connect ${listed(more.map((x) => toolName(c, x)))}.` : "Choose it in a job, and the employee can read it."}`);
+  };
+  const again = (x: Connection) => { const s = serviceOf(x.id), g = c.guides.find((g) => g.id === x.id); return s ? { service: s } : g ? { guide: g } : { manual: true as const }; };
+  const tiles = SERVICES.filter((s) => (s.kind === "database" ? !c.database : !c.connections.some((x) => x.id === s.id)));
+  const guides = c.guides.filter((g) => !c.connections.some((x) => x.id === g.id));
+  return (
+    <div className="page narrow connections">
+      <div><h2>Connections</h2><p className="soft">Let your employees read the tools you already use. They can only read, never change anything. Your keys stay in a file on this computer.</p></div>
+      {done && <p className="good" role="status"><Icon name="check" /> {done}</p>}
+      {waiting.length > 0 && <section className="waits" aria-label="Jobs that wait"><b>{waiting.length === 1 ? "One tool is" : `${waiting.length} tools are`} missing</b>
+        <ul>{waiting.map((w) => <li key={w.id}><span>{toolName(c, w.id)}<small>For {listed(w.jobs.map((j) => `“${j.title}”`))}</small></span><button className="btn main" disabled={!!ask} onClick={() => find(toolName(c, w.id))}>Connect</button></li>)}</ul></section>}
+
+      {ask ? <section className="finding" aria-label="Looking it up"><b>Finding out how to connect {ask.name}</b>
+        <div className="lines" role="log">{ask.lines.map((l, i) => <p key={i}>{l}</p>)}<p className="cursor" aria-hidden="true" /></div>
+        <div className="row"><button className="btn" onClick={() => { asking.current?.abort(); setAsk(undefined); }}>Cancel</button><span className="soft">This can take a minute.</span></div></section>
+        : <form className="lookup" onSubmit={(e: FormEvent) => { e.preventDefault(); find(name); }}>
+          <Field label="Which tool do you use?" hint="Just write its name. An agent reads on the web how to connect it, and comes back with simple steps."><Write single required minLength={2} maxLength={60} value={name} onText={setName} placeholder="For example: Zendesk, Stripe or Google Analytics" /></Field>
+          <div className="row"><button className="btn main">Show me how</button><span className="soft">It uses your AI key, up to about US$0.15. The tools below are free.</span></div>
+        </form>}
+      {error && <p className="banner" role="alert">{error}</p>}
+
+      {(c.connections.length > 0 || c.database) && <section><h3>Connected</h3><ul className="tools-on">
+        {c.connections.map((x) => { const on = x.tools.filter((t) => t.on).length, used = c.jobs.filter((j) => j.uses?.includes(x.id));
+          return <li key={x.id}><span><b>{x.name}</b><small>{on ? (x.kind === "email" ? "Reads the inbox" : `Can look up ${on} of ${x.tools.length} things`) : "Nothing is switched on yet"}. {used.length ? `Used for ${listed(used.map((j) => `“${j.title}”`))}` : "No job uses it yet"}.</small></span>
+            <button className="btn" onClick={() => setShown({ tools: x })}>{on ? "Change" : "Choose"}</button></li>; })}
+        {c.database && <li><span><b>MongoDB</b><small>“{c.database.name}”. {c.jobs.some((j) => j.data) ? `Used for ${listed(c.jobs.filter((j) => j.data).map((j) => `“${j.title}”`))}` : "No job uses it yet"}.</small></span><button className="btn" onClick={() => setShown({ database: true })}>Change</button></li>}
+      </ul></section>}
+
+      {tiles.length + guides.length > 0 && <section><h3>Ready to connect</h3><div className="tiles">
+        {tiles.map((s) => <button key={s.id} onClick={() => { setDone(""); setShown(choose(s)); }}><b>{s.name}</b><small>{s.what}</small></button>)}
+        {guides.map((g) => <button key={g.id} onClick={() => { setDone(""); setShown({ guide: g }); }}><b>{g.name}</b><small>{g.url ? "The steps you asked for are saved" : "You asked, and it can’t be connected yet"}</small></button>)}
+      </div></section>}
+      <button className="link" onClick={() => setShown({ manual: true })}>I already have the MCP address of a tool</button>
+
+      {shown && ("database" in shown ? <Dialog title="MongoDB" wide onClose={close}><DatabaseSettings id={id} /></Dialog>
+        : "tools" in shown ? <Choose id={id} x={shown.tools} onAgain={() => setShown(again(shown.tools))} onClose={close} />
+          : <Connect id={id} what={shown} onClose={close} onDone={connected} onSearch={(n) => { close(); search(n); }} />)}
+    </div>
+  );
+}
+const choose = (s: Service): Open => (s.kind === "database" ? { database: true } : { service: s });
+
+/** The steps and the form in one place, for a ready-made tool, one an agent looked up, or an address the person has. */
+function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { service: Service } | { guide: Guide } | { manual: true }; onClose: () => void; onDone: (id: string, name: string) => void; onSearch: (name: string) => void }) {
+  const s = "service" in what ? what.service : undefined, g = "guide" in what ? what.guide : undefined;
+  const [f, set] = useState<Record<string, string>>({ place: s?.places?.[0][0] ?? "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const typed = (key: string) => ({ value: f[key] ?? "", onChange: (e: { target: { value: string } }) => set({ ...f, [key]: e.target.value }) });
+  const secret = { type: "password", autoComplete: "off", required: true } as const;
+  const blanks = [...(g?.url ?? "").matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+  const url = g?.url.replace(/\{(\w+)\}/g, (all, b) => f[`blank-${b}`]?.trim() || all) ?? "";
+  const name = s?.name ?? g?.name ?? "";
+  const host = f.host ?? MAIL[(f.user ?? "").split("@")[1]?.trim().toLowerCase()] ?? "";
+  const mailKnown = !!MAIL[(f.user ?? "").split("@")[1]?.trim().toLowerCase()];
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true); setError("");
+    try {
+      const { id: made } = await call(`companies/${id}/connection`, { type: "connect", ...(s ? { service: s.id, ...f, host } : g ? { id: g.id, name: g.name, url, keys: g.keys.map((k, i) => ({ ...k, value: f[`key-${i}`] })) } : f) });
+      onDone(made, name || f.name);
+    } catch (x) { setError((x as Error).message); }
+    setBusy(false);
+  };
+  const steps: [string, string?][] = s?.steps ?? g?.steps.map((x): [string, string?] => [x.text, x.link]) ?? [];
+  return (
+    <Dialog title={name ? `Connect ${name}` : "Connect with an address"} wide onClose={onClose}>
+      <form className="connect" onSubmit={send}>
+        {g && <p>{g.summary}</p>}
+        {s?.kind === "email" && <><p>Employees can see who wrote and read the text. They can’t answer, delete or move anything, and emails stay unread. Emails with sign-in codes are hidden from them.</p>
+          <Steps steps={[["For Gmail, turn on 2-Step Verification in your Google account, if it’s off.", "https://myaccount.google.com/security"], ["Create an app password, and give it any name.", "https://myaccount.google.com/apppasswords"], ["Copy the 16 letters and paste them here. Your usual password doesn’t work, and you can delete this one at Google at any time."]]} />
+          <p className="soft">iCloud, Yahoo and Fastmail have app passwords too. Outlook and Hotmail don’t allow this anymore.</p>
+          <Field label="Email address"><input type="email" required autoComplete="off" placeholder="support@yourgame.com" {...typed("user")} /></Field>
+          <Field label="App password"><input {...secret} {...typed("password")} /></Field>
+          {!mailKnown && f.user?.includes("@") && <Field label="Mail server" hint="If this address is run by Google, it’s imap.gmail.com. Otherwise your email company calls it the IMAP server."><input required placeholder="imap.example.com" {...typed("host")} /></Field>}</>}
+        <Steps steps={steps} />
+        {s?.places && s.places.length > 1 && <Field label="Where your data is"><select {...typed("place")}>{s.places.map(([n]) => <option key={n}>{n}</option>)}</select></Field>}
+        {s?.extra && <Field label={s.extra.label} hint={s.extra.hint}><input required autoComplete="off" {...typed("extra")} /></Field>}
+        {s?.kind === "mcp" && <Field label={`Key from ${s.name}`}><input {...secret} placeholder={s.key} {...typed("key")} /></Field>}
+        {g?.url && <>
+          {blanks.map((b) => <Field key={b} label={`Your ${b.replaceAll("_", " ")}`} hint="A part of the address that is only yours."><input required pattern="[A-Za-z0-9._\-]+" autoComplete="off" {...typed(`blank-${b}`)} /></Field>)}
+          <Where g={g} url={url} />
+          {g.keys.map((k, i) => <Field key={i} label={`${k.label} from ${g.name}`}><input {...secret} {...typed(`key-${i}`)} /></Field>)}</>}
+        {"manual" in what && <><p>Many tools have an address for AI agents, called an MCP server. Look for “MCP” in the tool’s help pages.</p>
+          <Field label="Name"><input required maxLength={40} placeholder="Our shop" {...typed("name")} /></Field>
+          <Field label="Address"><input required type="url" placeholder="https://mcp.example.com/mcp" {...typed("url")} /></Field>
+          <Field label="Key" hint="Leave it empty if the tool doesn’t need one."><input type="password" autoComplete="off" {...typed("key")} /></Field>
+          <details className="more"><summary>The key goes in another header</summary><div><Field label="Name of the header"><input placeholder="Authorization" {...typed("header")} /></Field></div></details></>}
+        {error && <p className="banner" role="alert">{error}</p>}
+        {(!g || g.url) && <><div className="row"><button className="btn main" disabled={busy}>{busy ? "Trying it" : "Connect"}</button>{g && <Again g={g} onSearch={onSearch} />}</div>
+          <p className="soft">The app tries it right away and tells you if it worked. The key stays on this computer. What employees read is sent to Claude, never to DeepSeek.</p></>}
+        {g && !g.url && <Again g={g} onSearch={onSearch} />}
+      </form>
+    </Dialog>
+  );
+}
+const Again = ({ g, onSearch }: { g: Guide; onSearch: (name: string) => void }) => <button type="button" className="btn quiet" onClick={() => onSearch(g.name)}>Look it up again</button>;
+const Steps = ({ steps }: { steps: [string, string?][] }) => (steps.length ? <ol className="steps">{steps.map(([text, link], i) => <li key={i}><span>{text}{link && <> <Link url={link} /></>}</span></li>)}</ol> : null);
+
+/** Whoever has this address gets the key. So it's shown, with where it came from, before the key is typed. */
+function Where({ g, url }: { g: Guide; url: string }) {
+  const note = (t: ReactNode) => <p className={g.site === "same" && g.answers !== "no" ? "where" : "where careful"}>{t}{g.source && <> Found on <a href={g.source} target="_blank" rel="noreferrer">this page of {site(g.source)}</a>.</>}</p>;
+  return note(<>Your key will go to <b>{site(url.replace(/\{\w+\}/g, "…"))}</b>. {g.site === "same" ? `That is ${g.name}’s own website.` : `The app can’t confirm that this belongs to ${g.name}. Open the page and check it before you paste a key.`}
+    {g.answers === "no" && " The app tried this address and nothing answered as expected, so it may not work."}</>);
+}
+
+/** What employees can look up in one tool. */
+function Choose({ id, x, onAgain, onClose }: { id: string; x: Connection; onAgain: () => void; onClose: () => void }) {
+  const { c } = useOffice();
+  const now = c.connections.find((y) => y.id === x.id) ?? x;
+  const [on, setOn] = useState(now.tools.filter((t) => t.on).map((t) => t.name));
+  const [filter, setFilter] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sure, setSure] = useState(false);
+  const send = async (data: object, then?: () => void) => { setBusy(true); setError(""); try { await call(`companies/${id}/connection`, { id: x.id, ...data }); then?.(); } catch (e) { setError((e as Error).message); } setBusy(false); };
+  const list = now.tools.filter((t) => `${t.name} ${t.about}`.toLowerCase().includes(filter.toLowerCase()));
+  return (
+    <Dialog title={x.name} wide onClose={onClose}>
+      <p>What employees can look up in {x.name}. Things that change something are never on this list. Fewer is better, because each one makes a job a little more expensive.</p>
+      {now.tools.length > 12 && <input aria-label="Find in this list" placeholder="Find in this list" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+      <ul className="lookups">{list.map((t) => (
+        <li key={t.name}><label><input type="checkbox" checked={on.includes(t.name)} onChange={(e) => setOn(e.target.checked ? [...on, t.name] : on.filter((n) => n !== t.name))} />
+          <span><b>{t.name.replace(/[_-]+/g, " ")}</b><small>{t.about}{t.unsure && <em> {x.name} doesn’t say if this only reads. Switch it on only if you’re sure.</em>}{t.heavy && <em> Makes jobs more expensive.</em>}</small></span></label></li>))}</ul>
+      {error && <p className="banner" role="alert">{error}</p>}
+      <div className="row"><button className="btn main" disabled={busy || !on.length} onClick={() => send({ type: "tools", on }, onClose)}>Save</button>
+        <button className="btn" disabled={busy} onClick={() => send({ type: "refresh" })}>{busy ? "Trying it" : "Try the connection"}</button><button className="btn" onClick={onAgain}>New key</button>
+        <button className="btn quiet" disabled={busy} onClick={() => (sure ? send({ type: "disconnect" }, onClose) : setSure(true))}>{sure ? "Yes, disconnect it" : "Disconnect"}</button></div>
+    </Dialog>
+  );
+}

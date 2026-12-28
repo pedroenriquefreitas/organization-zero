@@ -3,8 +3,10 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agent } from "./agent.ts";
 import { createApp } from "./app.ts";
+import { mcp } from "./connections.ts";
 import { mongo } from "./database.ts";
-import { practice, practiceData } from "./practice.ts";
+import { email } from "./email.ts";
+import { practice, practiceData, practiceTools } from "./practice.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const envFile = resolve(root, ".env");
@@ -19,6 +21,7 @@ createApp({
   examples: resolve(root, "examples"), screen: resolve(root, "web/dist"), envFile,
   brain: practicing ? practice() : agent, practice: practicing,
   addresses: resolve(root, practicing ? "practice/.databases.json" : ".databases.json"), data: practicing ? practiceData : mongo,
+  secrets: resolve(root, practicing ? "practice/.connections.json" : ".connections.json"), tools: practicing ? { mcp: practiceTools, email: practiceTools } : { mcp, email },
 })
   .on("error", (e: NodeJS.ErrnoException) => {
     console.error(e.code === "EADDRINUSE" ? `\nPort ${port} is busy. Organization Zero may already be open at http://localhost:${port}\n` : e);

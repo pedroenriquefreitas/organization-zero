@@ -9,7 +9,7 @@ import { Proposing, type SoFar } from "./proposing.tsx";
 import { Write } from "./voice.tsx";
 
 export type Proposal = TeamDraft & { about: string; why: string };
-type Setting = { name: string; about: string; language: string; /** The team so far. */ team: TeamDraft & { database?: boolean } };
+type Setting = { name: string; about: string; language: string; /** The team so far. */ team: TeamDraft & { database?: boolean; connections?: { id: string; name: string }[] } };
 
 /** Asks the app's AI for a team, and shows it while it's being written. */
 export function useProposal(setting: Setting, onTeam: (t: Proposal) => void) {
@@ -49,7 +49,7 @@ export function OwnAi({ setting, wants, onTeam, onClose }: { setting: Setting; w
         <p>Talk about your team there as long as you like. It uses your own subscription, so it costs nothing here.</p>
         <ol>
           <li><b>Copy this text and paste it there</b>
-            <small>It has what you wrote{setting.team.employees.length > 0 ? ", the text about your company, your people, their jobs and your rules" : ""}. It never has your keys or anything from your database.</small>
+            <small>It has what you wrote{setting.team.employees.length > 0 ? ", the text about your company, your people, their jobs and your rules" : ""}. It never has your keys or anything from your connected tools.</small>
             <div className="row"><button type="button" className="btn main" onClick={copy}>{copied ? "Copied" : "Copy the text"}</button>
               <a className="btn" href="https://claude.ai/new" target="_blank" rel="noreferrer">Open Claude</a><a className="btn" href="https://chatgpt.com" target="_blank" rel="noreferrer">Open ChatGPT</a></div>
             {shown && <textarea readOnly rows={5} value={shown} aria-label="The text to copy" onFocus={(e) => e.target.select()} />}</li>
@@ -93,7 +93,7 @@ export function BuildTeam({ connected, onManual, onClose }: { connected: boolean
   const [d, setD] = useState<Proposal>();
   const [own, setOwn] = useState(false);
   const [saving, setSaving] = useState(false);
-  const setting = { name: c.name, about: c.about.trim(), language: c.language, team: { ...(d ? teamOf(d) : base), database: !!c.database } };
+  const setting = { name: c.name, about: c.about.trim(), language: c.language, team: { ...(d ? teamOf(d) : base), database: !!c.database, connections: c.connections.map(({ id, name }) => ({ id, name })) } };
   const got = (t: Proposal) => { setD((old) => ({ ...t, why: t.why || old?.why || "" })); setMore(""); };
   const { ask, busy, error } = useProposal(setting, got);
   const changes = d && toApply(base, d);
@@ -107,7 +107,7 @@ export function BuildTeam({ connected, onManual, onClose }: { connected: boolean
         <button type="button" className="link start" onClick={onManual}>I know who I need. Let me fill it in myself</button>
       </form> : <div className="review">
         {d.why && <p className="lead">{d.why}</p>}
-        <Crew d={d} base={base} about={about} database={!!c.database} onChange={setD} />
+        <Crew d={d} base={base} about={about} tools={{ database: c.database, connections: c.connections }} onChange={setD} />
         <form className="wish" onSubmit={(e) => { e.preventDefault(); ask(more.trim()); }}>
           <Write single required aria-label="What should be different?" placeholder="Want something different? Say it here" maxLength={2000} value={more} onText={setMore} />
           <button className="btn" disabled={!connected}>Change the proposal</button></form>

@@ -4,13 +4,14 @@ import {
   below, COLORS, DAYS, handOver, leaders, planOf, reports, settle, SHAPES, slug, titleFrom,
   type Autonomy, type Draft, type Employee, type Group, type Job,
 } from "../shared/model.ts";
+import { serviceNamed, toolName } from "../shared/connections.ts";
 import type { Ask, Brain } from "./agent.ts";
 import { Refused } from "./office.ts";
 
 /** The team as it is now. It's empty for a new company. */
-export type Now = Group & Pick<Draft, "rules"> & { /** Employees may read a database. */ database?: boolean };
+export type Now = Group & Pick<Draft, "rules"> & { /** Employees may read a database. */ database?: boolean; /** The tools that are connected. */ connections?: { id: string; name: string }[] };
 /** A proposed team, complete, with what stayed the same. Nothing is saved yet. */
-export type Proposal = Omit<Now, "database"> & { /** A summary of the company, for a new one. */ about: string; why: string };
+export type Proposal = Omit<Now, "database" | "connections"> & { /** A summary of the company, for a new one. */ about: string; why: string };
 type Wish = { name: string; about: string; language: string; /** What the person wants, in their own words. */ wants: string };
 
 const MOST = { people: 20, jobs: 60, rules: 40 };
@@ -32,7 +33,7 @@ const schema = object({
     autonomy: { type: "string", enum: ["auto", "review", "prepare", "human"] },
     needsFromPerson: { ...text, description: "What the person must type to start it, as a short request. Empty if nothing." },
     instructions: { ...text, description: "What to do, in two to four plain sentences, as a person would tell a colleague. Empty for a job that already exists and only gets another employee." },
-    readsDatabase: { type: "boolean", description: "true only if the company has a database and this job needs its numbers. Such a job can't use the web." },
+    tools: list(text, "Names of the tools this job reads, such as an email inbox, analytics or a database. Only tools the person named, or that are already connected. Such a job can't use the web. Usually empty."),
     routineDays: list({ type: "string", enum: DAYS }, "The days it starts by itself. Only if the person asked for something regular. Otherwise empty."),
     routineTime: { ...text, description: 'The time it starts by itself, like "08:00". Empty without a routine.' },
   }), "Every job that is new or changes. Leave out what stays the same."),
@@ -41,6 +42,7 @@ const schema = object({
   endingJobs: list(text, "Titles of jobs the person no longer wants. Only if the person asked for that. Usually empty."),
 });
 
+const connectedNames = (c: Now) => [...(c.database ? ["the company's database"] : []), ...(c.connections ?? []).map((x) => x.name)].join(", ");
 const nameOf = (c: Pick<Group, "employees">, id?: string) => c.employees.find((e) => e.id === id)?.name ?? "";
 /** The team in the same words the answer uses. */
 function asText(c: Now) {
@@ -48,7 +50,7 @@ function asText(c: Now) {
   return JSON.stringify({
     coordinator: c.structure === "coordinator" || c.structure === "director" ? nameOf(c, c.coordinator) : "",
     employees: c.employees.map((e) => ({ name: e.name, role: e.role, manager: !!e.leads, reportsTo: nameOf(c, e.manager), instructions: e.instructions })),
-    jobs: c.jobs.filter((j) => !(lead.includes(j.employee) && planOf(c, j.employee)?.id === j.id)).map((j) => ({ title: j.title, employee: nameOf(c, j.employee), instructions: j.instructions })),
+    jobs: c.jobs.filter((j) => !(lead.includes(j.employee) && planOf(c, j.employee)?.id === j.id)).map((j) => ({ title: j.title, employee: nameOf(c, j.employee), instructions: j.instructions, tools: [...(j.data ? ["Database"] : []), ...(j.uses ?? []).map((id) => toolName(c, id))] })),
     rules: c.rules.map((r) => r.text),
   });
 }
@@ -62,7 +64,8 @@ function guide(c: Now, w: Wish) {
     `The person describes results, not employees. Work out who is needed to bring those results, and propose it. ${exists ? "Add as few people as possible." : "Take as few people as possible: usually three to six, and more only when there is clearly more work."} If they name a role or a structure, follow it.`,
     `${exists ? "" : "One employee is the coordinator, who talks to the person. "}Add a manager under the coordinator only when three or more people do related work, or when the person asks for one. The coordinator and the managers have no jobs: they plan, give work to their people and check it, and the app already takes care of that. Every other employee has one to three small jobs.`,
     `Give each new person a short human name that nobody else has, and a different first letter if possible. Every employee also gets the text about the company, so don't repeat it.`,
-    `A job covers one thing and can use about four web searches. The employees can search the web, read public web pages and write text${c.database ? ", and read the company's own database" : ""}. They can't send messages, publish, pay, log in or open files, so never propose a job that needs that. When a result needs it, let the employee prepare it for the person.`,
+    `A job covers one thing and can use about four web searches. The employees can search the web, read public web pages and write text. They can't send messages, publish, pay or open files, so never propose a job that needs that. When a result needs it, let the employee prepare it for the person.`,
+    `Employees can also read the person's own tools, such as an email inbox, analytics, error monitoring or a database. ${connectedNames(c) ? `Connected now: ${connectedNames(c)}.` : "None is connected yet."} When the person names another tool, use it anyway and put its name in "tools": the job waits until the person connects it. They can only read there, never answer or change anything. A job with tools can't use the web. When a result needs both, make two jobs, for two different employees if they are different work.`,
     `Autonomy: "auto" if a mistake is harmless, "review" if the result might be sent, published or acted on, "prepare" when the person should do the final part, "human" when only a person can do it.`,
     exists ? `Add a rule only if a new kind of mistake is possible.` : `Write three or four rules that prevent real mistakes in this company, each one short and easy to check.`,
     `Write everything in ${w.language}, but keep the names of the fields in English.`,
@@ -91,7 +94,7 @@ const EXAMPLE = `{
   "about": "", "why": "",
   "employees": [{ "name": "", "role": "", "instructions": "", "manager": false, "reportsTo": "" }],
   "coordinator": "",
-  "jobs": [{ "title": "", "employee": "", "autonomy": "review", "needsFromPerson": "", "instructions": "", "readsDatabase": false, "routineDays": [], "routineTime": "" }],
+  "jobs": [{ "title": "", "employee": "", "autonomy": "review", "needsFromPerson": "", "instructions": "", "tools": [], "routineDays": [], "routineTime": "" }],
   "rules": [{ "text": "", "employees": [] }],
   "leaving": [], "endingJobs": []
 }`;
@@ -124,6 +127,14 @@ const items = (v: unknown, max: number, what: string): any[] => {
   return v.filter((x) => x);
 };
 const same = (a: string, b: unknown) => a.trim().toLowerCase() === str(b, 200).toLowerCase();
+
+/** Finds the tools an answer names. One that isn't known keeps its own name, so the person can still connect it. */
+export function toolIds(names: unknown[], now: Pick<Now, "connections">): string[] {
+  const ids = names.map((n) => str(n, 60).replace(/\s*\(.*\)$/, "").trim()).filter((n) => n && !/^(the )?(web|internet|google|google search|web search|browser|none|n\/a|forum)$/i.test(n)).map((n) => {
+    return now.connections?.find((x) => same(x.name, n))?.id ?? serviceNamed(n)?.id ?? slug(n);
+  });
+  return [...new Set(ids)].slice(0, 6);
+}
 
 /** Puts an answer on top of the team as it is. Whatever the answer doesn't mention stays. Nothing in it is trusted: unknown fields are ignored, and the rest is checked. */
 export function merge(now: Now, v: any): Proposal {
@@ -174,12 +185,14 @@ export function merge(now: Now, v: any): Proposal {
     const ask = str(j.needsFromPerson, 300);
     const days = items(j.routineDays, 7, "days").map((d) => DAYS.indexOf(d)).filter((d) => d >= 0);
     const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(j.routineTime) ? j.routineTime as string : "";
+    const named = toolIds([...(Array.isArray(j.tools) ? j.tools : []), ...(j.readsDatabase === true ? ["database"] : [])], now);
+    const uses = named.filter((id) => id !== "database");
     const { ask: _, schedule: before, ...rest } = old ?? {} as Partial<Job>;
     const schedule = !ask && days.length && time ? { on: true, days: [...new Set(days)].sort(), time } : ask ? undefined : before;
     const job: Job = {
       maxCostUsd: 0.5, ...rest, id: old?.id ?? slug(str(j.title, 120) || titleFrom(instructions), ["forum", ...now.jobs.map((x) => x.id), ...jobs.map((x) => x.id)]), title: str(j.title, 120) || titleFrom(instructions), employee, instructions,
       autonomy: (["auto", "review", "prepare", "human"] as unknown[]).includes(j.autonomy) ? j.autonomy as Autonomy : "review",
-      ...(ask ? { ask } : {}), ...(schedule ? { schedule } : {}), ...(j.readsDatabase === true && now.database ? { data: true } : {}),
+      ...(ask ? { ask } : {}), ...(schedule ? { schedule } : {}), ...(named.length ? { data: named.includes("database") || undefined, uses: uses.length ? uses : undefined } : {}),
     };
     jobs = old ? [...jobs.filter((x) => x.id !== old.id), job] : [...jobs, job];
   }
@@ -210,7 +223,7 @@ export function teamSoFar(json: string) {
   };
   return {
     employees: area("employees", "coordinator").filter((e) => e.name && e.role).map((e) => ({ name: e.name, role: e.role })),
-    jobs: area("jobs", "rules").filter((j) => j.title).map((j) => ({ title: j.title, employee: j.employee })),
+    jobs: area("jobs", "rules").filter((j) => j.title).map((j) => ({ title: j.title, employee: j.employee, tools: Array.isArray(j.tools) ? j.tools : [] })),
     rules: area("rules", "\0").filter((r) => r.text).map((r) => r.text),
   };
 }

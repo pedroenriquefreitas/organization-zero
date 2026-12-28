@@ -502,7 +502,7 @@ test("a job that reads the database gets only what is open, and never the web", 
     return { value: answer({ work: ask.data ? await ask.data.ask("users", []) : "Work" }), costUsd: 0.1 };
   }, async () => ({ ask: async (name) => `Rows of ${name}`, close: async () => { closed++; } }));
   const job = o.do({ type: "saveJob", job: { title: "Engagement", employee: "nina", instructions: "How many came back?", autonomy: "auto", data: true } });
-  assert.throws(() => o.do({ type: "run", job }), /Connect it in Settings/);
+  assert.throws(() => o.do({ type: "run", job }), /needs your database/);
   const f = (path: string, open: boolean) => ({ path, type: "string", open });
   o.do({ type: "record", on: true });
   o.folder.write("database.json", { name: "game", collections: [{ name: "users", count: 5, open: true, fields: [f("createdAt", true), f("email", false)] }, { name: "chats", count: 5, open: false, fields: [f("text", true)] }] });

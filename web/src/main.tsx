@@ -10,6 +10,7 @@ import { Replay } from "./replay.tsx";
 import { RunView } from "./run.tsx";
 import { Inbox } from "./inbox.tsx";
 import { Board, Forum, Rules, Settings, Team } from "./views.tsx";
+import { Connections } from "./connections.tsx";
 import { Terminal } from "./terminal.tsx";
 import { Welcome } from "./welcome.tsx";
 import "./style.css";
@@ -21,7 +22,7 @@ function useAddress() {
   useEffect(() => { const f = () => set(read()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   return a;
 }
-const VIEWS = [["team", "Team"], ["board", "Board"], ["inbox", "Inbox"], ["rules", "Rules"], ["forum", "Forum"]];
+const VIEWS = [["team", "Team"], ["board", "Board"], ["inbox", "Inbox"], ["rules", "Rules"], ["forum", "Forum"], ["connections", "Connections"]];
 
 /** The screens, for a live company or a recorded one. */
 export function Shell({ office, view, item, left, right, practice = false, unread = 0, id = "", onKey = () => {} }: { office: Office; id?: string; view: string; item?: string; left: React.ReactNode; right?: React.ReactNode; practice?: boolean; unread?: number; onKey?: () => void }) {
@@ -36,12 +37,12 @@ export function Shell({ office, view, item, left, right, practice = false, unrea
     <OfficeContext.Provider value={office}>
       <header className="top">
         {left}
-        <nav aria-label="Screens">{VIEWS.map(([id, name]) => <button key={id} aria-current={shown === id ? "page" : undefined} onClick={() => open(id)}>{name}{id === "inbox" && waiting > 0 && <em aria-label={`${waiting} waiting`}>{waiting}</em>}{id === "inbox" && !waiting && toRead(c).length > 0 && <em className="new" aria-label={`${toRead(c).length} to read`}>{toRead(c).length}</em>}{id === "forum" && unread > 0 && <em className="new" aria-label={`${unread} new`}>{unread}</em>}</button>)}</nav>
+        <nav aria-label="Screens">{VIEWS.filter(([id]) => office.live || id !== "connections").map(([id, name]) => <button key={id} aria-current={shown === id ? "page" : undefined} onClick={() => open(id)}>{name}{id === "inbox" && waiting > 0 && <em aria-label={`${waiting} waiting`}>{waiting}</em>}{id === "inbox" && !waiting && toRead(c).length > 0 && <em className="new" aria-label={`${toRead(c).length} to read`}>{toRead(c).length}</em>}{id === "forum" && unread > 0 && <em className="new" aria-label={`${unread} new`}>{unread}</em>}</button>)}</nav>
         <div className="row"><span className="soft money">Today {usd(spentToday(c, now, false))} of {usd(c.dailyLimitUsd)}</span>{right}</div>
       </header>
       <main className={`view on-${shown}`}>
         {shown === "board" ? <Board /> : shown === "inbox" ? <Inbox id={view === "inbox" ? item : undefined} /> : shown === "rules" ? <Rules number={view === "rules" && item ? +item : undefined} />
-          : shown === "forum" ? <Forum id={view === "forum" ? item : undefined} /> : shown === "settings" && office.live ? <Settings practice={practice} id={id} onKey={onKey} /> : <Team />}
+          : shown === "forum" ? <Forum id={view === "forum" ? item : undefined} /> : shown === "connections" && office.live ? <Connections id={id} item={view === "connections" ? item : undefined} /> : shown === "settings" && office.live ? <Settings practice={practice} onKey={onKey} /> : <Team />}
       </main>
       <Terminal />
       {view === "work" && <Dialog title={run?.title ?? "This work isn’t here anymore"} wide="full" onClose={() => open(behind)}>{run && <RunView key={run.id} run={run} onOpen={(id) => open(`work/${id}`)} />}</Dialog>}

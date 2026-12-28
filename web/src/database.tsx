@@ -30,7 +30,6 @@ export function DatabaseSettings({ id }: { id: string }) {
   const count = c.database?.collections.filter((x) => x.open).length ?? 0;
   return (
     <section className="database" aria-label="Database">
-      <h3>Database</h3>
       {map ? <Map value={map} busy={busy} onCancel={() => setMap(undefined)} onSave={async (database) => { if (await send({ type: "save", database })) setMap(undefined); }} />
         : names ? <>
           <p>This address has more than one database. Which one do you want to use?</p>
@@ -58,7 +57,7 @@ export function DatabaseSettings({ id }: { id: string }) {
             <p className="soft">The address stays in a file on this computer. If its user could change your data, the app refuses it.</p>
           </>}
       {error && <p className="banner" role="alert">{error}</p>}
-      {job && <JobForm value={job} employees={c.employees} database onClose={() => setJob(undefined)} onSave={async (j) => { if (await act({ type: "saveJob", job: j })) { setJob(undefined); open("team"); } }} />}
+      {job && <JobForm value={job} employees={c.employees} tools={{ database: c.database, connections: c.connections }} onClose={() => setJob(undefined)} onSave={async (j) => { if (await act({ type: "saveJob", job: j })) { setJob(undefined); open("team"); } }} />}
     </section>
   );
 }

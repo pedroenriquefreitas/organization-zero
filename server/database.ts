@@ -193,11 +193,11 @@ export const mongo: DataSource = {
 };
 
 /** Addresses hold a password. They stay in one file on this computer, outside the companies, so they never reach the screen, a recording or an employee. */
-export class Addresses {
+export class Addresses<T = string> {
   constructor(private file: string) {}
-  private all(): Record<string, string> { return existsSync(this.file) ? JSON.parse(readFileSync(this.file, "utf8")) : {}; }
-  get(company: string): string | undefined { return this.all()[company]; }
-  set(company: string, address?: string) {
+  private all(): Record<string, T> { return existsSync(this.file) ? JSON.parse(readFileSync(this.file, "utf8")) : {}; }
+  get(company: string): T | undefined { return this.all()[company]; }
+  set(company: string, address?: T) {
     const all = this.all();
     if (address) all[company] = address; else delete all[company];
     writeFileSync(this.file, JSON.stringify(all, null, 2) + "\n", { mode: 0o600 });

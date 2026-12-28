@@ -2,6 +2,7 @@ node_modules
 web/dist
 .env
 .databases.json
+.connections.json
 /companies
 /practice
 /demo

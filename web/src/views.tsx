@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
 import { useAbout, call, useOffice } from "./api.ts";
 import { OrgChart, STRUCTURES } from "./chart.tsx";
-import { DatabaseSettings } from "./database.tsx";
+import { missing, toolName } from "../../shared/connections.ts";
+import { needsText, readsText, waitingFor as waitingTools } from "./connections.tsx";
 import { AboutButton, EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } from "./editors.tsx";
 import { NewManager, NobodyToManage, type Takes } from "./managers.tsx";
 import { activityText } from "../../shared/log.ts";
@@ -14,12 +15,14 @@ import { startedBy, statusOf, waitingFor } from "./run.tsx";
 
 /** Starts a job, and first asks for what it needs. */
 export function StartButton({ job, small }: { job: Job; small?: boolean }) {
-  const { act, live, open } = useOffice();
+  const { c, act, live, open } = useOffice();
   const [asking, setAsking] = useState(false);
   const [text, setText] = useState("");
   const [sent, setSent] = useState(false);
   useEffect(() => { if (sent) { const t = setTimeout(() => setSent(false), 2500); return () => clearTimeout(t); } }, [sent]);
   if (!live) return null;
+  const [waits] = missing(c, job);
+  if (waits) return <button className="btn" onClick={() => open(`connections/${waits}`)}>Connect</button>;
   const go = async (request = "") => { const r = await act({ type: "run", job: job.id, request }); if (r) { setAsking(false); setText(""); setSent(true); } };
   return (
     <>
@@ -80,6 +83,8 @@ export function Team() {
   useEffect(() => setAll(false), [chosen]);
   const past = c.runs.filter((r) => r.employee === e?.id && r.kind === "job");
   const waiting = inbox(c).length;
+  const stuck = waitingTools(c);
+  const waitingJobs = c.jobs.filter((j) => missing(c, j).length).length;
   const entry = links(c).filter(([a]) => a === "you").map(([, b]) => b);
   const starter = entry.find((id) => leaders(c).includes(id));
   const first = (starter && planOf(c, starter)) ?? c.jobs.find((j) => entry.includes(j.employee)) ?? c.jobs[0];
@@ -92,7 +97,8 @@ export function Team() {
         </div>}
         <OrgChart team={c} chosen={e?.id} onChoose={choose} onMove={live ? move : undefined} onYou={() => open("inbox")} needsYou={waiting} working={working} moving={moving} />
         {live && c.employees.length > 1 && <p className="soft tip">Drag someone onto a colleague to change who they report to.</p>}
-        {live && !c.runs.length && first && <div className="first"><span><b>Your team is ready.</b> Start with {nameOf(c, first.employee)}: {first.title.toLowerCase()}.</span><StartButton job={first} /></div>}
+        {live && stuck.length > 0 && <div className="first"><span><b>{waitingJobs === 1 ? "One job waits" : `${waitingJobs} jobs wait`} for a connection.</b> {new Intl.ListFormat("en").format(stuck.map((w) => toolName(c, w.id)))}.</span><button className="btn main" onClick={() => open("connections")}>Connect</button></div>}
+        {live && !c.runs.length && first && !stuck.length && <div className="first"><span><b>Your team is ready.</b> Start with {nameOf(c, first.employee)}: {first.title.toLowerCase()}.</span><StartButton job={first} /></div>}
       </section>
       {e && <aside aria-label={e.name}>
         <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2>{e.name}</h2><p className="soft">{e.role}{e.leads && !/manager/i.test(e.role) ? ", manager" : ""}</p></div>
@@ -104,7 +110,7 @@ export function Team() {
         {leading && jobs.length > 0 && <p className="soft">These are from before. Choose “Edit” and give each one to an employee. Until then they still work.</p>}
         {jobs.map((j) => (
           <div className="job" key={j.id}>
-            <div><b>{j.title}</b><small>{LEVELS[j.autonomy][0]}{j.data && ". Reads your database"}{j.schedule?.on ? `. Routine at ${j.schedule.time}` : ""}{usualCost(c, j) !== undefined && `. Usually ${usd(usualCost(c, j)!)}`}</small></div>
+            <div><b>{j.title}</b><small>{live && needsText(c, j) ? <em className="lacks">{needsText(c, j)}</em> : <>{LEVELS[j.autonomy][0]}{readsText(c, j) && `. ${readsText(c, j)}`}</>}{j.schedule?.on ? `. Routine at ${j.schedule.time}` : ""}{usualCost(c, j) !== undefined && `. Usually ${usd(usualCost(c, j)!)}`}</small></div>
             <div className="row">{live && <button className="link" onClick={() => setEdit({ job: j })}>Edit</button>}<StartButton job={j} /></div>
           </div>
         ))}
@@ -121,7 +127,7 @@ export function Team() {
         onSave={async (employee, team, takes) => { const r = await act({ type: "saveEmployee", employee, team, takes }); if (r) { setEdit({}); choose(r.result); } }}
         onRemove={edit.employee.id ? async () => { if (await act({ type: "removeEmployee", id: edit.employee!.id })) setEdit({}); } : undefined} />}
       {edit.job && <JobForm value={edit.job} plans={leaders(c).includes(edit.job.employee) && planOf(c, edit.job.employee)?.id === edit.job.id ? nameOf(c, edit.job.employee) : undefined}
-        employees={c.employees.filter((x) => !lead.includes(x.id) || x.id === edit.job!.employee)} database={!!c.database} onClose={() => setEdit({})}
+        employees={c.employees.filter((x) => !lead.includes(x.id) || x.id === edit.job!.employee)} tools={{ database: c.database, connections: c.connections }} onClose={() => setEdit({})}
         onSave={async (job) => { if (await act({ type: "saveJob", job })) setEdit({}); }}
         onRemove={edit.job.id && planOf(c, edit.job.employee)?.id !== edit.job.id || edit.job.id && !lead.includes(edit.job.employee) ? async () => { if (await act({ type: "removeJob", id: edit.job!.id })) setEdit({}); } : undefined} />}
       {put && <NewManager before={c} after={moveUnder(c, put.id, put.boss)} who={[put.boss]} onClose={() => setPut(undefined)}
@@ -289,8 +295,8 @@ export function Forum({ id }: { id?: string }) {
   );
 }
 
-export function Settings({ practice, id, onKey }: { practice: boolean; id: string; onKey: () => void }) {
-  const { c, act, recording, recorded } = useOffice();
+export function Settings({ practice, onKey }: { practice: boolean; onKey: () => void }) {
+  const { c, act, open, recording, recorded } = useOffice();
   const about = useAbout();
   const [s, set] = useState({ name: c.name, language: c.language, dailyLimitUsd: c.dailyLimitUsd, approveRules: c.approveRules, ai: c.ai, leadAi: c.leadAi });
   const lead = leaders(c);
@@ -307,16 +313,16 @@ export function Settings({ practice, id, onKey }: { practice: boolean; id: strin
         <Choice label="When an employee’s message could be a rule" value={s.approveRules ? "ask" : "auto"} onChange={(v) => change({ approveRules: v === "ask" })}
           options={[["ask", "I decide", "You press “Make this a rule” on the message."], ["auto", "Use it right away", "The team learns faster, but a bad rule can spread before you see it."]]} />
         <Choice label={lead.length ? "Which AI the employees use" : "Which AI does the work"} value={s.ai} onChange={(ai) => change({ ai })}
-          options={[["claude", "Claude Sonnet", "Better work, at a higher price."], ["deepseek", "DeepSeek", "About 7 to 17 times cheaper than Sonnet for each word. It doesn’t promise to keep what you send out of its training. Jobs that read your database stay on Claude, but a colleague on DeepSeek can still read their reports."]]} />
+          options={[["claude", "Claude Sonnet", "Better work, at a higher price."], ["deepseek", "DeepSeek", "About 7 to 17 times cheaper than Sonnet for each word. It doesn’t promise to keep what you send out of its training. Jobs that read your database or a connected tool stay on Claude, but a colleague on DeepSeek can still read their reports."]]} />
         {lead.length > 0 && <Choice label={`Which AI ${lead.map((e) => nameOf(c, e)).join(" and ")} ${lead.length > 1 ? "use" : "uses"} to lead the team`} value={s.leadAi} onChange={(leadAi) => change({ leadAi })}
           options={[["claude", "Claude Sonnet", "Plans the day and checks everyone’s work well. A good balance."], ["opus", "Claude Opus", "The strongest, at twice the price of Sonnet."], ["deepseek", "DeepSeek", "The cheapest."]]} />}
         <div className="row"><button className="btn main">Save</button>{saved && <span role="status">Saved</span>}</div>
       </form>
       {!practice && <><h3>Keys</h3><p className="soft">They’re kept in a file on this computer and never shown here.</p><KeyForm onSaved={onKey} />
         <KeyForm ai="deepseek" onSaved={onKey} /><p className="soft">Without a DeepSeek key, everyone uses Claude Sonnet. Create one on the <a href="https://platform.deepseek.com" target="_blank" rel="noreferrer">DeepSeek platform</a> and add a small credit there.</p></>}
-      <DatabaseSettings id={id} />
+      <h3>Connections</h3><p className="soft">PostHog, an email inbox, a database and other tools have their own page now.</p><div className="row"><button className="btn" onClick={() => open("connections")}>Open Connections</button></div>
       <h3>Record a day</h3>
-      <p className="soft">Records everything your team does, so other people can replay it on a web page without spending anything. The page would show your company’s description, rules and work.{c.database && " That includes reports about your database."}</p>
+      <p className="soft">Records everything your team does, so other people can replay it on a web page without spending anything. The page would show your company’s description, rules and work.{(c.database || c.connections.length > 0) && " That includes reports about your connected tools."}</p>
       <div className="row"><button className="btn" onClick={() => act({ type: "record", on: !recording })}>{recording ? "Stop recording" : recorded ? "Record a new day" : "Start recording"}</button>
         {recording ? <span>Recording now</span> : recorded && <span className="soft">You have a recording. Starting again replaces it.</span>}</div>
     </div>

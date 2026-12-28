@@ -32,7 +32,8 @@ To look around first, without a key and without spending anything, run `npm run 
 - **Org chart.** Drag people to arrange them. You alone, one coordinator, everyone talks, or a director on top. Any employee can be a manager with their own people, on as many levels as you need. Work goes down and comes back up one level at a time. The app enforces it: an employee can only give work to those it's connected to. When everyone who was asked has finished, the coordinator checks the results together, and can send each one back once with what is missing.
 - **Inbox.** What needs you, one item for each piece of work, and finished reports to read. Your answer goes back to the agent, and can become a rule.
 - **Forum.** Plain messages that every agent reads before working. An agent writes each message together with the rule it could become, so "Make this a rule" adds it to the rulebook without using the AI again.
-- **Database.** Connect a MongoDB database in Settings, and choose which collections and fields employees can see. A job with the Database switch answers with your own numbers, and the audit keeps every question it asked.
+- **Connections.** Employees can read the tools you already use: PostHog, New Relic, an email inbox, Supabase, Neon, GitHub, or any other tool with an [MCP](https://modelcontextprotocol.io) address that takes a key. Only write the tool's name, and an agent finds out on the web how to connect it and comes back with simple steps. A job names the tools it needs, and waits until you connect them.
+- **Database.** Connect a MongoDB database under Connections, and choose which collections and fields employees can see. A job that reads it answers with your own numbers, and the audit keeps every question it asked.
 - **Routine.** A job can start by itself on the days and time you choose, while the app is open.
 
 ## A company is a folder
@@ -46,6 +47,7 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 | `employees/*.md` | Who each employee is |
 | `jobs/*.json` | What to do, who does it, level, routine and cost limit |
 | `database.json` | Which collections and fields employees can see, without the address |
+| `connections.json`, `guides.json` | Which tools are connected and what employees can look up in them, without the keys, and saved steps |
 | `rules/*.json` | One numbered rule per file |
 | `runs/`, `forum/` | The work done and the messages |
 
@@ -57,7 +59,11 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 - An agent can't search before it has a plan. On DeepSeek, where searches have no price of their own, it can then search as much as the job needs, within the job's cost limit. On Claude it gets 1 search for a quick job, 4 for a focused one and 10 for a deep one.
 - The database is read only. The app refuses an address whose user could change data, and accepts only questions that read. Fields that look personal start hidden, and the hidden ones are removed inside the database, before an employee's question runs. Each question stops after 10 seconds and brings back at most 60 rows.
 - A job that reads the database can't open the web, so your data can't leave through a search. What the employee reads is sent to Claude, like everything else it works with.
-- The address of the database stays in `.databases.json` on your computer, outside the company's folder.
+- The app itself talks to a connected tool, and employees never see its key. It offers them only what says it reads, or what you switched on, and leaves out everything that can change something. A job can do 6 lookups when it's quick, 12 when it's focused and 25 when it's deep, and long answers are cut.
+- An inbox is opened in a way that can't change it: emails stay unread, and nothing can be sent. Automatic emails with sign-in codes or password links are hidden, as far as their subject shows it.
+- Someone who reads a connected tool, an inbox or a database has no web and can't give work to colleagues in that job. So a text inside an email can't make them send your data anywhere. That work always uses Claude.
+- When an agent looks up how to connect a tool, it never sees a key. The app checks if the address is on the tool's own website, and warns you before you paste a key when it isn't.
+- Keys of tools and app passwords stay in `.connections.json`, and the address of the database stays in `.databases.json` on your computer, outside the company's folder.
 - Employees use DeepSeek, which costs much less, and whoever leads others, like the coordinator and the managers, uses Claude Sonnet. You can change both in Settings. Without a DeepSeek key, everyone uses Sonnet. It receives what those employees work with and doesn't promise to keep it out of its training. Jobs that read the database always use Claude, but their reports can reach colleagues who use DeepSeek.
 - Each job stops around its cost limit, and no job starts if it could pass the daily limit. Costs are estimates, so also set a limit in the Claude Console, and add only a little credit at DeepSeek.
 - Agents can pass work along at most four times in a row before it stops.
@@ -67,7 +73,7 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 
 In Settings, press **Start recording**, let your team work, then stop. `npm run demo stoccer` turns the recording into a web page in the `demo` folder. Visitors can replay the day, and it costs nothing. Read it before you publish it: it shows the company's description, rules and work.
 
-If the day has work that read your database, the command stops, so you don't publish your numbers by accident.
+If the day has work that read your database or a connected tool, the command stops, so you don't publish your numbers by accident.
 
 ## Check the code
 

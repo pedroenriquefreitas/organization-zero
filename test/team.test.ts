@@ -12,7 +12,7 @@ import { toApply } from "../web/src/apply.ts";
 
 const empty: Now = { structure: "direct", employees: [], jobs: [], rules: [] };
 const person = (name: string, over: object = {}) => ({ name, role: "Role", instructions: `You are ${name}.`, manager: false, reportsTo: "", ...over });
-const job = (title: string, employee: string, over: object = {}) => ({ title, employee, autonomy: "auto", needsFromPerson: "", instructions: `Do: ${title}`, readsDatabase: false, routineDays: [], routineTime: "", ...over });
+const job = (title: string, employee: string, over: object = {}) => ({ title, employee, autonomy: "auto", needsFromPerson: "", instructions: `Do: ${title}`, tools: [], routineDays: [], routineTime: "", ...over });
 const nowOf = (c: Company): Now => ({ structure: c.structure, coordinator: c.coordinator, employees: c.employees, jobs: c.jobs, rules: c.rules.map(({ text, appliesTo }) => ({ text, appliesTo })) });
 function stoccer(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
@@ -27,7 +27,7 @@ test("a whole team from the results somebody wants", async () => {
   const team = await suggestTeam(async ({ prompt }) => { asked = prompt; return { costUsd: 0, value: {
     about: "Lume sells lamps.", why: "They bring readers.", coordinator: "Ana",
     employees: [person("Ana", { manager: true }), person("Bo", { reportsTo: "ana" }), person("Cy", { manager: true, reportsTo: "Ana" }), person("Di", { reportsTo: "Cy" }), person("Ed", { reportsTo: "Cy" })],
-    jobs: [job("Write an article", "Di", { routineDays: ["Mon", "Mon", "Fri"], routineTime: "08:00" }), job("Answer", "Bo", { needsFromPerson: "The message", routineDays: ["Mon"], routineTime: "08:00" }), job("Numbers", "Ed", { readsDatabase: true }), job("Boss work", "Cy"), job("Ghost", "Nobody")],
+    jobs: [job("Write an article", "Di", { routineDays: ["Mon", "Mon", "Fri"], routineTime: "08:00" }), job("Answer", "Bo", { needsFromPerson: "The message", routineDays: ["Mon"], routineTime: "08:00" }), job("Numbers", "Ed", { tools: ["database"] }), job("Boss work", "Cy"), job("Ghost", "Nobody")],
     rules: [{ text: "Be kind", employees: ["Bo", "Ghost"] }, { text: "Be true", employees: [] }], leaving: [], endingJobs: [] } }; },
   empty, { name: "Lume", about: "", language: "English", wants: "I want people to find us on Google" });
   assert.match(asked, /in their own words[\s\S]*find us on Google/);
@@ -35,7 +35,7 @@ test("a whole team from the results somebody wants", async () => {
   const by = (title: string) => team.jobs.find((j) => j.title === title)!;
   assert.deepEqual(by("Write an article").schedule, { on: true, days: [1, 5], time: "08:00" });
   assert.deepEqual([by("Answer").ask, by("Answer").schedule], ["The message", undefined], "a routine can't ask for something first");
-  assert.equal(by("Numbers").data, undefined, "there is no database");
+  assert.equal(by("Numbers").data, true, "it waits until there is a database");
   assert.deepEqual([by("Boss work"), by("Ghost")], [undefined, undefined]);
   assert.ok(planOf(team, "ana") && planOf(team, "cy"), "who leads can start");
   assert.deepEqual(team.rules.map((r) => r.appliesTo), [["bo"], "everyone"]);

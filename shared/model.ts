@@ -1,6 +1,8 @@
 // What a company is made of. A company is a set of text files, and this file turns them into data.
 // The server reads the files from disk. The screen gets the same files, live or from a recorded day.
 
+import { isPrivate, type Connection, type Guide } from "./connections.ts";
+
 export type Files = Record<string, string>;
 
 /** How much of a job belongs to the person. */
@@ -15,10 +17,10 @@ export const AIS: Record<Ai, { name: string; model: string }> = {
 /** How deep a piece of work goes. The employee chooses it when it plans, and the app then keeps it to that. */
 export type Depth = "quick" | "focused" | "deep";
 /** The limits on Claude, where each search has a fixed price and everything found is read again at every later step. Work on DeepSeek has none of them. */
-export const DEPTHS: Record<Depth, { searches: number; pages: number; questions: number }> = {
-  quick: { searches: 1, pages: 1, questions: 2 },
-  focused: { searches: 4, pages: 4, questions: 5 },
-  deep: { searches: 10, pages: 10, questions: 10 },
+export const DEPTHS: Record<Depth, { searches: number; pages: number; questions: number; /** Lookups in connected tools. */ lookups: number }> = {
+  quick: { searches: 1, pages: 1, questions: 2, lookups: 6 },
+  focused: { searches: 4, pages: 4, questions: 5, lookups: 12 },
+  deep: { searches: 10, pages: 10, questions: 10, lookups: 25 },
 };
 export type Structure = "direct" | "open" | "coordinator" | "director";
 
@@ -41,6 +43,8 @@ export type Job = {
   ask?: string;
   /** Reads the database. Such a job never opens the web, so nothing from the database can leave through it. */
   data?: boolean;
+  /** The connections it reads, such as "posthog". One that isn't there yet keeps the job waiting. The same as with the database: no web. */
+  uses?: string[];
   schedule?: Schedule;
 };
 export type Rule = {
@@ -73,8 +77,8 @@ export type Run = {
   /** How deep the employee chose to go. */
   went?: Depth;
   ai?: Ai;
-  data?: boolean;
-  activity: { at: string; kind: "step" | "search" | "read" | "data" | "app"; text: string; /** The exact question sent to the database. */ detail?: string }[];
+  data?: boolean; uses?: string[];
+  activity: { at: string; kind: "step" | "search" | "read" | "data" | "tool" | "app"; text: string; /** The exact question sent to the database or a tool. */ detail?: string }[];
   draft: string; talk: { by: "you" | "employee"; at: string; text: string }[];
   waiting?: Waiting; result?: string; resultBy?: "you" | "employee"; error?: string;
   decisions: Decision[]; rules: { number: number; text: string }[]; handoffs: Handoff[]; sendBack?: SendBack[];
@@ -90,7 +94,7 @@ export type Settings = {
   /** true: a rule an employee proposes waits for the person. */
   approveRules: boolean;
 };
-export type Company = Settings & { about: string; database?: Database; employees: Employee[]; jobs: Job[]; rules: Rule[]; posts: Post[]; runs: Run[] };
+export type Company = Settings & { about: string; database?: Database; connections: Connection[]; /** Saved instructions for connecting other tools. */ guides: Guide[]; employees: Employee[]; jobs: Job[]; rules: Rule[]; posts: Post[]; runs: Run[] };
 
 export const COLORS = ["green", "coral", "blue", "violet", "yellow", "pink"];
 export const SHAPES = ["box", "bubble", "round", "star", "hex", "heart"];
@@ -149,6 +153,8 @@ export function readCompany(files: Files): Company {
     ...read("company.json", (t) => JSON.parse(t) as { name: string }),
     about: files["about.md"] ?? "",
     ...(files["database.json"] ? { database: read("database.json", (t) => JSON.parse(t) as Database) } : {}),
+    connections: files["connections.json"] ? read("connections.json", (t) => JSON.parse(t) as Connection[]) : [],
+    guides: files["guides.json"] ? read("guides.json", (t) => JSON.parse(t) as Guide[]) : [],
     employees: all("employees", ".md", (t, id) => {
       const { fields: f, body } = parseCard(t);
       return { id, name: f.name || id, role: f.role ?? "", color: f.color || "blue", shape: f.shape || "box", instructions: body, ...(f.level === "manager" ? { leads: true } : {}), ...(f["reports to"] ? { manager: f["reports to"] } : {}) };
@@ -254,10 +260,10 @@ export function moveUnder<T extends Group>(c: T, id: string, boss: string): T {
   return { ...c, employees: c.employees.map((e) => (e.id === id ? { ...e, manager: boss === "you" || boss === top(c).lead ? undefined : boss } : e.id === boss && !lead.includes(boss) ? { ...e, leads: true } : e)) };
 }
 
-/** Which AI an employee uses for this work. What comes out of the database never goes to DeepSeek. */
-export function aiFor(c: Company, employee: string, data?: boolean): Ai {
+/** Which AI an employee uses for this work. What comes out of the database or a connected tool never goes to DeepSeek. */
+export function aiFor(c: Company, employee: string, work: Pick<Job, "data" | "uses"> = {}): Ai {
   const ai = leaders(c).includes(employee) ? c.leadAi : c.ai;
-  return data && ai === "deepseek" ? "claude" : ai;
+  return isPrivate(work) && ai === "deepseek" ? "claude" : ai;
 }
 
 export function clock(timezone: string, date: Date) {
