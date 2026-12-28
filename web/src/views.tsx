@@ -204,7 +204,7 @@ export function Board() {
                     r.status === "working" ? (r.activity.length ? activityText(r.activity.at(-1)!) : "Getting started")
                       : r.status === "waiting" ? waitingFor(c, r)
                         : r.status === "next" ? (overLimit(c, r, now) ? "Today’s money is used up" : `Waiting for ${nameOf(c, r.employee)}`)
-                          : r.status === "failed" ? "Couldn’t finish" : r.status === "stopped" ? "Cancelled" : `${when(c, r.finishedAt!)}, ${usd(costOf(r))}`}</small>
+                          : r.status === "failed" ? "Couldn’t finish" : r.status === "stopped" ? `Stopped by you, ${usd(costOf(r))}` : `${when(c, r.finishedAt!)}, ${usd(costOf(r))}`}</small>
                 </button>
               );
             })}

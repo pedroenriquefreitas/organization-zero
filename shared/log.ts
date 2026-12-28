@@ -33,7 +33,7 @@ export function logOf(c: Company, max = 200): Line[] {
       if (mine.trigger.reportBack && outcome(c, mine)?.id === r.id) add(r.finishedAt, `Gave the result to ${name(c.runs.find((x) => x.id === mine.trigger.run)?.employee)}`);
     }
     if (r.status === "failed") add(r.finishedAt, `Couldn't finish: ${r.error}`, "bad");
-    if (r.status === "stopped") add(r.finishedAt, `Cancelled: ${r.title}`, "bad");
+    if (r.status === "stopped") add(r.finishedAt, `Stopped by you: ${r.title}`, "bad");
   }
   for (const p of c.posts) lines.push({ at: p.at, who: p.by, text: brief(`Told everyone: ${p.text}`), open: `forum/${p.id}` });
   for (const r of c.rules) if (r.by !== "you") lines.push({ at: r.at, who: r.by, text: brief(`${r.status === "proposed" ? "Suggests" : r.status === "active" && r.post ? "Has a message that became" : "Suggested"} rule ${r.number}: ${r.text}`), tone: r.status === "proposed" ? "you" : undefined, open: r.status === "proposed" ? `inbox/rule-${r.number}` : `rules/${r.number}` });

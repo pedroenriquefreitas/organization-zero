@@ -31,6 +31,7 @@ const stamp = () => `${now().replace(/[:.]/g, "-")}-${(counter++ % 1000).toStrin
 export class Office {
   readonly folder: Folder;
   private busy = new Map<string, AbortController>(); // Runs being worked on right now.
+  private spent = new Map<string, number>(); // About what the AI has cost in the step it is in now.
   private jobsDone: Promise<unknown>[] = [];
 
   constructor(dir: string, private brain: Brain, private openData?: (d: Database) => Promise<Desk>, private openTool?: (c: Connection) => Promise<Kit>) {
@@ -104,7 +105,7 @@ export class Office {
       next.status = "working";
       next.startedAt ??= now();
       this.save(next);
-      this.jobsDone.push(this.work(next).finally(() => { this.busy.delete(next.id); this.tick(); })
+      this.jobsDone.push(this.work(next).finally(() => { this.busy.delete(next.id); this.spent.delete(next.id); this.tick(); })
         // For example when the company's folder was deleted by hand. The other companies keep going.
         .catch((e) => console.error(`${next.title}: ${e instanceof Error ? e.message : e}`)));
     }
@@ -165,8 +166,9 @@ export class Office {
     say(`Taking a last look at the work of ${name(run.employee)}`);
     try {
       // What was read in a private tool stays with Claude here too.
-      const { value, costUsd } = await this.brain({ ai: ready(aiFor(c, lead, run)), effort: "low", maxCostUsd: 0.15, schema: lastLookSchema, signal, ...lastLook(c, run, lead, answer.work) });
+      const { value, costUsd } = await this.brain({ ai: ready(aiFor(c, lead, run)), effort: "low", maxCostUsd: 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work) });
       if (signal.aborted) return answer;
+      this.spent.delete(run.id);
       run.costs.push({ at: now(), usd: costUsd });
       const { missing, work, note } = value as LastLook;
       run.checking = undefined;
@@ -219,6 +221,7 @@ export class Office {
       const { value, costUsd, searches } = await this.brain({
         ai: run.ai, effort: "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
         ...(run.data ? { data: { ...webFor(c, run), ask } } : {}), ...(kits.length ? { kits: { ...webFor(c, run), list: kits } } : {}), ...(isPrivate(run) ? {} : { web: webFor(c, run) }), maxCostUsd: run.maxCostUsd, signal,
+        onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); },
         onDepth: (depth) => { run.went = depth; },
         onActivity: (kind, text, detail) => {
           if (signal.aborted) return;
@@ -226,7 +229,7 @@ export class Office {
           this.save(run);
         },
       });
-      if (!signal.aborted) run.costs.push({ at: now(), usd: costUsd, searches });
+      if (!signal.aborted) { this.spent.delete(run.id); run.costs.push({ at: now(), usd: costUsd, searches }); }
       const a = value as Answer;
       const seen = new Set(given.map((r) => r.number));
       const decisions = (a.decisions ?? []).slice(0, 8).map((d) => ({ ...d, rules: (d.rules ?? []).filter((n) => seen.has(n)) }));
@@ -386,19 +389,29 @@ export class Office {
     this.save(run);
     this.tick();
   }
+  /** Ends the AI's work right away. What it had found stays. */
+  private end(run: Run) {
+    if (run.status === "working") {
+      this.busy.get(run.id)?.abort();
+      // The exact price never arrives anymore. Without an estimate, count the most it could have cost.
+      run.costs.push({ at: now(), usd: this.spent.get(run.id) ?? run.maxCostUsd });
+    }
+    run.status = "stopped";
+    run.waiting = run.checking = undefined;
+    run.finishedAt = now();
+    this.save(run);
+  }
   private stop(id: string) {
     const run = this.run(id);
     if (!["next", "working", "waiting"].includes(run.status)) return;
-    if (run.status === "working") {
-      this.busy.get(id)?.abort();
-      run.costs.push({ at: now(), usd: run.maxCostUsd }); // Stopped halfway, so count the most it could have cost.
-    }
-    run.status = "stopped";
-    run.waiting = undefined;
-    run.finishedAt = now();
-    this.save(run);
+    this.end(run);
     this.wrapUp(run);
     this.tick();
+  }
+  /** Everything that runs or stands in line. Nobody starts anything because of it, not even to put the results so far together. What waits for the person stays. */
+  private stopAll() {
+    const c = this.company();
+    for (const status of ["next", "working"]) for (const run of c.runs.filter((r) => r.status === status)) this.end(run);
   }
 
   /** Gives a new job a good name, and notices if it needs something from the person each time. Costs less than a cent. */
@@ -477,7 +490,7 @@ export class Office {
       case "run": return this.start(str(a.job), { by: "you" }, str(a.request));
       case "again": { const r = this.run(a.run); return this.start(r.job, { by: "you" }, r.request); }
       case "respond": return this.respond(a);
-      case "stop": return this.stop(str(a.run));
+      case "stop": return a.run === "all" ? this.stopAll() : this.stop(str(a.run));
       case "read": {
         for (const r of c.runs.filter((x) => x.unread && (a.run === "all" || x.id === a.run))) this.save({ ...r, unread: undefined });
         return;

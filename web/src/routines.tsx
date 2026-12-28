@@ -84,7 +84,7 @@ export function Routines() {
               const t = all.find((x) => x.job.id === j.id && x.day === d), time = j.schedule!.time;
               if (!t) return <span role="cell" key={d} className={n ? "" : "today"} />;
               const state = t.run ? ({ done: "done", failed: "failed", stopped: "stopped", waiting: "asks" } as Record<string, string>)[t.run.status] ?? "working" : t.state;
-              const word = { done: "Done", failed: "Failed", stopped: "Cancelled", asks: "Needs you", working: "Working", missed: "Missed", skipped: "Skipped" }[state];
+              const word = { done: "Done", failed: "Failed", stopped: "Stopped", asks: "Needs you", working: "Working", missed: "Missed", skipped: "Skipped" }[state];
               const does = t.run ? "Open" : state === "missed" ? "Start now" : +t.at <= +now ? "" : state === "skipped" ? "Bring back" : state === "next" ? "Skip" : "";
               const can = does && (live || t.run);
               return (

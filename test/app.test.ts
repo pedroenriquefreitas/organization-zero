@@ -89,6 +89,23 @@ test("the Agent SDK gives back a structured answer, with only web tools and a wa
   assert.match(JSON.stringify(main.system), /You are Nina/);
 });
 
+test("stopping the agent ends its requests at once, and the estimate is close to the real price", { timeout: 60000 }, async (t) => {
+  const seen = await pretendClaude(t, (tools, said) => !tools.includes("StructuredOutput") ? say("ok")
+    : !said.includes("toolu_0") ? use("toolu_0", "mcp__desk__plan", { plan: "Go", depth: "quick" })
+      : !said.includes("toolu_1") ? use("toolu_1", "StructuredOutput", { status: "done", question: "", work: "Real plumbing", needsYes: false, sendBack: [], decisions: [], handoffs: [], posts: [] }) : say("ok"));
+  const ask = { effort: "low" as const, system: "You are Nina.", prompt: "Go", schema: answerSchema, web: { most: 5 }, maxCostUsd: 1 };
+  let about = 0;
+  const { costUsd } = await agent({ ...ask, onCost: (usd) => { about = usd; } });
+  assert.ok(about >= costUsd * 0.9 && about < costUsd * 1.5, `about ${about}, really ${costUsd}`);
+  const stop = new AbortController();
+  const before = seen.length, from = Date.now();
+  await assert.rejects(agent({ ...ask, signal: stop.signal, onActivity: () => stop.abort() }));
+  const then = seen.length;
+  assert.ok(then > before && Date.now() - from < 20000);
+  await new Promise((ok) => setTimeout(ok, 1500));
+  assert.equal(seen.length, then, "no request after stopping");
+});
+
 test("connecting a database: the address stays on this computer, and choices are kept", async (t) => {
   const { dir, url, post } = await open(t);
   const path = "/api/companies/stoccer/database";

@@ -8,7 +8,8 @@ import { EMAIL_LOOKUPS } from "./email.ts";
 const pause = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((ok) => { const t = setTimeout(ok, ms); signal?.addEventListener("abort", () => { clearTimeout(t); ok(); }); });
 
-export const practice = (speed = 1): Brain => async ({ prompt, system, web, data, kits, signal, onActivity, onDepth, onPartial }) => {
+export const practice = (speed = 1): Brain => async ({ prompt, system, web, data, kits, signal, onActivity, onDepth, onPartial, onCost }) => {
+  onCost?.(0);
   const wait = (ms: number) => pause(ms * speed, signal);
   if (system.startsWith("You name jobs")) {
     await wait(800);

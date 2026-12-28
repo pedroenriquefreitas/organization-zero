@@ -3,7 +3,37 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { logOf } from "../../shared/log.ts";
 import { atWork, headline, toRead } from "../../shared/model.ts";
 import { useOffice } from "./api.ts";
-import { colorOf, Icon, nameOf } from "./parts.tsx";
+import { colorOf, Face, Icon, nameOf } from "./parts.tsx";
+
+/** Stops one piece of work or all of it. With only one there is nothing to choose. */
+function Stop() {
+  const { c, act, live, now } = useOffice();
+  const [shown, show] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const runs = [...c.runs.filter((r) => r.status === "working"), ...c.runs.filter((r) => r.status === "next")];
+  const many = runs.length > 1;
+  useEffect(() => { if (!many) show(false); }, [many]);
+  useEffect(() => {
+    if (!shown) return;
+    const out = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) show(false); }, key = (e: KeyboardEvent) => { if (e.key === "Escape") show(false); };
+    addEventListener("pointerdown", out); addEventListener("keydown", key);
+    return () => { removeEventListener("pointerdown", out); removeEventListener("keydown", key); };
+  }, [shown]);
+  if (!live || !runs.length) return null;
+  const minutes = (iso: string) => Math.max(1, Math.round((+now - +new Date(iso)) / 60_000));
+  return (
+    <div className="stopper" ref={box}>
+      <button className="btn iconed" aria-expanded={many ? shown : undefined} title={many ? "Choose what to stop" : `Stop “${runs[0].title}”`} onClick={() => (many ? show(!shown) : act({ type: "stop", run: runs[0].id }))}><Icon name="stop" size={14} /> Stop{many && ` (${runs.length})`}</button>
+      {shown && <div className="stoplist" role="group" aria-label="Choose what to stop">
+        <ul>{runs.map((r) => (
+          <li key={r.id}><Face e={c.employees.find((e) => e.id === atWork(r))} size={30} /><span><b>{r.title}</b><small>{nameOf(c, atWork(r))}, {r.status === "next" ? "waiting in line" : `working for ${minutes(r.startedAt ?? r.createdAt)} min`}</small></span>
+            <button className="btn" aria-label={`Stop ${r.title}, ${nameOf(c, atWork(r))}`} onClick={() => act({ type: "stop", run: r.id })}>Stop</button></li>
+        ))}</ul>
+        <button className="btn main" onClick={async () => { await act({ type: "stop", run: "all" }); show(false); }}>Stop everything</button>
+      </div>}
+    </div>
+  );
+}
 
 export function Terminal() {
   const { c, open, now } = useOffice();
@@ -25,12 +55,12 @@ export function Terminal() {
   const tag = (id: string) => <b style={{ color: id === "you" ? "var(--ink)" : colorOf(c.employees.find((e) => e.id === id)) }}>[{nameOf(c, id)}]</b>;
   return (
     <section className={`terminal ${shown ? "" : "closed"}`} aria-label="What everyone is doing">
-      <button className={`bar ${!busy && news.length ? "finished" : ""}`} aria-expanded={shown} onClick={() => { setShown(!shown); setFollowing(true); }}>
+      <div className="barline"><button className={`bar ${!busy && news.length ? "finished" : ""}`} aria-expanded={shown} onClick={() => { setShown(!shown); setFollowing(true); }}>
         {!busy && news.length ? <Icon name="check" size={16} /> : <i className={busy ? "on" : ""} />}
         <span>{busy ? `${working.map((r) => nameOf(c, atWork(r))).filter((n, i, all) => all.indexOf(n) === i).join(", ")} working` : news.length ? `Finished. ${news.length === 1 ? headline(news[0]) : `${news.length} results`} in your inbox` : "Everyone is free"}</span>
         {!shown && <span className="lastline">{tag(last.who)} {last.text}</span>}
         <span className="toggle">{shown ? "Hide" : "Show"}</span>
-      </button>
+      </button><Stop /></div>
       {shown && <div className="lines" ref={box} role="log" tabIndex={0} aria-label="Activity"
         onScroll={(e) => { const el = e.currentTarget; setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 30); }}>
         {lines.map((l, i) => {

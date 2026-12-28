@@ -12,14 +12,14 @@ const answer = (over: object = {}) => ({ status: "done", question: "", work: "Wo
 type Script = (ask: Ask, n: number) => object | Promise<object>;
 
 /** A copy of Stoccer whose employees follow a script instead of using the AI. */
-function office(t: TestContext, script: Script = () => ({}), costUsd = 0.1, onLook: (ask: Ask, n: number) => object = () => ({})) {
+function office(t: TestContext, script: Script = () => ({}), costUsd = 0.1, onLook: Script = () => ({})) {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
   cpSync("examples/stoccer", dir, { recursive: true });
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const asks: Ask[] = [];
   // The coordinator's last look is counted apart, so it doesn't get mixed up with the work.
   const looks: Ask[] = [];
-  const brain: Brain = async (ask) => { if (ask.schema === lastLookSchema) { looks.push(ask); return { value: { missing: "", work: "", note: "", ...onLook(ask, looks.length) }, costUsd: 0 }; } asks.push(ask); return { value: answer(await script(ask, asks.length)), costUsd }; };
+  const brain: Brain = async (ask) => { if (ask.schema === lastLookSchema) { looks.push(ask); return { value: { missing: "", work: "", note: "", ...await onLook(ask, looks.length) }, costUsd: 0 }; } asks.push(ask); return { value: answer(await script(ask, asks.length)), costUsd }; };
   const o = new Office(dir, brain);
   const run = (id: unknown) => o.company().runs.find((r) => r.id === id)!;
   return { o, dir, asks, looks, run, brain };
@@ -606,4 +606,39 @@ test("routines: skip single times, delete without losing the job, bring back for
   o.folder.write("routines.json", [{ ...old, at: new Date(Date.now() - 21 * 86_400_000).toISOString() }]);
   o.do({ type: "removeRoutine", job: "daily-matches" });
   assert.equal(o.company().oldRoutines.length, 1, "after 20 days it's really gone");
+});
+
+test("stop everything: the AI ends at once, nothing else starts, and only the cost so far counts", async (t) => {
+  const signals: AbortSignal[] = [];
+  const { o, run, asks } = office(t, (ask, n) => {
+    if (n === 1) return { handoffs: [{ job: "daily-matches", request: "A", reportBack: true }, { job: "write-article", request: "B", reportBack: true }, { job: "daily-matches", request: "C", reportBack: true }] };
+    ask.onActivity?.("search", "football"); ask.onCost?.(0.03); signals.push(ask.signal!);
+    return new Promise((_, no) => ask.signal!.addEventListener("abort", () => no(new Error("ended"))));
+  });
+  o.do({ type: "run", job: "plan-the-day" });
+  for (let n = 0; n < 50 && signals.length < 2; n++) await new Promise((ok) => setTimeout(ok, 5));
+  assert.deepEqual(o.company().runs.map((r) => r.status).sort(), ["done", "next", "working", "working"]);
+  const was = spentToday(o.company(), new Date(), false);
+  o.do({ type: "stop", run: "all" });
+  assert.ok(signals.length === 2 && signals.every((s) => s.aborted));
+  await o.quiet();
+  o.tick();
+  await o.quiet();
+  assert.deepEqual(o.company().runs.map((r) => r.status).sort(), ["done", "stopped", "stopped", "stopped"], "the coordinator doesn't start again");
+  assert.equal(asks.length, 3);
+  assert.ok(Math.abs(spentToday(o.company(), new Date(), false) - was - 0.06) < 1e-9);
+  const searched = o.company().runs.filter((r) => r.activity.some((a) => a.text === "football"));
+  assert.equal(searched.length, 2, "what was found stays");
+  assert.deepEqual([inbox(o.company()).length, run(searched[0].id).checking], [0, undefined]);
+});
+
+test("stopping during the coordinator's last look keeps the first version and starts nothing", async (t) => {
+  let started = () => {};
+  const ready = new Promise<void>((ok) => (started = ok));
+  const { o, run, asks } = office(t, () => ({ work: "First" }), 0.1, () => { started(); return new Promise(() => {}); });
+  const id = o.do({ type: "run", job: "daily-matches" });
+  await ready;
+  assert.equal(run(id).checking, "ernesto");
+  o.do({ type: "stop", run: id });
+  assert.deepEqual([run(id).status, run(id).draft, run(id).checking, asks.length], ["stopped", "First", undefined, 1]);
 });

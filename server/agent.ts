@@ -1,4 +1,5 @@
 // The only place that talks to the AI: what an employee is told, and the form its answer comes back in.
+import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -29,6 +30,8 @@ export type Ask = {
   onDepth?: (depth: Depth) => void;
   /** Called with the answer so far, as unfinished JSON, while it is being written. */
   onPartial?: (json: string) => void;
+  /** Called with about what it has cost so far, for work that is stopped before the exact price is known. */
+  onCost?: (usd: number) => void;
 };
 /** Answers a question. Tests and practice mode swap in one that doesn't use the AI. */
 export type Brain = (ask: Ask) => Promise<{ value: any; costUsd: number; searches?: number }>;
@@ -218,6 +221,9 @@ export function deepseekPrices(now = new Date()) {
   const busy = day >= 1 && day <= 5 && ((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10)) ? 2 : 1;
   return { input: 0.15 * busy, output: 0.6 * busy, cacheRead: 0.003 * busy, cacheWrite: 0.15 * busy };
 }
+/** The same for Claude, from https://platform.claude.com/docs/en/about-claude/pricing (December 2026). Only for the estimate of stopped work: finished work gets its price from the Agent SDK. */
+const CLAUDE_PRICES = { claude: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }, opus: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } };
+
 /** DeepSeek understands the same requests as Claude, at its own address. The Agent SDK gets its prices, so the cost limit stays true. */
 function deepseek() {
   const key = process.env.DEEPSEEK_API_KEY;
@@ -234,12 +240,14 @@ function deepseek() {
   };
 }
 
-export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web, data, kits, effort, maxCostUsd, signal, onActivity, onDepth, onPartial }) => {
+export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web, data, kits, effort, maxCostUsd, signal, onActivity, onDepth, onPartial, onCost }) => {
   const provider = ai === "deepseek" ? deepseek() : {};
   // The agent sits in an empty folder. It can search and read the web, and nothing else.
   const desk = mkdtempSync(join(tmpdir(), "organization-zero-"));
   const abortController = new AbortController();
-  const stop = () => abortController.abort();
+  // The Agent SDK ends its process politely, and in that time it can still send a paid request or two. So the app starts the process itself, and ends it on the spot. It has nothing to save.
+  let child: ChildProcess | undefined;
+  const stop = () => { child?.kill("SIGKILL"); abortController.abort(); };
   signal?.addEventListener("abort", stop);
   let costUsd = 0;
   const looks = web ?? data ?? kits;
@@ -247,6 +255,10 @@ export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web,
   let allowed: { searches: number; pages: number; questions: number; lookups: number } | undefined;
   const used = { searches: 0, pages: 0, questions: 0, lookups: 0 };
   let partial = "";
+  // Follows the price while it works. Thinking that was cut off isn't counted by anyone yet, so a fifth is added to stay on the safe side.
+  const price = ai === "deepseek" ? deepseekPrices() : CLAUDE_PRICES[ai];
+  let before = 0, reading = 0, writing = 0;
+  const count = () => onCost?.(Math.min(maxCostUsd, (before + reading + writing) * 1.2 + (free ? 0 : used.searches * 0.01)));
   let outcome: { value?: any; error?: string } | undefined;
   try {
     const tools = web ? ["WebSearch", "WebFetch"] : [];
@@ -294,6 +306,7 @@ export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web,
       });
       return [kit.id, { type: "sdk" as const, name: kit.id, instance }];
     }));
+    if (signal?.aborted) throw new Error("Stopped.");
     for await (const m of query({
       prompt,
       options: {
@@ -313,13 +326,27 @@ export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web,
           onActivity?.(search ? "search" : "read", (search ? query : url) ?? "");
           return {};
         }] }] } } : {}),
-        includePartialMessages: !!onPartial, effort,
+        includePartialMessages: !!onPartial || !!onCost, effort,
         settingSources: [], strictMcpConfig: true, persistSession: false, maxTurns: free ? 200 : looks ? 35 : 10, maxBudgetUsd: maxCostUsd,
         cwd: desk, abortController,
+        spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
+          const p = spawn(command, args, { cwd, env, signal, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
+          p.stdin.on("error", () => {}); // Something can still be on its way in when it ends.
+          child = p;
+          return p;
+        },
       },
     })) {
       if (m.type === "stream_event") {
         const e = m.event;
+        if (e.type === "message_start") {
+          const u = e.message.usage;
+          before += reading + writing;
+          reading = (u.input_tokens * price.input + (u.cache_read_input_tokens ?? 0) * price.cacheRead + (u.cache_creation_input_tokens ?? 0) * price.cacheWrite) / 1e6;
+          writing = 0;
+          count();
+        }
+        if (e.type === "message_delta") { writing = e.usage.output_tokens * price.output / 1e6; count(); }
         if (e.type === "content_block_start") partial = "";
         if (e.type === "content_block_delta" && e.delta.type === "input_json_delta") onPartial?.(partial += e.delta.partial_json);
       } else if (m.type === "result") {
@@ -336,6 +363,7 @@ export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web,
     signal?.removeEventListener("abort", stop);
     rmSync(desk, { recursive: true, force: true });
   }
+  if (signal?.aborted) throw new AgentError("Stopped.", costUsd);
   if (outcome?.value) return { value: outcome.value, costUsd, searches: used.searches };
   throw new AgentError(outcome?.error || "It stopped before finishing.", costUsd);
 };

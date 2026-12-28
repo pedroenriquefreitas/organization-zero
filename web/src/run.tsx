@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { AIS, costOf, costOfAll, rootOf, type Run } from "../../shared/model.ts";
 import { useOffice } from "./api.ts";
 import { activityText } from "../../shared/log.ts";
-import { Face, LEVELS, Link, nameOf, Text, usd, when } from "./parts.tsx";
+import { Face, Icon, LEVELS, Link, nameOf, Text, usd, when } from "./parts.tsx";
 import { EmailMe } from "./email.tsx";
 import { Write } from "./voice.tsx";
 
@@ -61,9 +61,9 @@ export function Answer({ run, onDone }: { run: Run; onDone?: (did: string) => vo
     setSending(true);
     const ok = await act({ type: "respond", run: run.id, ...more });
     setSending(false);
-    if (ok) onDone?.(more.answer === "stop" ? "Cancelled" : more.answer === "approve" ? (w.kind === "check" ? `${name} is going on` : "Approved") : more.answer === "done" ? "Saved" : `Sent to ${name}`);
+    if (ok) onDone?.(more.answer === "stop" ? "Stopped" : more.answer === "approve" ? (w.kind === "check" ? `${name} is going on` : "Approved") : more.answer === "done" ? "Saved" : `Sent to ${name}`);
   };
-  const stop = <button className="btn quiet" disabled={sending} onClick={() => send({ answer: "stop" })}>Cancel this work</button>;
+  const stop = <button className="btn quiet" disabled={sending} onClick={() => send({ answer: "stop" })}>Drop this work</button>;
 
   if (w.kind === "question") return (
     <form className="answer" onSubmit={(e) => { e.preventDefault(); send({ text, saveAsRule: rule }); }}>
@@ -108,7 +108,7 @@ export const waitingFor = (c: ReturnType<typeof useOffice>["c"], run: Run) => {
     prepare: `${name} prepared everything. Your turn`, human: "Only you can do this one" }[run.waiting!.kind];
 };
 
-const STATUS = { next: "Waiting in line", working: "Working", waiting: "Needs you", done: "Done", failed: "Couldn’t finish", stopped: "Cancelled" };
+const STATUS = { next: "Waiting in line", working: "Working", waiting: "Needs you", done: "Done", failed: "Couldn’t finish", stopped: "Stopped by you" };
 export const statusOf = (r: Run) => STATUS[r.status];
 
 /** The steps in order, each with the searches and pages that belong to it. */
@@ -181,7 +181,7 @@ export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => voi
         </div>}
         {run.status === "working" && <div className="needs calm"><h3 aria-live="polite">{last ? `${last.who ? `${nameOf(c, last.who)}: ` : ""}${activityText(last)}` : `${nameOf(c, run.employee)} is getting started`}</h3><p className="soft">This can take a few minutes. You can close it and come back.</p></div>}
         {run.status === "failed" && <div className="needs bad"><h3>{nameOf(c, run.employee)} couldn’t finish</h3><p>{run.error}</p></div>}
-        {run.status === "stopped" && <div className="needs calm"><h3>This work was cancelled</h3></div>}
+        {run.status === "stopped" && <div className="needs calm"><h3>Stopped by you</h3><p className="soft">{run.startedAt ? `It had cost about ${usd(costOf(run))}. The steps it had taken are still here.` : "It hadn’t started, so it cost nothing."}</p></div>}
         {run.status === "next" && <div className="needs calm"><h3>Waiting in line</h3><p className="soft">It starts when {nameOf(c, run.employee)} is free and there’s money left for today.</p></div>}
         {work && <Checked run={run} />}
         {work && <article className="paper"><Text>{work}</Text></article>}
@@ -190,7 +190,7 @@ export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => voi
         {live && <div className="row">
           {["done", "waiting"].includes(run.status) && <EmailMe run={run} />}
           {run.kind === "job" && ["done", "failed", "stopped"].includes(run.status) && c.jobs.some((j) => j.id === run.job) && <button className="btn" onClick={again}>Run it again</button>}
-          {["working", "next"].includes(run.status) && <button className="btn" onClick={() => act({ type: "stop", run: run.id })}>Cancel this work</button>}
+          {["working", "next"].includes(run.status) && <button className="btn iconed" onClick={() => act({ type: "stop", run: run.id })}><Icon name="stop" size={15} /> Stop</button>}
         </div>}
       </div>
 
