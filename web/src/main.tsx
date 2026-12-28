@@ -23,7 +23,7 @@ function useAddress() {
 const VIEWS = [["team", "Team"], ["board", "Board"], ["inbox", "Inbox"], ["rules", "Rules"], ["forum", "Forum"]];
 
 /** The screens, for a live company or a recorded one. */
-export function Shell({ office, view, item, left, right, practice = false, unread = 0, id = "" }: { office: Office; id?: string; view: string; item?: string; left: React.ReactNode; right?: React.ReactNode; practice?: boolean; unread?: number }) {
+export function Shell({ office, view, item, left, right, practice = false, unread = 0, id = "", onKey = () => {} }: { office: Office; id?: string; view: string; item?: string; left: React.ReactNode; right?: React.ReactNode; practice?: boolean; unread?: number; onKey?: () => void }) {
   const { c, open, now } = office;
   // Opening a piece of work keeps the screen behind it.
   const [behind, setBehind] = useState(view === "work" ? "board" : view);
@@ -40,7 +40,7 @@ export function Shell({ office, view, item, left, right, practice = false, unrea
       </header>
       <main className={`view on-${shown}`}>
         {shown === "board" ? <Board /> : shown === "inbox" ? <Inbox id={view === "inbox" ? item : undefined} /> : shown === "rules" ? <Rules number={view === "rules" && item ? +item : undefined} />
-          : shown === "forum" ? <Forum id={view === "forum" ? item : undefined} /> : shown === "settings" && office.live ? <Settings practice={practice} id={id} /> : <Team />}
+          : shown === "forum" ? <Forum id={view === "forum" ? item : undefined} /> : shown === "settings" && office.live ? <Settings practice={practice} id={id} onKey={onKey} /> : <Team />}
       </main>
       <Terminal />
       {view === "work" && <Dialog title={run?.title ?? "This work isn’t here anymore"} wide="full" onClose={() => open(behind)}>{run && <RunView key={run.id} run={run} onOpen={(id) => open(`work/${id}`)} />}</Dialog>}
@@ -70,8 +70,8 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
   return (
     <>
       {home.practice && <p className="strip">Practice mode. The work is made up, and nothing costs money.</p>}
-      {!home.connected && <p className="strip">Your team can’t work yet. <button className="link" onClick={() => open("settings")}>Add your Anthropic key</button></p>}
-      <Shell office={office} view={view} item={item} id={id} practice={home.practice}
+      {!(company?.ai === "deepseek" ? home.deepseek : home.connected) && <p className="strip">Your team can’t work yet. <button className="link" onClick={() => open("settings")}>Add your {company?.ai === "deepseek" ? "DeepSeek" : "Anthropic"} key</button></p>}
+      <Shell office={office} view={view} item={item} id={id} practice={home.practice} onKey={reload}
         left={<Picker home={home} id={id} name={company!.name} onPick={(x) => { location.hash = x; reload(); }} />} unread={unread}
         right={<button className="link" aria-current={view === "settings" ? "page" : undefined} onClick={() => open("settings")}>Settings</button>} />
       <Dock>{alert}</Dock>

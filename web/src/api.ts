@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { readCompany, type Company, type Files } from "../../shared/model.ts";
 
-export type Home = { companies: { id: string; name: string; team: { color: string; shape: string }[] }[]; connected: boolean; practice: boolean };
+export type Home = { companies: { id: string; name: string; team: { color: string; shape: string }[] }[]; /** Has a key for Claude, and for DeepSeek. */ connected: boolean; deepseek: boolean; practice: boolean };
 /** One saved change to a file. A recorded day is a list of them. */
 export type Change = { at: string; path: string; text: string | null };
 

@@ -1,10 +1,10 @@
-// The only place that talks to Claude: what an employee is told, and the form its answer comes back in.
+// The only place that talks to the AI: what an employee is told, and the form its answer comes back in.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { canTalk, clock, DEPTHS, FORUM_READ, MODEL, rulesFor, type Company, type Decision, type Depth, type Handoff, type Run, type SendBack } from "../shared/model.ts";
+import { AIS, canTalk, clock, DEPTHS, FORUM_READ, rulesFor, type Ai, type Company, type Decision, type Depth, type Handoff, type Run, type SendBack } from "../shared/model.ts";
 
 export type Answer = {
   status: "done" | "check" | "question"; question: string; work: string; decisions: Decision[]; handoffs: Handoff[];
@@ -13,7 +13,7 @@ export type Answer = {
 };
 export type Ask = {
   system: string; prompt: string; schema: object; maxCostUsd: number;
-  effort: "low" | "medium";
+  effort: "low" | "medium"; /** Claude, unless something else is chosen. */ ai?: Ai;
   /** Opens the web, after the employee planned and chose how deep to go. "most" lowers what any depth allows. */
   web?: { most: number };
   /** Opens the database instead of the web. */
@@ -139,12 +139,35 @@ const problems: Record<string, string> = {
   error_max_turns: "It took too many turns and was stopped.",
   error_max_structured_output_retries: "The answer came back in a form the app couldn't read. Trying again usually helps.",
 };
-export const explain = (error: string) =>
-  /authenti|signed in|log ?in|api key/i.test(error) ? "The app couldn't sign in to Claude. Check your Anthropic key in Settings."
-    : /credit balance|billing/i.test(error) ? "Your Anthropic account has no credit left. Add some in the Claude Console."
+export const explain = (error: string, ai: Ai = "claude") =>
+  /authenti|signed in|log ?in|api key/i.test(error) ? (ai === "claude" ? "The app couldn't sign in to Claude. Check your Anthropic key in Settings." : "The app couldn't sign in to DeepSeek. Check your DeepSeek key in Settings.")
+    : /credit balance|billing|insufficient balance/i.test(error) ? (ai === "claude" ? "Your Anthropic account has no credit left. Add some in the Claude Console." : "Your DeepSeek account has no credit left. Add some on the DeepSeek platform.")
       : error;
 
-export const claude: Brain = async ({ system, prompt, schema, web, data, effort, maxCostUsd, signal, onActivity, onDepth, onPartial }) => {
+/** US$ per million tokens, from https://api-docs.deepseek.com/quick_start/pricing (December 2026). Busy hours cost double. Searches are free. */
+export function deepseekPrices(now = new Date()) {
+  const [day, hour] = [now.getUTCDay(), now.getUTCHours()];
+  const busy = day >= 1 && day <= 5 && ((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10)) ? 2 : 1;
+  return { input: 0.15 * busy, output: 0.6 * busy, cacheRead: 0.003 * busy, cacheWrite: 0.15 * busy };
+}
+/** DeepSeek understands the same requests as Claude, at its own address. The Agent SDK gets its prices, so the cost limit stays true. */
+function deepseek() {
+  const key = process.env.DEEPSEEK_API_KEY;
+  if (!key) throw new AgentError("Add your DeepSeek key in Settings first.", 0);
+  const { model } = AIS.deepseek;
+  // Nothing meant for Claude goes along, above all not its key.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC_|DEEPSEEK_)/.test(k)));
+  return {
+    env: { ...env, ANTHROPIC_BASE_URL: process.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com/anthropic", ANTHROPIC_AUTH_TOKEN: key,
+      ANTHROPIC_DEFAULT_SONNET_MODEL: model, ANTHROPIC_DEFAULT_OPUS_MODEL: model, ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+      // Lets the app set the prices below.
+      CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: "1" },
+    managedSettings: { modelPricing: { overrides: { [model]: deepseekPrices() } } },
+  };
+}
+
+export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web, data, effort, maxCostUsd, signal, onActivity, onDepth, onPartial }) => {
+  const provider = ai === "deepseek" ? deepseek() : {};
   // The agent sits in an empty folder. It can search and read the web, and nothing else.
   const desk = mkdtempSync(join(tmpdir(), "organization-zero-"));
   const abortController = new AbortController();
@@ -185,7 +208,7 @@ export const claude: Brain = async ({ system, prompt, schema, web, data, effort,
     for await (const m of query({
       prompt,
       options: {
-        model: MODEL, systemPrompt: system, tools, allowedTools: [...tools, "mcp__desk__plan", "mcp__desk__progress", ...(data ? ["mcp__desk__query"] : [])], permissionMode: "dontAsk",
+        ...provider, model: AIS[ai].model, systemPrompt: system, tools, allowedTools: [...tools, "mcp__desk__plan", "mcp__desk__progress", ...(data ? ["mcp__desk__query"] : [])], permissionMode: "dontAsk",
         outputFormat: { type: "json_schema", schema: schema as Record<string, unknown> },
         ...(looks ? { mcpServers: { desk: createSdkMcpServer({ name: "desk", tools: [plan, progress, ...(data ? [ask] : [])] }) } } : {}),
         ...(web ? { hooks: { PreToolUse: [{ matcher: "WebSearch|WebFetch", hooks: [async (input) => {
@@ -213,13 +236,13 @@ export const claude: Brain = async ({ system, prompt, schema, web, data, effort,
       } else if (m.type === "result") {
         costUsd = m.total_cost_usd;
         if (m.subtype !== "success") outcome = { error: problems[m.subtype] ?? m.errors.join(" ") };
-        else if (m.is_error || !m.structured_output) outcome = { error: explain(m.result || "It finished without delivering anything.") };
+        else if (m.is_error || !m.structured_output) outcome = { error: explain(m.result || "It finished without delivering anything.", ai) };
         else outcome = { value: m.structured_output };
       }
     }
   } catch (e) {
     // The SDK can also throw after it reports a result. That result stands.
-    outcome ??= { error: explain(e instanceof Error ? e.message : String(e)) };
+    outcome ??= { error: explain(e instanceof Error ? e.message : String(e), ai) };
   } finally {
     signal?.removeEventListener("abort", stop);
     rmSync(desk, { recursive: true, force: true });

@@ -71,10 +71,13 @@ export function createApp(o: Options) {
         const data = await body(req);
         if (area === "key") {
           const key = String(data.key ?? "").trim();
-          if (!/^sk-ant-[\w-]{10,}$/.test(key)) throw new Refused("This doesn't look like an Anthropic key. It starts with sk-ant-.");
-          const other = existsSync(o.envFile) ? readFileSync(o.envFile, "utf8").split("\n").filter((l) => l.trim() && !l.startsWith("ANTHROPIC_API_KEY=")) : [];
-          writeFileSync(o.envFile, [...other, `ANTHROPIC_API_KEY=${key}`, ""].join("\n"), { mode: 0o600 });
-          process.env.ANTHROPIC_API_KEY = key;
+          const deepseek = data.ai === "deepseek";
+          if (!deepseek && !/^sk-ant-[\w-]{10,}$/.test(key)) throw new Refused("This doesn't look like an Anthropic key. It starts with sk-ant-.");
+          if (deepseek && (!/^sk-[\w-]{10,}$/.test(key) || key.startsWith("sk-ant-"))) throw new Refused("This doesn't look like a DeepSeek key. It starts with sk-.");
+          const name = deepseek ? "DEEPSEEK_API_KEY" : "ANTHROPIC_API_KEY";
+          const other = existsSync(o.envFile) ? readFileSync(o.envFile, "utf8").split("\n").filter((l) => l.trim() && !l.startsWith(`${name}=`)) : [];
+          writeFileSync(o.envFile, [...other, `${name}=${key}`, ""].join("\n"), { mode: 0o600 });
+          process.env[name] = key;
           return send(200, {});
         }
         if (area === "suggest") {
@@ -134,7 +137,7 @@ export function createApp(o: Options) {
               return { id, name: c.name, team: c.employees.map(({ color, shape }) => ({ color, shape })) };
             } catch { return { id, name: id, team: [] }; }
           });
-          return send(200, { companies, connected: o.practice || !!process.env.ANTHROPIC_API_KEY, practice: o.practice });
+          return send(200, { companies, connected: o.practice || !!process.env.ANTHROPIC_API_KEY, deepseek: o.practice || !!process.env.DEEPSEEK_API_KEY, practice: o.practice });
         }
         if (area === "companies" && action === undefined) {
           const { folder } = office(id);

@@ -1,6 +1,6 @@
 // The screens of a company.
 import { useEffect, useState } from "react";
-import { costOf, FORUM_READ, inbox, links, overLimit, ruleFrom, rulesFor, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
+import { costOf, FORUM_READ, inbox, links, overLimit, ruleFrom, rulesFor, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
 import { call, useOffice } from "./api.ts";
 import { OrgChart, STRUCTURES } from "./chart.tsx";
 import { DatabaseSettings } from "./database.tsx";
@@ -240,9 +240,9 @@ export function Forum({ id }: { id?: string }) {
   );
 }
 
-export function Settings({ practice, id }: { practice: boolean; id: string }) {
+export function Settings({ practice, id, onKey }: { practice: boolean; id: string; onKey: () => void }) {
   const { c, act, recording, recorded } = useOffice();
-  const [s, set] = useState({ name: c.name, about: c.about, language: c.language, dailyLimitUsd: c.dailyLimitUsd, approveRules: c.approveRules });
+  const [s, set] = useState({ name: c.name, about: c.about, language: c.language, dailyLimitUsd: c.dailyLimitUsd, approveRules: c.approveRules, ai: c.ai });
   const [saved, setSaved] = useState(false);
   const change = (x: Partial<typeof s>) => { set({ ...s, ...x }); setSaved(false); };
   return (
@@ -255,9 +255,12 @@ export function Settings({ practice, id }: { practice: boolean; id: string }) {
         <Field label="Most to spend in a day (US$)" hint="No work starts if it could pass this limit. Costs are estimates, so also set a limit in the Claude Console."><input type="number" min={0.1} max={100} step={0.1} required value={s.dailyLimitUsd} onChange={(e) => change({ dailyLimitUsd: +e.target.value })} /></Field>
         <Choice label="When an employee’s message could be a rule" value={s.approveRules ? "ask" : "auto"} onChange={(v) => change({ approveRules: v === "ask" })}
           options={[["ask", "I decide", "You press “Make this a rule” on the message."], ["auto", "Use it right away", "The team learns faster, but a bad rule can spread before you see it."]]} />
+        <Choice label="Which AI does the work" value={s.ai} onChange={(ai) => change({ ai })}
+          options={[["claude", "Claude Sonnet", "The best work, at a higher price."], ["deepseek", "DeepSeek", "About 7 to 17 times cheaper for each word. It doesn’t promise to keep what you send out of its training. Jobs that read your database stay on Claude, but a colleague on DeepSeek can still read their reports."]]} />
         <div className="row"><button className="btn main">Save</button>{saved && <span role="status">Saved</span>}</div>
       </form>
-      {!practice && <><h3>Anthropic key</h3><p className="soft">It’s kept in a file on this computer and never shown here.</p><KeyForm /></>}
+      {!practice && <><h3>Keys</h3><p className="soft">They’re kept in a file on this computer and never shown here.</p><KeyForm onSaved={onKey} />
+        <KeyForm ai="deepseek" onSaved={onKey} /><p className="soft">DeepSeek is optional. Create its key on the <a href="https://platform.deepseek.com" target="_blank" rel="noreferrer">DeepSeek platform</a> and add a few dollars there.</p></>}
       <DatabaseSettings id={id} />
       <h3>Record a day</h3>
       <p className="soft">Records everything your team does, so other people can replay it on a web page without spending anything. The page would show your company’s description, rules and work.{c.database && " That includes reports about your database."}</p>
@@ -267,15 +270,16 @@ export function Settings({ practice, id }: { practice: boolean; id: string }) {
   );
 }
 
-export function KeyForm({ onSaved }: { onSaved?: () => void }) {
+export function KeyForm({ ai = "claude", onSaved }: { ai?: Ai; onSaved?: () => void }) {
+  const name = ai === "claude" ? "Anthropic" : "DeepSeek";
   const [key, setKey] = useState("");
   const [state, setState] = useState("");
   return (
     <form className="row keyform" onSubmit={async (e) => {
       e.preventDefault();
-      try { await call("key", { key }); setKey(""); setState("Saved"); onSaved?.(); } catch (x) { setState((x as Error).message); }
+      try { await call("key", { key, ai }); setKey(""); setState("Saved"); onSaved?.(); } catch (x) { setState((x as Error).message); }
     }}>
-      <input type="password" autoComplete="off" required aria-label="Anthropic key" placeholder="sk-ant-…" value={key} onChange={(e) => setKey(e.target.value)} />
+      <input type="password" autoComplete="off" required aria-label={`${name} key`} placeholder={`${name} key, ${ai === "claude" ? "sk-ant-…" : "sk-…"}`} value={key} onChange={(e) => setKey(e.target.value)} />
       <button className="btn">Save key</button>{state && <span role="status">{state}</span>}
     </form>
   );

@@ -1,6 +1,6 @@
 // One piece of work: the result, why it is the way it is, and the buttons that send it back to the team.
 import { useEffect, useState } from "react";
-import { costOf, costOfAll, rootOf, type Run } from "../../shared/model.ts";
+import { AIS, costOf, costOfAll, rootOf, type Run } from "../../shared/model.ts";
 import { useOffice } from "./api.ts";
 import { activityText } from "../../shared/log.ts";
 import { Face, LEVELS, Link, nameOf, Text, usd, when } from "./parts.tsx";
@@ -190,7 +190,7 @@ export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => voi
         </section>}
         {(run.instructions || run.request) && run.kind === "job" && <details><summary>What it was told to do</summary>
           {run.instructions && <blockquote><Text>{run.instructions}</Text></blockquote>}{run.request && <blockquote><b>{startedBy(c, run)}</b><Text>{run.request}</Text></blockquote>}</details>}
-        <p className="soft">{run.kind === "job" ? `${LEVELS[run.autonomy][0]}. ` : ""}{run.went && `${{ quick: "It chose a quick look", focused: "It chose a focused search", deep: "It chose to go deep" }[run.went]}. `}Cost {usd(costOf(run))}{minutes ? `, about ${minutes} ${minutes === 1 ? "minute" : "minutes"}` : ""}.{all > 1 && ` The whole request, with ${all} pieces of work, cost ${usd(costOfAll(c, root))}.`}</p>
+        <p className="soft">{run.kind === "job" ? `${LEVELS[run.autonomy][0]}. ` : ""}{run.went && `${{ quick: "It chose a quick look", focused: "It chose a focused search", deep: "It chose to go deep" }[run.went]}. `}Cost {usd(costOf(run))}{run.ai && ` on ${AIS[run.ai].name}`}{minutes ? `, about ${minutes} ${minutes === 1 ? "minute" : "minutes"}` : ""}.{all > 1 && ` The whole request, with ${all} pieces of work, cost ${usd(costOfAll(c, root))}.`}</p>
       </div>
     </div>
   );

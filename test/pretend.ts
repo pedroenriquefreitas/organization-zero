@@ -19,7 +19,7 @@ export async function pretendClaude(t: TestContext, next: (tools: string[], said
     for await (const x of req) text += x;
     const body = text ? JSON.parse(text) : {};
     if (!req.url?.startsWith("/v1/messages") || req.url.includes("count_tokens")) { res.writeHead(404); return res.end("{}"); }
-    seen.push(body);
+    seen.push({ ...body, key: `${req.headers["x-api-key"] ?? ""} ${req.headers.authorization ?? ""}` });
     const tool = body.tools?.find((x: any) => x.name === "StructuredOutput");
     const progress = body.tools?.find((x: any) => x.name === "mcp__desk__plan");
     const said = JSON.stringify(body.messages);

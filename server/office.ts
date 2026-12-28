@@ -137,6 +137,8 @@ export class Office {
     // Keep the rules exactly as the employee saw them, so "why" stays true after a rule changes.
     const given = rulesFor(c, run.employee).map(({ number, text }) => ({ number, text }));
     run.rules = given;
+    // What comes out of the database only goes to Claude.
+    run.ai = run.data ? "claude" : c.ai;
     this.save(run);
     // The connection opens with the first question, and closes when the work ends.
     let desk: Promise<Desk> | undefined;
@@ -147,7 +149,7 @@ export class Office {
     };
     try {
       const { value, costUsd, searches } = await this.brain({
-        effort: "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
+        ai: run.ai, effort: "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
         ...(run.data ? { data: { ...webFor(c, run), ask } } : { web: webFor(c, run) }), maxCostUsd: run.maxCostUsd, signal,
         onDepth: (depth) => { run.went = depth; },
         onActivity: (kind, text, detail) => {
@@ -288,7 +290,7 @@ export class Office {
     const text = { type: "string" };
     try {
       const { value } = await this.brain({
-        effort: "low", maxCostUsd: 0.02,
+        ai: this.company().ai, effort: "low", maxCostUsd: 0.02,
         system: "You name jobs in a small company. You only name them, and never do them.",
         prompt: `Someone wrote this job for an employee:\n\n${job.instructions}\n\nWrite both answers in the language the job is written in.`,
         schema: { type: "object", additionalProperties: false, required: ["title", "needs"], properties: {
@@ -439,6 +441,6 @@ export function cleanSettings(c: any, employees: { id: string }[]): Settings {
     name: need(str(c.name, 80), "Give the company a name."), timezone: c.timezone, language: str(c.language, 60) || "English",
     dailyLimitUsd: money(c.dailyLimitUsd, "The daily limit must be between US$0.01 and US$100."),
     structure, ...(has(c.coordinator) ? { coordinator: c.coordinator } : {}), ...(has(c.director) ? { director: c.director } : {}),
-    approveRules: c.approveRules !== false,
+    approveRules: c.approveRules !== false, ai: c.ai === "deepseek" ? "deepseek" : "claude",
   };
 }

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { parseCard, readCompany } from "../shared/model.ts";
-import { answerSchema, claude } from "../server/agent.ts";
+import { agent, answerSchema, deepseekPrices } from "../server/agent.ts";
 import { createApp } from "../server/app.ts";
 import { practice, practiceData } from "../server/practice.ts";
 import { pretendClaude, say, use } from "./pretend.ts";
@@ -55,7 +55,11 @@ test("the key is saved on this computer and never sent back", async (t) => {
   assert.equal((await post("/api/key", { key: "hello" })).status, 409);
   assert.equal((await post("/api/key", { key: " sk-ant-test-0123456789 " })).status, 200);
   assert.equal(readFileSync(join(dir, ".env"), "utf8"), "ANTHROPIC_API_KEY=sk-ant-test-0123456789\n");
-  assert.doesNotMatch(await (await fetch(`${url}/api/companies`)).text(), /sk-ant/);
+  t.after(() => { delete process.env.DEEPSEEK_API_KEY; });
+  assert.equal((await post("/api/key", { ai: "deepseek", key: "sk-ant-test-0123456789" })).status, 409, "a key can't land at the wrong company");
+  assert.equal((await post("/api/key", { ai: "deepseek", key: "sk-deep-0123456789" })).status, 200);
+  assert.equal(readFileSync(join(dir, ".env"), "utf8"), "ANTHROPIC_API_KEY=sk-ant-test-0123456789\nDEEPSEEK_API_KEY=sk-deep-0123456789\n");
+  assert.doesNotMatch(await (await fetch(`${url}/api/companies`)).text(), /sk-(ant|deep)/);
 });
 
 test("files edited by hand: Windows line endings work, and a broken file is named", () => {
@@ -73,7 +77,7 @@ test("the Agent SDK gives back a structured answer, with only web tools and a wa
           : !said.includes("toolu_1") ? use("toolu_1", "StructuredOutput", work) : say("ok"));
   const steps: string[] = [];
   let partial = "";
-  const { value, costUsd } = await claude({ onActivity: (kind, text) => steps.push(`${kind}: ${text}`), onPartial: (json) => { partial = json; }, effort: "low", system: "You are Nina.", prompt: "Go", schema: answerSchema, web: { most: 5 }, maxCostUsd: 1 });
+  const { value, costUsd } = await agent({ onActivity: (kind, text) => steps.push(`${kind}: ${text}`), onPartial: (json) => { partial = json; }, effort: "low", system: "You are Nina.", prompt: "Go", schema: answerSchema, web: { most: 5 }, maxCostUsd: 1 });
   assert.deepEqual(value, work);
   assert.deepEqual(steps, ["step: Looking at two sites", "search: lamps"]);
   assert.deepEqual(JSON.parse(partial), work);
@@ -115,7 +119,7 @@ test("the Agent SDK asks the database only after a plan, within its limit, and w
   });
   const log: string[] = [];
   let asked = 0;
-  const { value } = await claude({ system: "You are Nina.", prompt: "Go", schema: answerSchema, effort: "low", maxCostUsd: 1,
+  const { value } = await agent({ system: "You are Nina.", prompt: "Go", schema: answerSchema, effort: "low", maxCostUsd: 1,
     onActivity: (kind, text, detail) => log.push(`${kind}: ${text} ${detail ?? ""}`), data: { most: 5, ask: async () => { asked++; return '{"n":42}'; } } });
   assert.deepEqual(value, work);
   assert.equal(asked, 2);
@@ -123,4 +127,26 @@ test("the Agent SDK asks the database only after a plan, within its limit, and w
   const said = JSON.stringify(seen.at(-1).messages);
   assert.match(said, /Call the .+plan.+ tool first[\s\S]*\\"n\\":42[\s\S]*You used all your questions/);
   assert.ok(!seen.some((b) => b.tools?.some((x: any) => /^Web/.test(x.name))));
+});
+
+test("DeepSeek does the same work at its own address, with its own key and prices", { timeout: 60000 }, async (t) => {
+  const work = { status: "done", question: "", work: "Cheaper", needsYes: false, sendBack: [], decisions: [], handoffs: [], posts: [] };
+  const seen = await pretendClaude(t, (tools, said) => !tools.includes("StructuredOutput") ? say("ok")
+    : !said.includes("toolu_0") ? use("toolu_0", "mcp__desk__plan", { plan: "One look", depth: "quick" })
+      : !said.includes("toolu_s1") ? use("toolu_s1", "WebSearch", { query: "lamps" })
+        : !said.includes("toolu_1") ? use("toolu_1", "StructuredOutput", work) : say("ok"));
+  const ask = { ai: "deepseek" as const, effort: "low" as const, system: "You are Nina.", prompt: "Go", schema: answerSchema, web: { most: 5 }, maxCostUsd: 1 };
+  await assert.rejects(agent(ask), /Add your DeepSeek key/);
+  assert.equal(seen.length, 0);
+  process.env.DEEPSEEK_API_KEY = "sk-deep-pretend";
+  process.env.DEEPSEEK_BASE_URL = process.env.ANTHROPIC_BASE_URL;
+  process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:9"; // Nobody answers here.
+  const { value, costUsd } = await agent(ask);
+  assert.deepEqual(value, work);
+  assert.ok(seen.length >= 4 && seen.every((b) => b.model === "deepseek-flash"), "every request uses DeepSeek");
+  assert.ok(seen.every((b) => b.key.includes("sk-deep-pretend") && !b.key.includes("sk-ant")), "the Anthropic key is never sent");
+  assert.ok(seen.every((b) => ["auto", undefined].includes(b.tool_choice?.type)), "DeepSeek refuses a forced tool");
+  const p = deepseekPrices();
+  assert.ok(Math.abs(costUsd - seen.length * (1000 * p.input + 100 * p.output) / 1e6) < 1e-6, `cost was ${costUsd}`);
+  assert.deepEqual([deepseekPrices(new Date("2026-12-28T07:00:00Z")).input, deepseekPrices(new Date("2026-12-27T07:00:00Z")).input, deepseekPrices(new Date("2026-12-28T10:00:00Z")).input], [0.3, 0.15, 0.15]);
 });

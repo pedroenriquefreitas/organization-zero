@@ -5,8 +5,12 @@ export type Files = Record<string, string>;
 
 /** How much of a job belongs to the person. */
 export type Autonomy = "auto" | "review" | "always" | "prepare" | "human";
-/** The model is always the same, because good work comes first. */
-export const MODEL = "claude-sonnet-5-6";
+/** The AI that does the work. The person chooses one for the company. */
+export type Ai = "claude" | "deepseek";
+export const AIS: Record<Ai, { name: string; model: string }> = {
+  claude: { name: "Claude Sonnet", model: "claude-sonnet-5-6" },
+  deepseek: { name: "DeepSeek", model: "deepseek-flash" },
+};
 /** How deep a piece of work goes. The employee chooses it when it plans, and the app then keeps it to that. */
 export type Depth = "quick" | "focused" | "deep";
 /** Each search has a fixed price, and everything found is read again at every later step. So looking up less is what saves money. */
@@ -63,6 +67,7 @@ export type Run = {
   unread?: boolean;
   /** How deep the employee chose to go. */
   went?: Depth;
+  ai?: Ai;
   data?: boolean;
   activity: { at: string; kind: "step" | "search" | "read" | "data" | "app"; text: string; /** The exact question sent to the database. */ detail?: string }[];
   draft: string; talk: { by: "you" | "employee"; at: string; text: string }[];
@@ -71,6 +76,8 @@ export type Run = {
   costs: { at: string; usd: number; searches?: number }[];
 };
 export type Settings = {
+  /** Work that reads the database always goes to Claude, whatever is chosen here. */
+  ai: Ai;
   name: string; timezone: string; language: string; dailyLimitUsd: number;
   structure: Structure; coordinator?: string; director?: string;
   /** true: a rule an employee proposes waits for the person. */
@@ -130,7 +137,7 @@ export function readCompany(files: Files): Company {
       .map((p) => read(p, (text) => how(text, p.slice(folder.length + 1, -ext.length))));
   if (!files["company.json"]) throw new Error("This folder has no company.json.");
   return {
-    structure: "direct", approveRules: true, language: "English", timezone: "UTC",
+    ai: "claude", structure: "direct", approveRules: true, language: "English", timezone: "UTC",
     dailyLimitUsd: 3,
     ...read("company.json", (t) => JSON.parse(t) as { name: string }),
     about: files["about.md"] ?? "",

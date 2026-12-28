@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { claude } from "./agent.ts";
+import { agent } from "./agent.ts";
 import { createApp } from "./app.ts";
 import { mongo } from "./database.ts";
 import { practice, practiceData } from "./practice.ts";
@@ -17,7 +17,7 @@ createApp({
   // Practice work is kept apart, so it never mixes with real work.
   companies: resolve(root, process.env.COMPANIES ?? (practicing ? "practice" : "companies")),
   examples: resolve(root, "examples"), screen: resolve(root, "web/dist"), envFile,
-  brain: practicing ? practice() : claude, practice: practicing,
+  brain: practicing ? practice() : agent, practice: practicing,
   addresses: resolve(root, practicing ? "practice/.databases.json" : ".databases.json"), data: practicing ? practiceData : mongo,
 })
   .on("error", (e: NodeJS.ErrnoException) => {

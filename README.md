@@ -55,7 +55,8 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 - The database is read only. The app refuses an address whose user could change data, and accepts only questions that read. Fields that look personal start hidden, and the hidden ones are removed inside the database, before an employee's question runs. Each question stops after 10 seconds and brings back at most 60 rows.
 - A job that reads the database can't open the web, so your data can't leave through a search. What the employee reads is sent to Claude, like everything else it works with.
 - The address of the database stays in `.databases.json` on your computer, outside the company's folder.
-- Each job stops around its cost limit, and no job starts if it could pass the daily limit. Costs are estimates, so also set a limit in the Claude Console.
+- You can choose DeepSeek for a company in Settings, which costs much less. It receives what those employees work with and doesn't promise to keep it out of its training. Jobs that read the database always use Claude, but their reports can reach colleagues who use DeepSeek.
+- Each job stops around its cost limit, and no job starts if it could pass the daily limit. Costs are estimates, so also set a limit in the Claude Console, and add only a little credit at DeepSeek.
 - Agents can pass work along at most four times in a row before it stops.
 - The app only answers on your own computer. Your key stays in the `.env` file there.
 
