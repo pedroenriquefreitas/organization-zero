@@ -114,7 +114,7 @@ function Proposal({ rule, onDone }: { rule: Rule; onDone: (did: string) => void 
     <>
       <h2>{nameOf(c, rule.by)} suggests a new rule</h2>
       <div className="bigrule"><b>{rule.number}</b><div><p>{r.text}</p><small>For {team(c, r.appliesTo).toLowerCase() === "everyone" ? "everyone" : team(c, r.appliesTo)}</small></div></div>
-      {post && <button className="link" onClick={() => open(`forum/${post.id}`)}>It came from the forum: {post.title}</button>}
+      {post && <button className="link" onClick={() => open(`forum/${post.id}`)}>See the message it came from</button>}
       {editing && <RuleEditor rule={{ ...rule, ...r }} employees={c.employees} onClose={() => setEditing(false)} onSave={(v) => { set(v); setEditing(false); }} />}
       {live && !editing && <div className="row answer"><button className="btn main" onClick={() => decide("active")}>Approve this rule</button><button className="btn" onClick={() => setEditing(true)}>Edit it first</button><button className="btn quiet" onClick={() => decide("declined")}>No, thanks</button></div>}
     </>

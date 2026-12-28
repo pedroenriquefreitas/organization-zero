@@ -59,7 +59,7 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
   useEffect(() => { if (company) document.title = `${inbox(company).length ? `(${inbox(company).length}) ` : ""}${company.name}`; }, [company]);
   const office = useMemo(() => company && ({ c: company, now, live: true, recording, recorded, act, open }), [company, now, recording, recorded, act, open]);
   // New forum messages are counted until you open the forum on this computer.
-  const latest = company?.posts.flatMap((p) => [p, ...p.replies]).filter((x) => x.by !== "you").map((x) => x.at).sort() ?? [];
+  const latest = company?.posts.filter((x) => x.by !== "you").map((x) => x.at).sort() ?? [];
   const [seen, setSeen] = useState(() => localStorage.getItem(`forum-${id}`) ?? "");
   const newest = latest.at(-1) ?? "";
   useEffect(() => { if (view === "forum" && newest > seen) { localStorage.setItem(`forum-${id}`, newest); setSeen(newest); } }, [view, newest, seen, id]);

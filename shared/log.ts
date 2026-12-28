@@ -33,8 +33,8 @@ export function logOf(c: Company, max = 200): Line[] {
     if (r.status === "failed") add(r.finishedAt, `Couldn't finish: ${r.error}`, "bad");
     if (r.status === "stopped") add(r.finishedAt, `Cancelled: ${r.title}`, "bad");
   }
-  for (const p of c.posts) lines.push({ at: p.at, who: p.by, text: brief(`Posted in the forum: ${p.title}`), open: `forum/${p.id}` });
-  for (const r of c.rules) if (r.by !== "you") lines.push({ at: r.at, who: r.by, text: brief(`${r.status === "proposed" ? "Suggests" : "Suggested"} rule ${r.number}: ${r.text}`), tone: r.status === "proposed" ? "you" : undefined, open: r.status === "proposed" ? `inbox/rule-${r.number}` : `rules/${r.number}` });
+  for (const p of c.posts) lines.push({ at: p.at, who: p.by, text: brief(`Told everyone: ${p.text}`), open: `forum/${p.id}` });
+  for (const r of c.rules) if (r.by !== "you") lines.push({ at: r.at, who: r.by, text: brief(`${r.status === "proposed" ? "Suggests" : r.status === "active" && r.post ? "Has a message that became" : "Suggested"} rule ${r.number}: ${r.text}`), tone: r.status === "proposed" ? "you" : undefined, open: r.status === "proposed" ? `inbox/rule-${r.number}` : `rules/${r.number}` });
   // Things that happened in the same instant keep the order they were added in.
   return lines.sort((a, b) => a.at.localeCompare(b.at)).slice(-max);
 }

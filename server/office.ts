@@ -1,7 +1,7 @@
 // Runs a company: who works on what, when to stop for the person, and what happens after each answer.
 import type { Desk } from "./database.ts";
 import {
-  canTalk, clock, overLimit, readCompany, rulesFor, slug, titleFrom, writeCard,
+  canTalk, clock, overLimit, readCompany, ruleFrom, rulesFor, slug, titleFrom, writeCard,
   type Company, type Database, type Employee, type Job, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { AgentError, answerSchema, promptFor, systemFor, webFor, type Answer, type Brain } from "./agent.ts";
@@ -162,7 +162,7 @@ export class Office {
       const decisions = (a.decisions ?? []).slice(0, 8).map((d) => ({ ...d, rules: (d.rules ?? []).filter((n) => seen.has(n)) }));
       run.decisions = run.redo ? decisions : [...run.decisions, ...decisions];
       if (a.status !== "question" && !a.work?.trim()) throw new Error("It finished without delivering anything.");
-      return { ...a, handoffs: a.handoffs ?? [], posts: a.posts ?? [], rules: a.rules ?? [] };
+      return { ...a, handoffs: a.handoffs ?? [], posts: a.posts ?? [] };
     } catch (e) {
       if (e instanceof AgentError && !signal.aborted) run.costs.push({ at: now(), usd: e.costUsd });
       throw e;
@@ -304,10 +304,12 @@ export class Office {
 
   // ---- Rules and forum
 
+  /** Gives back the rule that already says this, if there is one. */
   private addRule(r: Pick<Rule, "text" | "appliesTo" | "by" | "status"> & { post?: string }) {
     const rules = this.company().rules;
     const same = (t: string) => t.toLowerCase().replace(/\W+/g, " ").trim();
-    if (rules.some((x) => x.status !== "retired" && [x.text, ...x.history.map((h) => h.text)].some((old) => same(old) === same(r.text)))) return;
+    const known = rules.find((x) => x.status !== "retired" && [x.text, ...x.history.map((h) => h.text)].some((old) => same(old) === same(r.text)));
+    if (known) return known;
     const number = Math.max(0, ...rules.map((x) => x.number)) + 1;
     this.folder.write(`rules/${String(number).padStart(3, "0")}.json`, { number, at: now(), history: [], ...r });
   }
@@ -325,18 +327,26 @@ export class Office {
 
   private speak(run: Run, answer: Answer) {
     const p = answer.posts[0];
-    const post = p && str(p.title) && str(p.text) ? this.post(run.employee, p.title, p.text) : undefined;
-    for (const r of answer.rules.slice(0, 2)) {
-      if (!str(r.text)) continue;
-      this.addRule({ text: str(r.text, 1000), appliesTo: r.everyone ? "everyone" : [run.employee], by: run.employee, status: this.company().approveRules ? "proposed" : "active", post });
-    }
+    if (!str(p?.text)) return;
+    const post = this.post(run.employee, p.text, str(p.rule) ? { text: str(p.rule, 1000), everyone: p.everyone !== false } : undefined);
+    if (post.rule && !this.company().approveRules) this.makeRule(post);
   }
-  private post(by: string, title: string, text: string) {
-    const id = stamp();
-    const post: Post = { id, by, at: now(), title: str(title, 200), text: str(text), replies: [] };
-    this.folder.write(`forum/${id}.json`, post);
-    return id;
+  private post(by: string, text: string, rule?: Post["rule"]) {
+    const post: Post = { id: stamp(), by, at: now(), text: str(text), rule };
+    this.folder.write(`forum/${post.id}.json`, post);
+    return post;
   }
+  /** Copies the rule that is stored with a message into the rulebook. No AI is involved. */
+  private makeRule(p: Post) {
+    const c = this.company();
+    const { text, everyone } = ruleFrom(p);
+    const known = c.rules.filter((r) => r.post === p.id);
+    if (known.some((r) => r.status === "active")) return;
+    const same = known[0] ?? this.addRule({ text: str(text, 1000), appliesTo: everyone || !c.employees.some((e) => e.id === p.by) ? "everyone" : [p.by], by: p.by, status: "active", post: p.id });
+    if (same?.status === "active") return same;
+    if (same) this.folder.write(`rules/${String(same.number).padStart(3, "0")}.json`, { ...same, status: "active" });
+  }
+
   // ---- Everything the screen can ask for
 
   do(a: any): unknown {
@@ -351,10 +361,10 @@ export class Office {
         return;
       }
       case "saveRule": return this.saveRule(a);
-      case "post": return this.post("you", need(str(a.title), "Give the post a title."), need(str(a.text), "Write the post first."));
-      case "reply": {
-        const p = need(c.posts.find((x) => x.id === a.post), "This post doesn't exist.");
-        this.folder.write(`forum/${p.id}.json`, { ...p, replies: [...p.replies, { by: "you", at: now(), text: need(str(a.text), "Write your answer first.") }] });
+      case "post": return this.post("you", need(str(a.text), "Write the message first.")).id;
+      case "makeRule": {
+        const same = this.makeRule(need(c.posts.find((x) => x.id === a.post), "This message doesn't exist."));
+        if (same) throw new Refused(`Rule ${same.number} already says this.`);
         return;
       }
       case "saveEmployee": {

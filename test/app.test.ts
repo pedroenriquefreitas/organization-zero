@@ -65,7 +65,7 @@ test("files edited by hand: Windows line endings work, and a broken file is name
 
 /** Runs the real Agent SDK against a pretend Claude, to check the connection without spending money. */
 test("the Agent SDK gives back a structured answer, with only web tools and a way to say what it is doing", { timeout: 60000 }, async (t) => {
-  const work = { status: "done", question: "", work: "Real plumbing", needsYes: false, sendBack: [], decisions: [], handoffs: [], posts: [], rules: [] };
+  const work = { status: "done", question: "", work: "Real plumbing", needsYes: false, sendBack: [], decisions: [], handoffs: [], posts: [] };
   const seen = await pretendClaude(t, (tools, said) => !tools.includes("StructuredOutput") ? say("ok")
     : !said.includes("toolu_0") ? use("toolu_0", "mcp__desk__plan", { plan: "Looking at two sites", depth: "quick" })
       : !said.includes("toolu_s1") ? use("toolu_s1", "WebSearch", { query: "lamps" })
@@ -104,7 +104,7 @@ test("connecting a database: the address stays on this computer, and choices are
 });
 
 test("the Agent SDK asks the database only after a plan, within its limit, and without the web", { timeout: 60000 }, async (t) => {
-  const work = { status: "done", question: "", work: "42 came back", needsYes: false, sendBack: [], decisions: [], handoffs: [], posts: [], rules: [] };
+  const work = { status: "done", question: "", work: "42 came back", needsYes: false, sendBack: [], decisions: [], handoffs: [], posts: [] };
   const query = (n: number) => use(`toolu_q${n}`, "mcp__desk__query", { why: "People each day", collection: "users", pipeline: [{ $count: "n" }] });
   const seen = await pretendClaude(t, (tools, said) => {
     if (!tools.includes("StructuredOutput")) return say("ok");

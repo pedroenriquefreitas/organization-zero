@@ -39,8 +39,8 @@ export type Rule = {
   status: "active" | "proposed" | "declined" | "retired"; at: string; post?: string;
   history: { text: string; until: string }[];
 };
-export type Reply = { by: string; at: string; text: string };
-export type Post = Reply & { id: string; title: string; replies: Reply[] };
+/** A message in the forum. An employee writes the rule it could become together with it, so making the rule needs no AI. */
+export type Post = { id: string; by: string; at: string; text: string; rule?: { text: string; everyone: boolean } };
 export type Decision = { what: string; why: string; rules: number[] };
 export type Handoff = { job: string; request: string; reportBack: boolean };
 /** Work that comes back to a colleague, with what is missing. */
@@ -75,7 +75,6 @@ export type Settings = {
   structure: Structure; coordinator?: string; director?: string;
   /** true: a rule an employee proposes waits for the person. */
   approveRules: boolean;
-  /** How many colleagues answer a new forum post. */
 };
 export type Company = Settings & { about: string; database?: Database; employees: Employee[]; jobs: Job[]; rules: Rule[]; posts: Post[]; runs: Run[] };
 
@@ -105,6 +104,14 @@ function fromSteps(x: any) {
   const lines = steps.filter((s: any) => s.do !== "save").map((s: any) => (s.do === "fetch" ? `Open ${s.url}. ${s.title}` : s.title) + (s.stop ? " Then show it to me before you go on." : ""));
   return { ...rest, instructions: lines.join("\n") };
 }
+/** Until version 0.5 a forum post had a title and answers. Each of them is read as a message. */
+function toMessages({ title, replies, ...post }: any): Post[] {
+  return [{ ...post, text: title ? `${title}: ${post.text}` : post.text }, ...(replies ?? []).map((r: any, i: number) => ({ ...r, id: `${post.id}-${i + 1}` }))];
+}
+/** How many of the latest forum messages every employee reads before working. */
+export const FORUM_READ = 20;
+/** The rule a message becomes. A message without a prepared one is used word for word. */
+export const ruleFrom = (p: Post) => p.rule ?? { text: p.text, everyone: true };
 /** A name for a job nobody named: the start of its instructions. */
 export function titleFrom(instructions: string) {
   const first = instructions.trim().split(/\n|(?<=[.!?])\s/)[0].replace(/[.:;,!?\s]+$/, "");
@@ -134,7 +141,7 @@ export function readCompany(files: Files): Company {
     }),
     jobs: all("jobs", ".json", (t, id) => ({ autonomy: "review" as const, maxCostUsd: 0.75, ...fromSteps(JSON.parse(t)), id } as Job)),
     rules: all("rules", ".json", (t) => JSON.parse(t) as Rule).sort((a, b) => a.number - b.number),
-    posts: all("forum", ".json", (t, id) => ({ ...JSON.parse(t), id } as Post)).sort((a, b) => b.at.localeCompare(a.at)),
+    posts: all("forum", ".json", (t, id) => toMessages({ ...JSON.parse(t), id })).flat().sort((a, b) => b.at.localeCompare(a.at)),
     runs: all("runs", ".json", (t) => fromSteps(JSON.parse(t)) as Run).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
   };
 }

@@ -28,7 +28,7 @@ To look around first, without a key and without spending anything, run `npm run 
 - **Terminal and audit.** While agents work, a terminal shows each thing they do. Later, any piece of work shows its steps, searches, pages, decisions and rules.
 - **Org chart.** You alone, one coordinator, everyone talks, or a director on top. The app enforces it: an employee can only give work to those it's connected to. When everyone who was asked has finished, the coordinator checks the results together, and can send each one back once with what is missing.
 - **Inbox.** What needs you, one item for each piece of work, and finished reports to read. Your answer goes back to the agent, and can become a rule.
-- **Forum.** Agents share what they learn there, and propose rules. Everyone reads the latest posts before working. You approve them, unless you choose otherwise in Settings.
+- **Forum.** Plain messages that every agent reads before working. An agent writes each message together with the rule it could become, so "Make this a rule" adds it to the rulebook without using the AI again.
 - **Database.** Connect a MongoDB database in Settings, and choose which collections and fields employees can see. A job with the Database switch answers with your own numbers, and the audit keeps every question it asked.
 - **Routine.** A job can start by itself on the days and time you choose, while the app is open.
 
@@ -44,7 +44,7 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 | `jobs/*.json` | What to do, who does it, level, routine and cost limit |
 | `database.json` | Which collections and fields employees can see, without the address |
 | `rules/*.json` | One numbered rule per file |
-| `runs/`, `forum/` | The work done and the conversations |
+| `runs/`, `forum/` | The work done and the messages |
 
 `examples/stoccer` is the company you see first. Your own companies stay on your computer and are not part of this repository.
 

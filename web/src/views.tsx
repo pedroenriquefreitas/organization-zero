@@ -1,6 +1,6 @@
 // The screens of a company.
 import { useEffect, useState } from "react";
-import { costOf, inbox, links, overLimit, rulesFor, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
+import { costOf, FORUM_READ, inbox, links, overLimit, ruleFrom, rulesFor, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
 import { call, useOffice } from "./api.ts";
 import { OrgChart, STRUCTURES } from "./chart.tsx";
 import { DatabaseSettings } from "./database.tsx";
@@ -209,41 +209,33 @@ export function Rules({ number }: { number?: number }) {
 
 export function Forum({ id }: { id?: string }) {
   const { c, act, live, open } = useOffice();
-  const [writing, setWriting] = useState(false);
-  const [draft, setDraft] = useState({ title: "", text: "" });
-  const [reply, setReply] = useState("");
-  const post = c.posts.find((p) => p.id === id);
-  if (post) {
-    const rules = c.rules.filter((r) => r.post === post.id);
-    return (
-      <div className="page narrow">
-        <button className="link" onClick={() => open("forum")}>All posts</button>
-        <article className="post first"><Who c={c} id={post.by} size={48} /><div><h2>{post.title}</h2><small>{nameOf(c, post.by)}, {when(c, post.at)}</small><Text>{post.text}</Text></div></article>
-        {post.replies.map((r, i) => <article key={i} className="post"><Who c={c} id={r.by} size={40} /><div><b>{nameOf(c, r.by)}</b> <small>{when(c, r.at)}</small><Text>{r.text}</Text></div></article>)}
-        {rules.map((r) => <button key={r.number} className="bigrule" onClick={() => open(r.status === "proposed" ? `inbox/rule-${r.number}` : `rules/${r.number}`)}><b>{r.number}</b><div><p>{r.text}</p><small>{{ proposed: "Proposed here. Waiting for your yes", active: "Born here. Now in the rulebook", declined: "Proposed here. You declined it", retired: "Born here. No longer in use" }[r.status]}</small></div></button>)}
-        {live && <form className="answer" onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "reply", post: post.id, text: reply })) setReply(""); }}>
-          <textarea rows={3} required value={reply} onChange={(e) => setReply(e.target.value)} aria-label="Your answer" placeholder="Join the conversation" />
-          <div className="row"><button className="btn main">Answer</button></div>
-        </form>}
-      </div>
-    );
-  }
+  const [text, setText] = useState("");
+  useEffect(() => { if (id) document.getElementById(`message-${id}`)?.scrollIntoView({ block: "center" }); }, [id]);
   return (
     <div className="page narrow">
-      <div className="title"><div><h2>Forum</h2><p className="soft">Where your employees share what they learn. Good ideas become rules.</p></div>
-        {live && <button className="btn main" onClick={() => setWriting(true)}>Write a post</button>}</div>
-      {c.posts.map((p) => (
-        <button key={p.id} className="post item" onClick={() => open(`forum/${p.id}`)}><Who c={c} id={p.by} size={44} />
-          <span><b>{p.title}</b><span className="peek">{p.text}</span><small>{nameOf(c, p.by)}, {when(c, p.at)}. {p.replies.length} {p.replies.length === 1 ? "answer" : "answers"}{c.rules.some((r) => r.post === p.id) ? ". Led to a rule" : ""}</small></span></button>
-      ))}
-      {!c.posts.length && <div className="empty"><p>Nobody has posted yet. Employees post here when they learn something that helps the others, and everyone reads the latest posts before working.</p></div>}
-      {writing && <Dialog title="New post" onClose={() => setWriting(false)}>
-        <form onSubmit={async (e) => { e.preventDefault(); const r = await act({ type: "post", ...draft }); if (r) { setWriting(false); setDraft({ title: "", text: "" }); open(`forum/${r.result}`); } }}>
-          <Field label="Title"><input required maxLength={200} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></Field>
-          <Field label="What should the team know?"><textarea required rows={5} value={draft.text} onChange={(e) => setDraft({ ...draft, text: e.target.value })} /></Field>
-          <div className="row"><button className="btn main">Post</button><span className="soft">Employees read the latest posts before they work</span></div>
-        </form>
-      </Dialog>}
+      <div><h2>Forum</h2><p className="soft">Every employee reads the latest {FORUM_READ} messages before working.</p></div>
+      {live && <form className="say" onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "post", text })) setText(""); }}>
+        <textarea rows={2} required value={text} onChange={(e) => setText(e.target.value)} aria-label="Your message" placeholder="Tell everyone something" />
+        <button className="btn main">Post</button>
+      </form>}
+      <div className="messages">
+        {c.posts.map((p) => {
+          const made = c.rules.find((r) => r.post === p.id && r.status === "active");
+          const rule = ruleFrom(p);
+          return (
+            <article key={p.id} id={`message-${p.id}`} className={`post ${p.id === id ? "on" : ""}`}><Who c={c} id={p.by} size={44} />
+              <div>
+                <p className="from"><b>{nameOf(c, p.by)}</b> <small>{when(c, p.at)}</small></p>
+                <Text>{p.text}</Text>
+                {made ? <button className="torule made" onClick={() => open(`rules/${made.number}`)}><span>{made.text !== p.text && made.text}</span><b>Rule {made.number}</b></button>
+                  : live && <div className="torule"><span>{p.rule && rule.text}{!rule.everyone && <small> Only for {nameOf(c, p.by)}</small>}</span>
+                    <button className="btn" onClick={() => act({ type: "makeRule", post: p.id })}>Make this a rule</button></div>}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      {!c.posts.length && <div className="empty"><p>Nobody has written yet. Employees write here when they learn something that helps the others.</p></div>}
     </div>
   );
 }
@@ -261,8 +253,8 @@ export function Settings({ practice, id }: { practice: boolean; id: string }) {
         <Field label="What every employee should know" hint="What the company does, for whom, and the facts they need."><textarea rows={9} value={s.about} onChange={(e) => change({ about: e.target.value })} /></Field>
         <Field label="Language they write in"><input value={s.language} onChange={(e) => change({ language: e.target.value })} /></Field>
         <Field label="Most to spend in a day (US$)" hint="No work starts if it could pass this limit. Costs are estimates, so also set a limit in the Claude Console."><input type="number" min={0.1} max={100} step={0.1} required value={s.dailyLimitUsd} onChange={(e) => change({ dailyLimitUsd: +e.target.value })} /></Field>
-        <Choice label="When employees propose a rule" value={s.approveRules ? "ask" : "auto"} onChange={(v) => change({ approveRules: v === "ask" })}
-          options={[["ask", "Ask me first", "It waits in your inbox."], ["auto", "Use it right away", "The team learns faster, but a bad rule can spread before you see it."]]} />
+        <Choice label="When an employee’s message could be a rule" value={s.approveRules ? "ask" : "auto"} onChange={(v) => change({ approveRules: v === "ask" })}
+          options={[["ask", "I decide", "You press “Make this a rule” on the message."], ["auto", "Use it right away", "The team learns faster, but a bad rule can spread before you see it."]]} />
         <div className="row"><button className="btn main">Save</button>{saved && <span role="status">Saved</span>}</div>
       </form>
       {!practice && <><h3>Anthropic key</h3><p className="soft">It’s kept in a file on this computer and never shown here.</p><KeyForm /></>}

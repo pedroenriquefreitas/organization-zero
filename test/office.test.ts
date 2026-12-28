@@ -8,7 +8,7 @@ import { logOf } from "../shared/log.ts";
 import { AgentError, type Ask, type Brain } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
 
-const answer = (over: object = {}) => ({ status: "done", question: "", work: "Work", decisions: [], handoffs: [], posts: [], rules: [], ...over });
+const answer = (over: object = {}) => ({ status: "done", question: "", work: "Work", decisions: [], handoffs: [], posts: [], ...over });
 type Script = (ask: Ask, n: number) => object | Promise<object>;
 
 /** A copy of Stoccer whose employees follow a script instead of using the AI. */
@@ -236,23 +236,51 @@ test("the org chart is enforced, and endless chains stop", async (t) => {
   assert.match(c.runs[0].activity.at(-1)!.text, /too long/);
 });
 
-test("employees post what they learn and suggest rules, and nobody else is put to work", async (t) => {
-  const { o, asks } = office(t, () => ({ posts: [{ title: "Old pages", text: "Careful" }], rules: [{ text: "Check dates", everyone: true }] }));
+test("a forum message carries its rule, and making it a rule doesn't use the AI", async (t) => {
+  const { o, asks } = office(t, () => ({ posts: [{ text: "One page was from last year", rule: "Check the date of each page", everyone: true }] }));
   o.do({ type: "run", job: "daily-matches" });
   await o.quiet();
   let c = o.company();
-  assert.deepEqual([asks.length, c.runs.length, c.posts[0].replies.length], [1, 1, 0]);
+  const post = c.posts[0];
+  assert.deepEqual([asks.length, c.runs.length, c.rules.length, inbox(c).filter((x) => x.rule).length], [1, 1, 5, 0]);
+  assert.deepEqual([post.text, post.rule], ["One page was from last year", { text: "Check the date of each page", everyone: true }]);
+  o.do({ type: "makeRule", post: post.id });
+  o.do({ type: "makeRule", post: post.id });
+  c = o.company();
+  assert.deepEqual([asks.length, c.rules.length], [1, 6], "no AI, and only once");
   const rule = c.rules.at(-1)!;
-  assert.deepEqual([rule.number, rule.status, rule.by, rule.post], [6, "proposed", "nina", c.posts[0].id]);
-  o.do({ type: "reply", post: c.posts[0].id, text: "Good point" });
-  o.do({ type: "saveRule", number: 6, text: "Check the date of each page", appliesTo: "everyone", status: "active" });
+  assert.deepEqual([rule.number, rule.text, rule.status, rule.by, rule.post, rule.appliesTo], [6, "Check the date of each page", "active", "nina", post.id, "everyone"]);
+
+  const mine = o.do({ type: "post", text: "Never use an exclamation mark" }) as string;
+  o.do({ type: "makeRule", post: mine });
+  assert.equal(o.company().rules.at(-1)!.text, "Never use an exclamation mark", "a person's message is used word for word");
+  const twin = o.do({ type: "post", text: "Check the date of each page!" });
+  assert.throws(() => o.do({ type: "makeRule", post: twin }), /Rule 6 already says this/);
+
+  o.do({ type: "saveRule", number: 6, text: rule.text, appliesTo: "everyone", status: "retired" });
+  o.do({ type: "makeRule", post: post.id });
+  assert.deepEqual([o.company().rules.length, o.company().rules[5].status], [7, "active"], "a deleted rule comes back with its number");
   o.do({ type: "run", job: "daily-matches" });
   await o.quiet();
-  c = o.company();
-  assert.equal(asks.length, 2);
   assert.match(asks[1].system, /Rule 6: Check the date of each page/);
-  assert.match(asks[1].prompt, /Careful[\s\S]*The person answered: Good point/);
-  assert.equal(c.rules.find((r) => r.number === 6)!.history[0].text, "Check dates");
+  assert.match(asks[1].prompt, /Nina: One page was from last year\n- The person: Never use an exclamation mark/);
+});
+
+test("without asking, a message's rule is used right away, only for who wrote it if it says so", async (t) => {
+  const { o } = office(t, () => ({ posts: [{ text: "I mixed up two clubs", rule: "Write the country next to the club", everyone: false }] }));
+  o.do({ type: "saveCompany", changes: { approveRules: false } });
+  o.do({ type: "run", job: "daily-matches" });
+  await o.quiet();
+  const rule = o.company().rules.at(-1)!;
+  assert.deepEqual([rule.number, rule.status, rule.appliesTo], [6, "active", ["nina"]]);
+});
+
+test("old forum posts and their answers become messages", (t) => {
+  const { o } = office(t);
+  o.folder.write("forum/a.json", { id: "a", by: "nina", at: "2026-12-01T10:00:00.000Z", title: "Old pages", text: "Careful", replies: [{ by: "you", at: "2026-12-01T11:00:00.000Z", text: "Good point" }] });
+  assert.deepEqual(o.company().posts.map((p) => [p.id, p.by, p.text]), [["a-1", "you", "Good point"], ["a", "nina", "Old pages: Careful"]]);
+  o.do({ type: "makeRule", post: "a-1" });
+  assert.equal(o.company().rules.at(-1)!.text, "Good point");
 });
 
 test("a company from the version before still opens, and forum answers in line are dropped", (t) => {

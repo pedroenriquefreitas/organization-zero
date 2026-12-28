@@ -34,7 +34,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
   }
   const title = prompt.match(/^Your job: (.*)$/m)?.[1] ?? "";
   const rules = [...system.matchAll(/^Rule (\d+): (.*)$/gm)].map((m) => ({ number: Number(m[1]), text: m[2] }));
-  const empty = { status: "done", question: "", work: "", decisions: [], handoffs: [] as unknown[], posts: [] as unknown[], rules: [] as unknown[] };
+  const empty = { status: "done", question: "", work: "", decisions: [], handoffs: [] as unknown[], posts: [] as unknown[] };
   await wait(800);
   onDepth?.("focused");
   onDepth?.("focused");
@@ -57,8 +57,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
       { what: "It kept the text short", why: "It seemed easier to read this way.", rules: [] },
     ],
     handoffs: next && !missing && (!back || !prompt.includes("Mia finished")) ? (back ? [next] : jobs.slice(0, 3)).map((j) => ({ job: j[1], request: `Practice request from "${title}".`, reportBack: !back })) : [],
-    posts: /write/i.test(title) && !changed ? [{ title: "Old pages can mislead us", text: "Practice post: one page I found was from last year. Has this happened to anyone else?" }] : [],
-    rules: /write/i.test(title) && !changed ? [{ text: "Practice rule: check the date of a page before using it.", everyone: true }] : [],
+    posts: /write/i.test(title) && !changed ? [{ text: "Practice message: one page I found was from last year, so I had to look again.", rule: "Practice rule: check the date of a page before using it.", everyone: true }] : [],
   } };
 };
 
