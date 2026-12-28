@@ -70,7 +70,7 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
   return (
-    <dialog ref={ref} className={wide === "full" ? "full" : wide ? "wide" : ""} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }}
+    <dialog ref={ref} className={wide === "full" ? "full" : wide ? "wide" : ""} aria-label={title} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); onClose(); }}
       onMouseDown={(e) => { if (e.target === ref.current && !ref.current?.querySelector("textarea,input")) onClose(); }}>
       <div className="inside">
         <header><h2>{title}</h2><button className="x" onClick={onClose} aria-label="Close">×</button></header>

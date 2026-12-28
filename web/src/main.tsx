@@ -2,7 +2,8 @@ import "@fontsource-variable/onest";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { aiFor, inbox, spentToday, toRead, type Company } from "../../shared/model.ts";
-import { call, OfficeContext, useCompany, useNow, type Home, type Office } from "./api.ts";
+import { call, OfficeContext, useAbout, useCompany, useNow, type Home, type Office } from "./api.ts";
+import { AboutButton } from "./editors.tsx";
 import { Picker } from "./picker.tsx";
 import { Dialog, usd } from "./parts.tsx";
 import { Replay } from "./replay.tsx";
@@ -76,11 +77,12 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
         : deepseek && !home.deepseek && <p className="strip">Everyone uses Claude Sonnet for now, which costs more. <button className="link" onClick={() => open("settings")}>Add your DeepSeek key</button></p>}
       <Shell office={office} view={view} item={item} id={id} practice={home.practice} onKey={reload}
         left={<Picker home={home} id={id} name={company!.name} onPick={(x) => { location.hash = x; reload(); }} />} unread={unread}
-        right={<button className="link" aria-current={view === "settings" ? "page" : undefined} onClick={() => open("settings")}>Settings</button>} />
+        right={<><AboutHere /><button className="link" aria-current={view === "settings" ? "page" : undefined} onClick={() => open("settings")}>Settings</button></>} />
       <Dock>{alert}</Dock>
     </>
   );
 }
+const AboutHere = () => <AboutButton about={useAbout()}>About the company</AboutButton>;
 /** Messages must sit above an open dialog, which the browser always draws on top. */
 function Dock({ children }: { children: React.ReactNode }) {
   const ref = useCallback((el: HTMLDivElement | null) => { if (el) { el.hidePopover?.(); el.showPopover?.(); } }, [children]);

@@ -29,7 +29,7 @@ export async function suggestTeam(brain: Brain, a: { name: string; about: string
     prompt: [
       `Company: ${a.name}\nWhat it does and needs help with:\n${a.about}`,
       ...(a.change ? [`You already suggested this team:\n${a.team}\n\nThe person wants this to be different: ${a.change}\nKeep everything else as it is.`] : []),
-      `Suggest three or four employees, one of them a coordinator. Give each a short human name, a role in one to three words, and two or three sentences of instructions written to them ("You are ...").`,
+      `Suggest three or four employees, one of them a coordinator. Give each a short human name, a role in one to three words, and two or three sentences of instructions written to them ("You are ..."). Every employee also gets the text about the company, so don't repeat it.`,
       `Give each one or two small jobs. A job can use about four web searches, so it should cover one thing well. The employees can only search the web, read web pages and write text. They can't send messages, publish, pay or open files, so never suggest a job that needs that.`,
       `Autonomy: "auto" if a mistake is harmless, "review" if the result might be sent, published or acted on, "prepare" when the person should do the final part, "human" when only a person can do it.`,
       `The coordinator needs one job that plans the day: decide what matters, give work to colleagues, and put the results together when they report back.`,

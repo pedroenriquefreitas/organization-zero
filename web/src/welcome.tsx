@@ -151,7 +151,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
         <div className="row"><button className="btn main big" disabled={busy}>Open {d.name}</button><button type="button" className="btn big" onClick={() => go(2)}>Back</button></div>
       </form>}
 
-      {edit.employee && <EmployeeForm value={edit.employee} onClose={() => setEdit({})} onRemove={edit.was && d.employees.length > 1 ? () => { removeEmployee(edit.was!); setEdit({}); } : undefined}
+      {edit.employee && <EmployeeForm value={edit.employee} about={{ name: d.name, text: d.about, onSave: (about) => { change({ about }); return Promise.resolve(true); } }} onClose={() => setEdit({})} onRemove={edit.was && d.employees.length > 1 ? () => { removeEmployee(edit.was!); setEdit({}); } : undefined}
         onSave={(e) => { change({ employees: edit.was ? d.employees.map((x) => (x.id === edit.was ? { ...e, id: x.id } : x)) : [...d.employees, { ...e, id: slug(e.name, d.employees.map((x) => x.id)) }] }); setEdit({}); }} />}
       {edit.job && <JobForm value={edit.job} employees={d.employees} onClose={() => setEdit({})} onRemove={edit.was ? () => { change({ jobs: d.jobs.filter((j) => j.id !== edit.was) }); setEdit({}); } : undefined}
         onSave={(j) => { change({ jobs: edit.was ? d.jobs.map((x) => (x.id === edit.was ? { ...j, title: j.title.trim() || titleFrom(j.instructions), id: x.id } : x)) : [...d.jobs, { ...j, title: j.title.trim() || titleFrom(j.instructions), id: slug(j.title.trim() || titleFrom(j.instructions), ["forum", ...d.jobs.map((x) => x.id)]) }] }); setEdit({}); }} />}

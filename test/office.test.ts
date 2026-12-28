@@ -283,6 +283,15 @@ test("old forum posts and their answers become messages", (t) => {
   assert.equal(o.company().rules.at(-1)!.text, "Good point");
 });
 
+test("every employee gets the text about the company, as it is now", async (t) => {
+  const { o, asks } = office(t);
+  o.do({ type: "saveCompany", changes: { about: "We sell lamps made by hand." } });
+  for (const job of ["daily-matches", "write-post"]) o.do({ type: "run", job, request: "Go" });
+  await o.quiet();
+  assert.equal(o.company().name, "Stoccer Inc.", "the rest stays");
+  assert.deepEqual(asks.map((a) => a.system.includes("About the company:\nWe sell lamps made by hand.")), [true, true]);
+});
+
 test("a company from the version before still opens, and forum answers in line are dropped", (t) => {
   const { o, dir, brain } = office(t);
   const id = o.do({ type: "run", job: "daily-matches" }) as string;

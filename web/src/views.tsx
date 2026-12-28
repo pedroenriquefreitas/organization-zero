@@ -1,10 +1,10 @@
 // The screens of a company.
 import { useEffect, useState } from "react";
 import { costOf, FORUM_READ, inbox, leaders, links, overLimit, ruleFrom, rulesFor, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
-import { call, useOffice } from "./api.ts";
+import { useAbout, call, useOffice } from "./api.ts";
 import { OrgChart, STRUCTURES } from "./chart.tsx";
 import { DatabaseSettings } from "./database.tsx";
-import { EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } from "./editors.tsx";
+import { AboutButton, EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } from "./editors.tsx";
 import { activityText } from "../../shared/log.ts";
 import { Choice, colorOf, Dialog, Face, Field, Icon, LEVELS, nameOf, team, Text, usd, when, Who } from "./parts.tsx";
 import { startedBy, statusOf, waitingFor } from "./run.tsx";
@@ -33,6 +33,7 @@ export function StartButton({ job, small }: { job: Job; small?: boolean }) {
 
 export function Team() {
   const { c, act, live, open, now } = useOffice();
+  const about = useAbout();
   const [chosen, choose] = useState(links(c)[0]?.[1]);
   const [edit, setEdit] = useState<{ employee?: Employee; job?: Job; structure?: boolean }>({});
   const working = c.runs.filter((r) => r.status === "working").map((r) => r.employee);
@@ -62,6 +63,7 @@ export function Team() {
         <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2>{e.name}</h2><p className="soft">{e.role}</p></div>
           {live && <button className="link" onClick={() => setEdit({ employee: e })}>Edit</button>}</div>
         <p className="bio">{e.instructions}</p>
+        {live && <p className="soft note">Knows everything in <AboutButton about={about}>About {c.name}</AboutButton></p>}
         <h3>Jobs</h3>
         {c.jobs.filter((j) => j.employee === e.id).map((j) => (
           <div className="job" key={j.id}>
@@ -78,7 +80,7 @@ export function Team() {
         <h3>Rules {e.name} follows</h3>
         <div className="row">{rulesFor(c, e.id).map((r) => <button key={r.number} className="num" title={r.text} onClick={() => open(`rules/${r.number}`)}>Rule {r.number}</button>)}</div>
       </aside>}
-      {edit.employee && <EmployeeForm value={edit.employee} onClose={() => setEdit({})}
+      {edit.employee && <EmployeeForm value={edit.employee} about={about} onClose={() => setEdit({})}
         onSave={async (employee) => { const r = await act({ type: "saveEmployee", employee }); if (r) { setEdit({}); choose(r.result); } }}
         onRemove={edit.employee.id ? async () => { if (await act({ type: "removeEmployee", id: edit.employee!.id })) setEdit({}); } : undefined} />}
       {edit.job && <JobForm value={edit.job} employees={c.employees} database={!!c.database} onClose={() => setEdit({})}
@@ -242,7 +244,8 @@ export function Forum({ id }: { id?: string }) {
 
 export function Settings({ practice, id, onKey }: { practice: boolean; id: string; onKey: () => void }) {
   const { c, act, recording, recorded } = useOffice();
-  const [s, set] = useState({ name: c.name, about: c.about, language: c.language, dailyLimitUsd: c.dailyLimitUsd, approveRules: c.approveRules, ai: c.ai, leadAi: c.leadAi });
+  const about = useAbout();
+  const [s, set] = useState({ name: c.name, language: c.language, dailyLimitUsd: c.dailyLimitUsd, approveRules: c.approveRules, ai: c.ai, leadAi: c.leadAi });
   const lead = leaders(c);
   const [saved, setSaved] = useState(false);
   const change = (x: Partial<typeof s>) => { set({ ...s, ...x }); setSaved(false); };
@@ -251,7 +254,7 @@ export function Settings({ practice, id, onKey }: { practice: boolean; id: strin
       <h2>Settings</h2>
       <form onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "saveCompany", changes: s })) setSaved(true); }}>
         <Field label="Company name"><input required value={s.name} onChange={(e) => change({ name: e.target.value })} /></Field>
-        <Field label="What every employee should know" hint="What the company does, for whom, and the facts they need."><textarea rows={9} value={s.about} onChange={(e) => change({ about: e.target.value })} /></Field>
+        <div className="field"><span>What every employee should know</span><AboutButton about={about} className="knows"><span><b>About {c.name}</b><small>{about.text}</small></span><em>Read or edit</em></AboutButton></div>
         <Field label="Language they write in"><input value={s.language} onChange={(e) => change({ language: e.target.value })} /></Field>
         <Field label="Most to spend in a day (US$)" hint="No work starts if it could pass this limit. Costs are estimates, so also set a limit in the Claude Console."><input type="number" min={0.1} max={100} step={0.1} required value={s.dailyLimitUsd} onChange={(e) => change({ dailyLimitUsd: +e.target.value })} /></Field>
         <Choice label="When an employee’s message could be a rule" value={s.approveRules ? "ask" : "auto"} onChange={(v) => change({ approveRules: v === "ask" })}

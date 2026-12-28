@@ -41,6 +41,12 @@ export type Office = {
 export const OfficeContext = createContext<Office>(null!);
 export const useOffice = () => useContext(OfficeContext);
 
+/** The text every employee gets, ready to read and change. */
+export function useAbout() {
+  const { c, act } = useOffice();
+  return { name: c.name, text: c.about.trim(), onSave: (about: string) => act({ type: "saveCompany", changes: { about } }) };
+}
+
 /** Follows a company's files. */
 export function useCompany(id: string | undefined) {
   const [state, set] = useState<{ id: string; files: Files; recording: boolean; recorded: boolean }>();

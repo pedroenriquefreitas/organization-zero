@@ -1,5 +1,6 @@
 // Forms to change an employee, a job or a rule. Also used while creating a company.
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { COLORS, DAYS, SHAPES, type Autonomy, type Employee, type Job, type Rule } from "../../shared/model.ts";
 import { Dialog, Face, Field, Icon, LEVELS } from "./parts.tsx";
 
@@ -8,7 +9,29 @@ const submit = (go: () => void) => (e: FormEvent) => { e.preventDefault(); go();
 export const newEmployee = (n: number): Employee => ({ id: "", name: "", role: "", instructions: "", color: COLORS[n % 6], shape: SHAPES[n % 6] });
 export const newJob = (employee: string): Job => ({ id: "", title: "", employee, autonomy: "review", maxCostUsd: 0.5, instructions: "" });
 
-export function EmployeeForm({ value, onSave, onClose, onRemove }: { value: Employee; onSave: (e: Employee) => void; onClose: () => void; onRemove?: () => void }) {
+/** The text about the company that every employee gets. */
+export type About = { name: string; text: string; onSave: (text: string) => Promise<unknown> | void };
+/** A button that opens the text about the company, to read and change it. */
+export function AboutButton({ about, className = "link", children }: { about: About; className?: string; children: ReactNode }) {
+  const [text, setText] = useState<string>();
+  const close = () => setText(undefined);
+  return (
+    <>
+      <button type="button" className={className} onClick={() => setText(about.text)}>{children}</button>
+      {/* It can open on top of another form, so it stays outside of it. */}
+      {text !== undefined && createPortal(<Dialog title={`About ${about.name}`} onClose={close} wide>
+        <form onSubmit={async (e) => { e.preventDefault(); e.stopPropagation(); if ((await about.onSave(text)) !== undefined) close(); }}>
+          <Field label="What every employee should know" hint="All of them read this before every job, so you never need to explain it again. The more they know, the better they work.">
+            <textarea autoFocus required minLength={10} maxLength={20000} rows={16} value={text} onChange={(e) => setText(e.target.value)}
+              placeholder={"What the company does, and for whom.\nWhat you sell or offer, and how it works.\nWho your customers are, and what they care about.\nWhat makes you different.\nHow you talk, and words you never use.\nWhat you want to reach this year."} /></Field>
+          <div className="row"><button className="btn main">Save</button><button type="button" className="btn" onClick={close}>Cancel</button><span className="soft">Used from the next job on</span></div>
+        </form>
+      </Dialog>, document.body)}
+    </>
+  );
+}
+
+export function EmployeeForm({ value, about, onSave, onClose, onRemove }: { value: Employee; about: About; onSave: (e: Employee) => void; onClose: () => void; onRemove?: () => void }) {
   const [e, set] = useState(value);
   const [sure, setSure] = useState(false);
   return (
@@ -23,7 +46,8 @@ export function EmployeeForm({ value, onSave, onClose, onRemove }: { value: Empl
         </div>
         <Field label="Name"><input required maxLength={60} value={e.name} onChange={(x) => set({ ...e, name: x.target.value })} /></Field>
         <Field label="Role"><input required maxLength={80} value={e.role} placeholder="Writer" onChange={(x) => set({ ...e, role: x.target.value })} /></Field>
-        <Field label="Who they are" hint="How they work and talk, and what they should know. Things they must always do are better as rules.">
+        <AboutButton about={about} className="knows"><span><b>{e.name || "This employee"} already knows about {about.name}</b><small>{about.text}</small></span><em>Read or edit</em></AboutButton>
+        <Field label={`Only about ${e.name || "this employee"}`} hint="How they work and talk, and what only they need to know. Don’t repeat what the company is. Things they must always do are better as rules.">
           <textarea rows={6} value={e.instructions} placeholder="You are careful and friendly. You…" onChange={(x) => set({ ...e, instructions: x.target.value })} /></Field>
         <div className="row"><button className="btn main">Save</button>
           {onRemove && <button type="button" className="btn quiet" onClick={() => (sure ? onRemove() : setSure(true))}>{sure ? "Yes, remove them and their jobs" : "Remove employee"}</button>}</div>
