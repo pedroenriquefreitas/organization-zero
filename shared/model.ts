@@ -1,7 +1,7 @@
 // What a company is made of. A company is a set of text files, and this file turns them into data.
 // The server reads the files from disk. The screen gets the same files, live or from a recorded day.
 
-import { isPrivate, type Connection, type Guide } from "./connections.ts";
+import { isPrivate, missing, type Connection, type Guide } from "./connections.ts";
 
 export type Files = Record<string, string>;
 
@@ -34,7 +34,12 @@ export type Employee = { id: string; name: string; role: string; color: string; 
   leads?: boolean;
   /** The manager they report to. Without one, they report to the coordinator, or to the person. */
   manager?: string };
-export type Schedule = { on: boolean; days: number[]; time: string };
+export type Schedule = { on: boolean; days: number[]; time: string;
+  /** When the person set it like this. */ since?: string;
+  /** The times it doesn't start, such as "2026-12-28 09:00". */ skip?: string[] };
+/** A deleted routine. The job is still there. It can come back for some days. */
+export type OldRoutine = { job: string; title: string; days: number[]; time: string; at: string };
+export const KEEP_ROUTINES = 20;
 export type Job = {
   id: string; title: string; employee: string; autonomy: Autonomy; maxCostUsd: number;
   /** What the person wrote, in their own words. The employee breaks it into steps while working. */
@@ -72,13 +77,17 @@ export type Run = {
   createdAt: string; startedAt?: string; finishedAt?: string;
   /** redo: the person asked for a change. checked: the person said yes halfway, so the employee goes on. */
   redo?: boolean; checked?: boolean;
+  /** The coordinator who is looking at it right now, before the person gets it. */
+  checking?: string;
+  /** What the coordinator said about work the person asked an employee for directly. */
+  review?: { by: string; at: string; /** What it asked the employee for. */ asked?: string; /** The employee delivered a new version. */ answered?: boolean; /** The coordinator improved the text. */ edited?: boolean; /** A word for the person. */ note?: string };
   /** Finished without needing a yes, and the person has not opened it yet. */
   unread?: boolean;
   /** How deep the employee chose to go. */
   went?: Depth;
   ai?: Ai;
   data?: boolean; uses?: string[];
-  activity: { at: string; kind: "step" | "search" | "read" | "data" | "tool" | "app"; text: string; /** The exact question sent to the database or a tool. */ detail?: string }[];
+  activity: { at: string; kind: "step" | "search" | "read" | "data" | "tool" | "app"; text: string; /** The exact question sent to the database or a tool. */ detail?: string; /** Someone else than the employee, such as the coordinator who checks the work. */ who?: string }[];
   draft: string; talk: { by: "you" | "employee"; at: string; text: string }[];
   waiting?: Waiting; result?: string; resultBy?: "you" | "employee"; error?: string;
   decisions: Decision[]; rules: { number: number; text: string }[]; handoffs: Handoff[]; sendBack?: SendBack[];
@@ -94,7 +103,9 @@ export type Settings = {
   /** true: a rule an employee proposes waits for the person. */
   approveRules: boolean;
 };
-export type Company = Settings & { about: string; database?: Database; connections: Connection[]; /** Saved instructions for connecting other tools. */ guides: Guide[]; employees: Employee[]; jobs: Job[]; rules: Rule[]; posts: Post[]; runs: Run[] };
+/** The person, and how a report reaches them: from one of the connected inboxes, or in their own email app. */
+export type Me = { email: string; /** The id of an inbox, or "app". */ from: string };
+export type Company = Settings & { me?: Me; /** Routines the person deleted, newest first. */ oldRoutines: OldRoutine[]; about: string; database?: Database; connections: Connection[]; /** Saved instructions for connecting other tools. */ guides: Guide[]; employees: Employee[]; jobs: Job[]; rules: Rule[]; posts: Post[]; runs: Run[] };
 
 export const COLORS = ["green", "coral", "blue", "violet", "yellow", "pink"];
 export const SHAPES = ["box", "bubble", "round", "star", "hex", "heart"];
@@ -152,6 +163,8 @@ export function readCompany(files: Files): Company {
     dailyLimitUsd: 3,
     ...read("company.json", (t) => JSON.parse(t) as { name: string }),
     about: files["about.md"] ?? "",
+    oldRoutines: files["routines.json"] ? read("routines.json", (t) => JSON.parse(t) as OldRoutine[]) : [],
+    ...(files["you.json"] ? { me: read("you.json", (t) => JSON.parse(t) as Me) } : {}),
     ...(files["database.json"] ? { database: read("database.json", (t) => JSON.parse(t) as Database) } : {}),
     connections: files["connections.json"] ? read("connections.json", (t) => JSON.parse(t) as Connection[]) : [],
     guides: files["guides.json"] ? read("guides.json", (t) => JSON.parse(t) as Guide[]) : [],
@@ -178,6 +191,10 @@ function top(c: Chart) {
   if (c.structure === "director" && lead && director && lead !== director && ids.includes(lead) && ids.includes(director)) return { lead, director };
   return {};
 }
+/** Who coordinates the team, if there is a coordinator. */
+export const coordinatorOf = (c: Chart) => top(c).lead;
+/** Who is working on it right now. */
+export const atWork = (r: Run) => r.checking ?? r.employee;
 /** Who each employee reports to: "you", or the id of whoever leads them. A manager who isn't there or no longer leads doesn't count. */
 export function bosses(c: Chart): Record<string, string> {
   const { lead, director } = top(c);
@@ -271,6 +288,38 @@ export function clock(timezone: string, date: Date) {
     timeZone: timezone, hourCycle: "h23", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
   }).formatToParts(date).map((x) => [x.type, x.value]));
   return { day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}`, weekday: DAYS.indexOf(p.weekday) };
+}
+
+/** The moment when it's this day and time in a time zone. */
+export function moment(timezone: string, day: string, time: string) {
+  const wanted = Date.parse(`${day}T${time}:00Z`);
+  const shown = (at: number) => { const c = clock(timezone, new Date(at)); return Date.parse(`${c.day}T${c.time}:00Z`); };
+  // The second round is for days when the clock changes.
+  let at = wanted - (shown(wanted) - wanted);
+  at += wanted - shown(at);
+  return new Date(at);
+}
+/** How long after its time a routine can still start, in minutes. */
+export const LATE = 10;
+export type Turn = { job: Job; slot: string; at: Date; day: string; state: "next" | "skipped" | "waits" | "missed" | "ran"; run?: Run };
+/** Every time a routine starts, from the beginning of today to the same day next week, in order. */
+export function turns(c: Company, now: Date, days = 7): Turn[] {
+  const all: Turn[] = [];
+  const today = Date.parse(`${clock(c.timezone, now).day}T12:00:00Z`);
+  for (let n = 0; n < days; n++) {
+    const noon = new Date(today + n * 86_400_000), day = noon.toISOString().slice(0, 10);
+    for (const job of c.jobs) {
+      const s = job.schedule;
+      if (!s?.on || job.ask || !s.days.includes(noon.getUTCDay())) continue;
+      const slot = `${day} ${s.time}`, at = moment(c.timezone, day, s.time);
+      const run = c.runs.find((r) => r.job === job.id && r.trigger.slot === slot);
+      const over = +now > +at + (LATE + 1) * 60_000;
+      // It can't have missed a time from before it existed.
+      if (over && !run && !s.skip?.includes(slot) && !(s.since && s.since < at.toISOString())) continue;
+      all.push({ job, slot, at, day, run, state: run ? "ran" : s.skip?.includes(slot) ? "skipped" : over ? "missed" : missing(c, job).length ? "waits" : "next" });
+    }
+  }
+  return all.sort((a, b) => +a.at - +b.at);
 }
 
 export const costOf = (run: Run) => run.costs.reduce((sum, c) => sum + c.usd, 0);

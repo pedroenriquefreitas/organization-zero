@@ -3,9 +3,10 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
-import { readCompany, slug, type Draft } from "../shared/model.ts";
+import { headline, readCompany, slug, type Draft, type Me } from "../shared/model.ts";
+import type { Sender } from "./mailer.ts";
 import type { Brain } from "./agent.ts";
-import { serviceOf, type Connection, type Guide } from "../shared/connections.ts";
+import { canSend, mailAt, serviceOf, type Connection, type Guide } from "../shared/connections.ts";
 import { fromForm, lookAround, type Secret, type ToolSource } from "./connections.ts";
 import { Addresses, cleanDatabase, type DataSource } from "./database.ts";
 import { Office, ready, Refused } from "./office.ts";
@@ -24,6 +25,8 @@ export type Options = {
   addresses: string; data: DataSource;
   /** Where the keys of connected tools are kept. */
   secrets: string; tools: Record<Connection["kind"], ToolSource>;
+  /** Sends a report to the person, from an inbox they connected. */
+  mail: Sender;
 };
 
 const str = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
@@ -45,6 +48,13 @@ export function createApp(o: Options) {
   const secrets = new Addresses<Record<string, Secret>>(o.secrets);
   const offices = new Map<string, Office>();
   const ids = () => readdirSync(o.companies).filter((d) => slug(d) === d && existsSync(join(o.companies, d, "company.json")));
+  /** Until version 0.16 every inbox was just called "Email". */
+  const named = (id: string) => {
+    const { folder } = offices.get(id)!;
+    const all = readCompany(folder.read()).connections;
+    const known = (x: Connection) => { const s = secrets.get(id)?.[x.id]; return x.kind === "email" && !x.account && s && "host" in s ? s : undefined; };
+    if (all.some(known)) folder.write("connections.json", all.map((x) => { const s = known(x), at = s && mailAt(s.host); return s ? { ...x, account: s.user, name: at?.name ?? `Email at ${s.user.split("@")[1]}`, ...(at ? { mail: at.id } : {}) } : x; }));
+  };
   const office = (id: string) => {
     if (!ids().includes(id)) throw new Refused("This company doesn't exist.");
     if (!offices.has(id)) offices.set(id, new Office(join(o.companies, id), o.brain, (d) => {
@@ -56,8 +66,10 @@ export function createApp(o: Options) {
       if (!secret) throw new Refused(`The key is missing. Connect ${x.name} again under Connections.`);
       return o.tools[x.kind].open(secret, x);
     }));
+    named(id);
     return offices.get(id)!;
   };
+
   // Routines and waiting work also move when nobody is looking at the screen.
   const tick = () => {
     for (const id of ids()) {
@@ -143,6 +155,23 @@ export function createApp(o: Options) {
           }
           return send(200, {});
         }
+        if (area === "companies" && action === "me") {
+          const c = office(id).company();
+          if (data.type === "save") {
+            const email = str(data.email, 200);
+            if (!/^[^\s@<>,;:"]+@[^\s@<>,;:"]+\.[^\s@<>,;:"]+$/.test(email)) throw new Refused("Write your email address, such as ana@example.com.");
+            if (data.from !== "app" && !c.connections.some((x) => x.id === data.from && canSend(x))) throw new Refused("Choose how the reports should reach you.");
+            office(id).folder.write("you.json", { email, from: data.from } satisfies Me);
+            return send(200, {});
+          }
+          // Only to the address in Settings. Nothing in the request can name another one.
+          const run = c.runs.find((r) => r.id === data.run), text = run?.result ?? run?.draft;
+          if (!run || !text) throw new Refused("There is no report to send yet.");
+          const from = c.connections.find((x) => x.id === c.me?.from && canSend(x)), secret = from && secrets.get(id)?.[from.id];
+          if (!c.me || !from || !secret) throw new Refused("The inbox that sends your reports isn't connected anymore. Choose another way in Settings.");
+          await o.mail(secret, from.mail, { to: c.me.email, subject: `${headline(run)} (${c.name})`, text, foot: `Made by ${c.employees.find((e) => e.id === run.employee)?.name ?? "an employee"}, an AI employee at ${c.name}. You asked the app to send you this.` });
+          return send(200, { to: c.me.email });
+        }
         if (area === "companies" && action === "connection") {
           const { folder } = office(id);
           if (data.type === "guide") {
@@ -162,7 +191,7 @@ export function createApp(o: Options) {
           if (data.type === "connect" || data.type === "refresh") {
             const known = old && secrets.get(id)?.[old.id];
             if (data.type === "refresh" && !known) throw new Refused("The key is missing. Connect it again.");
-            const { connection, secret: typed } = data.type === "refresh" ? { connection: old!, secret: known! } : fromForm(data);
+            const { connection, secret: typed } = data.type === "refresh" ? { connection: old!, secret: known! } : fromForm(data, all);
             const { secret, tools } = await lookAround(o.tools[connection.kind], typed, connection, office(id).company().guides.find((g) => g.id === connection.id)?.problems);
             // Nothing is kept until it worked. What the person switched on or off stays that way, and new things start switched off.
             const list = office(id).company().connections;

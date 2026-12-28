@@ -3,10 +3,10 @@ import { isPrivate, missing, toolName, type Connection, type Trouble } from "../
 import type { Kit } from "./connections.ts";
 import type { Desk } from "./database.ts";
 import {
-  aiFor, AIS, askedFor, canMove, canTalk, clock, leaders, leadJob, levels, moveUnder, outcome, overLimit, planOf, readCompany, ruleFrom, rulesFor, settle, slug, titleFrom, writeCard,
-  type Ai, type Company, type Database, type Employee, type Group, type Job, type Post, type Rule, type Run, type Settings, type Trigger,
+  aiFor, AIS, askedFor, canMove, coordinatorOf, canTalk, clock, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, outcome, overLimit, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, titleFrom, writeCard,
+  type Ai, type Company, type Database, type Employee, type Group, type Job, type OldRoutine, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
-import { AgentError, answerSchema, promptFor, systemFor, webFor, type Answer, type Brain } from "./agent.ts";
+import { AgentError, answerSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type LastLook } from "./agent.ts";
 import { Folder } from "./folder.ts";
 
 /** A problem the person can understand and fix. */
@@ -91,7 +91,7 @@ export class Office {
       const s = job.schedule;
       const slot = `${day} ${s?.time}`;
       // A routine starts within ten minutes of its time. If the app was closed, it waits for the next day.
-      if (!s?.on || job.ask || missing(c, job).length || !s.days.includes(weekday) || time < s.time || minutes(time) - minutes(s.time) > 10) continue;
+      if (!s?.on || job.ask || missing(c, job).length || !s.days.includes(weekday) || time < s.time || minutes(time) - minutes(s.time) > LATE || s.skip?.includes(slot)) continue;
       if (c.runs.some((r) => r.job === job.id && r.trigger.slot === slot)) continue;
       this.start(job.id, { by: "schedule", slot });
       c = this.company();
@@ -116,7 +116,9 @@ export class Office {
     const stop = new AbortController();
     this.busy.set(run.id, stop);
     try {
-      const answer = await this.think(run, stop.signal);
+      let answer = await this.think(run, stop.signal);
+      if (stop.signal.aborted) return;
+      if (this.needsLook(run, answer)) answer = await this.look(run, answer, stop.signal);
       if (stop.signal.aborted) return;
       if (answer.status === "question" && answer.question) {
         run.talk.push({ by: "employee", at: now(), text: answer.question });
@@ -143,6 +145,51 @@ export class Office {
       this.save(run);
       this.wrapUp(run);
     }
+  }
+
+  /** Work the person asked an employee for directly passes by the coordinator once. Managers check their own people, and routines go straight to the inbox. */
+  private needsLook(run: Run, answer: Answer) {
+    const c = this.company();
+    const lead = coordinatorOf(c);
+    const more = !isPrivate(run) && answer.handoffs.some((h) => h.reportBack); // Then the last look comes when those results are in.
+    return !!lead && answer.status === "done" && !run.review && !more && askedFor(c, run).trigger.by === "you" && !leaders(c).includes(run.employee);
+  }
+  private async look(run: Run, answer: Answer, signal: AbortSignal): Promise<Answer> {
+    const c = this.company();
+    const lead = coordinatorOf(c)!;
+    const name = (id: string) => c.employees.find((e) => e.id === id)?.name ?? id;
+    const say = (text: string) => { run.activity.push({ at: now(), kind: "step", text, who: lead }); this.save(run); };
+    run.draft = answer.work;
+    run.redo = run.checked = false;
+    run.checking = lead;
+    say(`Taking a last look at the work of ${name(run.employee)}`);
+    try {
+      // What was read in a private tool stays with Claude here too.
+      const { value, costUsd } = await this.brain({ ai: ready(aiFor(c, lead, run)), effort: "low", maxCostUsd: 0.15, schema: lastLookSchema, signal, ...lastLook(c, run, lead, answer.work) });
+      if (signal.aborted) return answer;
+      run.costs.push({ at: now(), usd: costUsd });
+      const { missing, work, note } = value as LastLook;
+      run.checking = undefined;
+      run.review = { by: lead, at: now(), ...(str(note) ? { note: str(note, 600) } : {}) };
+      this.save(run);
+      if (str(missing) && spentToday(this.company()) <= c.dailyLimitUsd) {
+        run.review = { by: lead, at: now(), asked: str(missing, 2000) };
+        run.redo = true;
+        say(`Asks ${name(run.employee)}: ${str(missing, 400)}`);
+        const next = await this.think(run, signal);
+        run.review.answered = next.status !== "question";
+        return { ...next, handoffs: next.handoffs.length ? next.handoffs : answer.handoffs, posts: next.posts.length ? next.posts : answer.posts, needsYes: answer.needsYes !== false || next.needsYes };
+      }
+      if (str(work, 100000)) run.review.edited = true;
+      say(run.review.edited ? "Improved the text. It’s ready" : "It’s good. It’s ready");
+      return { ...answer, work: str(work, 100000) || answer.work };
+    } catch (e) {
+      if (signal.aborted) return answer;
+      // The work itself is there, so a check that failed doesn't take it away.
+      if (e instanceof AgentError && run.checking) run.costs.push({ at: now(), usd: e.costUsd });
+      run.activity.push({ at: now(), kind: "app", text: run.checking ? `${name(lead)} couldn't check this one` : `The new version didn't work out, so this is the first one` });
+      return answer;
+    } finally { run.checking = undefined; }
   }
 
   private async think(run: Run, signal: AbortSignal): Promise<Answer> {
@@ -291,7 +338,7 @@ export class Office {
     const settings = cleanSettings({ ...c, coordinator: undefined, director: undefined, ...a.shape }, employees);
     const ready = some(a.jobs).map((j): Job => {
       need(typeof j?.id === "string" && slug(j.id) === j.id && j.id !== "forum", "This job's file name isn't valid.");
-      return { ...cleanJob(j, employees), id: j.id };
+      return { ...dated(cleanJob(j, employees), c.jobs.find((x) => x.id === j.id)), id: j.id };
     });
     const jobs = put(c.jobs, ready, some(a.endingJobs)).filter((j) => employees.some((e) => e.id === j.employee));
     const rules = some(a.rules).map((r) => ({ text: str(r?.text, 1000), appliesTo: r?.appliesTo === "everyone" ? "everyone" as const : some(r?.appliesTo).filter((i) => employees.some((e) => e.id === i)) })).filter((r) => r.text && r.appliesTo.length);
@@ -371,6 +418,10 @@ export class Office {
       if (current?.title !== job.title || !str(value.title)) return; // Removed or renamed in the meantime.
       this.folder.write(`jobs/${id}.json`, cleanJob({ ...current, title: value.title, ask: current.ask || (current.schedule?.on ? "" : value.needs) }, this.company().employees));
     } catch { /* The job keeps the start of its text as its name. */ }
+  }
+
+  private oldRoutines(list: OldRoutine[]) {
+    this.folder.write("routines.json", list.filter((x) => Date.now() - Date.parse(x.at) < KEEP_ROUTINES * 86_400_000).slice(0, 100));
   }
 
   // ---- Rules and forum
@@ -469,7 +520,7 @@ export class Office {
         return this.folder.remove(`employees/${e.id}.md`);
       }
       case "saveJob": {
-        const job = cleanJob(a.job, c.employees);
+        const job = dated(cleanJob(a.job, c.employees), c.jobs.find((j) => j.id === a.job.id));
         if (leaders(c).includes(job.employee) && c.jobs.find((j) => j.id === a.job.id)?.employee !== job.employee) {
           throw new Refused(`${c.employees.find((e) => e.id === job.employee)!.name} is a manager, and managers don't have jobs. Give it to an employee.`);
         }
@@ -477,6 +528,32 @@ export class Office {
         this.folder.write(`jobs/${id}.json`, job);
         if (!str(a.job.title)) this.jobsDone.push(this.nameJob(id, job));
         return id;
+      }
+      case "saveRoutine": {
+        const { id, ...job } = need(c.jobs.find((j) => j.id === a.job), "This job doesn't exist.");
+        if (job.ask) throw new Refused("This job needs something from you each time, so it can't start by itself.");
+        this.folder.write(`jobs/${id}.json`, dated(cleanJob({ ...job, schedule: { on: true, days: a.days, time: a.time } }, c.employees), job));
+        return this.tick();
+      }
+      // Only the routine goes. The job stays, and the routine can come back for some days.
+      case "removeRoutine": {
+        const { id, schedule, ...job } = need(c.jobs.find((j) => j.id === a.job && j.schedule?.on), "This routine doesn't exist anymore.");
+        this.oldRoutines([{ job: id, title: job.title, days: schedule!.days, time: schedule!.time, at: now() }, ...c.oldRoutines]);
+        return this.folder.write(`jobs/${id}.json`, job);
+      }
+      case "restoreRoutine": {
+        const old = need(c.oldRoutines.find((x) => x.job === a.job && x.at === a.at), "This routine isn't in the bin anymore.");
+        const job = need(c.jobs.find((j) => j.id === old.job), "The job of this routine was deleted, so it can't start anymore.");
+        need(!job.schedule?.on, `“${job.title}” already has another routine. Delete that one first.`);
+        this.do({ type: "saveRoutine", job: old.job, days: old.days, time: old.time });
+        return this.oldRoutines(c.oldRoutines.filter((x) => x !== old));
+      }
+      case "skipRoutine": {
+        const { id, ...job } = need(c.jobs.find((j) => j.id === a.job && j.schedule?.on), "This routine doesn't exist anymore.");
+        const { skip = [], ...schedule } = job.schedule!;
+        need(/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(a.slot) && a.slot.endsWith(schedule.time), "This time isn't part of the routine anymore.");
+        const day = clock(c.timezone, new Date()).day, now = [...skip.filter((x) => x !== a.slot && x >= day), ...(a.on ? [a.slot] : [])]; // What is over can go.
+        return this.folder.write(`jobs/${id}.json`, { ...job, schedule: { ...schedule, ...(now.length ? { skip: now } : {}) } });
       }
       case "removeJob": return this.folder.remove(`jobs/${need(c.jobs.find((j) => j.id === a.id), "This job doesn't exist.").id}.json`);
       case "saveCompany": {
@@ -503,6 +580,14 @@ const money = (v: unknown, message: string) => {
   return Math.round(n * 100) / 100;
 };
 
+/** Remembers since when a routine is the way it is. A changed one starts fresh, so nothing stays skipped by accident. */
+function dated<T extends Omit<Job, "id">>(job: T, old?: Pick<Job, "schedule">): T {
+  const s = job.schedule, was = old?.schedule;
+  if (!s?.on) return job;
+  const same = was?.on && was.time === s.time && [...was.days].sort().join() === [...s.days].sort().join();
+  return { ...job, schedule: { on: true, days: s.days, time: s.time, ...(same ? { ...(was.since ? { since: was.since } : {}), ...(was.skip ? { skip: was.skip } : {}) } : { since: now() }) } };
+}
+
 export function cleanJob(j: any, employees: { id: string }[]): Omit<Job, "id"> {
   const instructions = need(str(j?.instructions), "Write what the employee should do.");
   need(employees.some((e) => e.id === j.employee), "Choose who does this job.");
@@ -518,7 +603,7 @@ export function cleanJob(j: any, employees: { id: string }[]): Omit<Job, "id"> {
     maxCostUsd: money(j.maxCostUsd ?? 0.5, "The cost limit must be between US$0.01 and US$100."),
     ...(j.data ? { data: true } : {}), ...(uses.length ? { uses } : {}),
     ...(str(j.ask) ? { ask: str(j.ask, 300) } : {}),
-    ...(s?.time ? { schedule: { on: !!s.on, time: str(s.time, 5), days: (s.days ?? []).filter((d: unknown) => Number.isInteger(d) && (d as number) >= 0 && (d as number) < 7) } } : {}),
+    ...(s?.time ? { schedule: { on: !!s.on, time: str(s.time, 5), days: (s.days ?? []).filter((d: unknown) => Number.isInteger(d) && (d as number) >= 0 && (d as number) < 7), ...(str(s.since) ? { since: str(s.since, 40) } : {}), ...(Array.isArray(s.skip) && s.skip.length ? { skip: s.skip.slice(0, 20).map((x: unknown) => str(x, 20)) } : {}) } } : {}),
   };
 }
 

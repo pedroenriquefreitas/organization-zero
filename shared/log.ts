@@ -25,7 +25,7 @@ export function logOf(c: Company, max = 200): Line[] {
       else if (r.trigger.by === "employee") add(r.createdAt, r.trigger.reportBack === undefined ? `Gave the result to ${name(r.employee)}` : `Asked ${name(r.employee)}: ${r.title}`, undefined, r.trigger.employee);
     }
     add(r.startedAt, r.kind === "discuss" ? "Reading the forum" : `Starting: ${r.title}`);
-    for (const a of r.activity) add(a.at, activityText(a), a.kind === "step" ? "step" : undefined);
+    for (const a of r.activity) add(a.at, activityText(a), a.kind === "step" ? "step" : undefined, a.who);
     if (r.waiting) add(r.waiting.at, { question: `Has a question for you: ${r.waiting.text}`, check: "Wants you to look before going on", review: "Finished and needs your yes", prepare: "Prepared everything. Your turn", human: `Only you can do this: ${r.title}` }[r.waiting.kind], "you");
     if (r.status === "done") {
       add(r.finishedAt, r.kind === "discuss" ? "Answered in the forum" : `Done: ${r.title}`, "good");

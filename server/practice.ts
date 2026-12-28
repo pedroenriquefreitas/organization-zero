@@ -14,6 +14,11 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     await wait(800);
     return { costUsd: 0, value: { title: titleFrom(prompt.split("\n\n")[1]), needs: "" } };
   }
+  if (prompt.includes("you take the last look")) {
+    await wait(1600);
+    const first = !/new version, after what was asked/.test(prompt);
+    return { costUsd: 0, value: { missing: first ? "Practice question: which of the two numbers matters more, and why?" : "", work: "", note: "Practice note: read the table first." } };
+  }
   if (system.startsWith("You explain to someone")) {
     const name = JSON.parse(prompt.match(/misspelled: (".*")/)![1]) as string;
     for (const [kind, text] of [["step", "Looking for the official page (practice)"], ["search", `${name} official MCP server`], ["read", "https://example.com/docs/mcp"], ["search", `${name} create API key`]]) { onActivity?.(kind as "step", text); await wait(1100); }
@@ -83,7 +88,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
   const plans = /plan|lead the team/i.test(title);
   const missing = back && !prompt.includes("What you wrote before") ? prompt.match(/work id: ([^)]+)/)?.[1] : undefined;
   const next = plans ? jobs[back ? 1 : 0] : undefined;
-  const changed = /Deliver a new version|Your colleague needs more/.test(prompt);
+  const changed = /Deliver a new version|Your colleague needs more|coordinates the team, looked at/.test(prompt);
   return { costUsd: 0, value: { ...empty, sendBack: missing ? [{ work: missing, missing: "Practice check: say where the second number came from." }] : [], needsYes: /write|answer/i.test(title),
     work: `# ${title}, practice result\n\n**This is practice work. No AI wrote it.**\n\n${changed ? "This is the new version, after what was asked.\n\n" : ""}In a real run, you'd read the employee's finished work here.\n\n| Item | Note |\n| --- | --- |\n| First | An example line |\n| Second | Another example line |`,
     decisions: [
@@ -110,7 +115,7 @@ export const practiceTools: ToolSource = {
   look: async (secret, service) => {
     // To see what a refusal looks like, write "wrong" in the key.
     if ("url" in secret && Object.values(secret.headers).some((v) => /wrong/.test(v))) throw Object.assign(trouble("It didn't allow this key to connect.", "Practice: Missing required capabilities to access MCP server.", [{ text: "Copy the whole key again." }]), { denied: "access" });
-    return service === "email" ? EMAIL_LOOKUPS : [
+    return !("url" in secret) ? EMAIL_LOOKUPS : [
     { name: "read-data-schema", about: "Practice: see which events and properties exist", on: true }, { name: "execute-sql", about: "Practice: ask a question about the events", on: true },
     { name: "query-retention", about: "Practice: how many people come back", on: true }, { name: "query-funnel", about: "Practice: where people stop", on: false, heavy: true }, { name: "session-notes", about: "Practice: notes about visits", on: false, unsure: true },
     ];

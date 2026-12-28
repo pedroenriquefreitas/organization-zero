@@ -2,7 +2,7 @@
 // what may be used, and passes on only that. Employees never see a key, and never reach a tool by themselves.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { serviceOf, toolName, type Connection, type Fix, type Lookup, type Trouble } from "../shared/connections.ts";
+import { mailAt, MAILS, mailOf, serviceOf, toolName, type Connection, type Fix, type Lookup, type Trouble } from "../shared/connections.ts";
 import { slug } from "../shared/model.ts";
 import { Refused } from "./office.ts";
 
@@ -228,17 +228,23 @@ export const mcp: ToolSource = {
 // ---- What the person typed
 
 /** Turns the form into a connection and its secret. Known tools bring their own address. */
-export function fromForm(d: any): { connection: Omit<Connection, "tools">; secret: Secret } {
+export function fromForm(d: any, there: Pick<Connection, "id" | "kind" | "account">[] = []): { connection: Omit<Connection, "tools">; secret: Secret } {
   const str = (v: unknown, max = 2000) => String(v ?? "").trim().slice(0, max);
   const s = serviceOf(str(d.service));
   if (s?.kind === "email") {
     const user = str(d.user, 200), password = str(d.password, 200);
     if (!/^\S+@\S+\.\S+$/.test(user)) throw new Refused("Write the email address of the inbox.");
     if (!password) throw new Refused("Paste the app password.");
-    const [host, port] = str(d.host, 200).split(":");
+    const mail = MAILS.find((m) => m.id === d.mail) ?? mailOf(user);
+    if (mail?.cannot) throw new Refused(mail.cannot);
+    const [host, port] = (str(d.host, 200) || mail?.imap || "").split(":");
     if (!/^[\w-]+(\.[\w-]+)*$/.test(host)) throw new Refused("Write the address of the mail server, such as imap.example.com.");
     // Google shows its app passwords in groups of four, and the spaces aren't part of them.
-    return { connection: { id: "email", name: s.name, kind: "email" }, secret: { host, port: Number(port) || 993, user, password: /^([a-z]{4} ){3}[a-z]{4}$/.test(password) ? password.replaceAll(" ", "") : password } };
+    // The first inbox is what "email" means in a job. Each one after that gets a name of its own, and the same address stays the same connection.
+    const at = mail && mail.imap === host ? mail : mailAt(host);
+    const same = there.find((x) => x.kind === "email" && (x.id === d.id || x.account?.toLowerCase() === user.toLowerCase()));
+    const id = same?.id ?? (there.some((x) => x.id === "email") ? slug(at?.id ?? user.split("@")[1], there.map((x) => x.id)) : "email");
+    return { connection: { id, name: at?.name ?? `Email at ${user.split("@")[1]}`, kind: "email", account: user, ...(at ? { mail: at.id } : {}) }, secret: { host, port: Number(port) || 993, user, password: /^([a-z]{4} ){3}[a-z]{4}$/.test(password) ? password.replaceAll(" ", "") : password } };
   }
   const key = str(d.key, 4000);
   if (/[\r\n]/.test(key)) throw new Refused("The key has more than one line. Copy only the key.");

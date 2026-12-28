@@ -7,6 +7,7 @@ import { api } from "./api.ts";
 import { mcp } from "./connections.ts";
 import { mongo } from "./database.ts";
 import { email } from "./email.ts";
+import { sendMail } from "./mailer.ts";
 import { practice, practiceData, practiceTools } from "./practice.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -23,6 +24,7 @@ createApp({
   brain: practicing ? practice() : agent, practice: practicing,
   addresses: resolve(root, practicing ? "practice/.databases.json" : ".databases.json"), data: practicing ? practiceData : mongo,
   secrets: resolve(root, practicing ? "practice/.connections.json" : ".connections.json"), tools: practicing ? { mcp: practiceTools, api: practiceTools, email: practiceTools } : { mcp, api, email },
+  mail: practicing ? async () => {} : sendMail,
 })
   .on("error", (e: NodeJS.ErrnoException) => {
     console.error(e.code === "EADDRINUSE" ? `\nPort ${port} is busy. Organization Zero may already be open at http://localhost:${port}\n` : e);

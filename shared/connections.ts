@@ -4,7 +4,8 @@ import { slug, type Company, type Job } from "./model.ts";
 /** One thing a tool can look up. "about" comes from the tool itself. */
 export type Lookup = { name: string; about: string; on: boolean; /** The tool doesn't say that this only reads. */ unsure?: boolean; /** Long to explain, so it makes each job more expensive. */ heavy?: boolean };
 /** What the company's files say about a connection. The address and the key are kept somewhere else. */
-export type Connection = { id: string; name: string; kind: "mcp" | "api" | "email"; tools: Lookup[] };
+export type Connection = { id: string; name: string; kind: "mcp" | "api" | "email"; tools: Lookup[];
+  /** For an inbox: which email company, and whose address. */ mail?: string; account?: string };
 
 export type Service = {
   id: string; name: string; kind: "mcp" | "api" | "email" | "database"; /** What employees can do with it. */ what: string;
@@ -41,7 +42,7 @@ export const SERVICES: Service[] = [
       { text: "The key can only open what its owner can open. The owner needs access to the account with your data.", link: "https://docs.newrelic.com/docs/accounts/accounts-billing/new-relic-one-user-management/user-management-concepts/", when: /access|permission|account/i },
     ],
   }, {
-    id: "email", name: "Email", kind: "email", what: "An inbox, at Gmail, iCloud, Yahoo and others", also: /^(g ?mail|google mail|e ?mails?|inbox|outlook|hotmail|icloud mail|yahoo mail|imap|mailbox|support (e ?mail|inbox))$/,
+    id: "email", name: "Email inbox", kind: "email", what: "Any other inbox with an app password", also: /^(e ?mails?|(e ?mail )?inbox|imap|mailbox|support (e ?mail|inbox))$/,
   }, {
     id: "database", name: "MongoDB", kind: "database", what: "Your own numbers, straight from the database", also: /^(mongo ?db|mongo|database|db|company database|our database)$/,
   }, {
@@ -75,13 +76,36 @@ export const SERVICES: Service[] = [
 ];
 export const serviceOf = (id: string) => SERVICES.find((s) => s.id === id);
 /** The ready-made tool somebody means, also when it was misheard or misspelled. */
-export const serviceNamed = (name: string) => { const word = name.toLowerCase().trim().replace(/^(the|our|my) /, ""); return SERVICES.find((s) => s.id === slug(word) || s.also?.test(word)); };
+const plainName = (name: string) => name.toLowerCase().trim().replace(/^(the|our|my) /, "");
+export const serviceNamed = (name: string) => { const word = plainName(name); return SERVICES.find((s) => s.id === slug(word) || s.also?.test(word) || (s.kind === "email" && !!mailNamed(word))); };
 
-/** Email companies whose address for reading mail is known. */
-export const MAIL: Record<string, string> = {
-  "gmail.com": "imap.gmail.com", "googlemail.com": "imap.gmail.com", "icloud.com": "imap.mail.me.com", "me.com": "imap.mail.me.com",
-  "yahoo.com": "imap.mail.yahoo.com", "yahoo.com.br": "imap.mail.yahoo.com", "fastmail.com": "imap.fastmail.com", "zoho.com": "imap.zoho.com",
+/** An email company. The person connects an inbox at one of them, or several. */
+export type Mail = {
+  id: string; name: string; what: string; also: RegExp; domains: string[]; /** Where mail is read. */ imap: string;
+  /** Where the same app password can send, for the reports a person emails to themselves. */ smtp?: [host: string, port: number];
+  steps: [text: string, link?: string][];
+  /** Why it can't be connected, and what works instead. */ cannot?: string; /** Not shown until somebody asks for it. */ rare?: boolean;
 };
+export const MAILS: Mail[] = [
+  { id: "gmail", name: "Gmail", what: "An inbox at Google, also with your company’s own address", also: /^(g ?mail|google ?(mail|workspace))$/, domains: ["gmail.com", "googlemail.com"], imap: "imap.gmail.com", smtp: ["smtp.gmail.com", 465],
+    steps: [["Turn on 2-Step Verification in your Google account, if it’s off.", "https://myaccount.google.com/security"], ["Create an app password, and give it any name.", "https://myaccount.google.com/apppasswords"], ["Copy the 16 letters and paste them here. Your usual password doesn’t work, and you can delete this one at Google at any time."]] },
+  { id: "outlook", name: "Outlook or Hotmail", what: "Can’t be connected directly yet", also: /^(outlook|hotmail|live|msn|microsoft|office) ?(mail|365)?$/, domains: ["outlook.com", "hotmail.com", "live.com", "msn.com", "outlook.com.br", "hotmail.com.br"], imap: "outlook.office365.com", steps: [],
+    cannot: "Microsoft only lets apps in through its own sign-in page, and this app can’t use that yet. A password or an app password doesn’t work anymore. What works today: in Outlook, open Settings, Mail, Forwarding, and forward your mail to a Gmail inbox. Then connect that Gmail inbox here." },
+  { id: "icloud", name: "iCloud Mail", what: "An inbox at Apple", also: /^(i ?cloud|apple)( mail)?$/, domains: ["icloud.com", "me.com", "mac.com"], imap: "imap.mail.me.com", smtp: ["smtp.mail.me.com", 587],
+    steps: [["In your Apple account, open Sign-In and Security, then App-Specific Passwords, and create one.", "https://account.apple.com"], ["Copy it and paste it here."]] },
+  { id: "yahoo", name: "Yahoo Mail", what: "An inbox at Yahoo", also: /^yahoo( mail)?$/, domains: ["yahoo.com", "yahoo.com.br", "ymail.com"], imap: "imap.mail.yahoo.com", smtp: ["smtp.mail.yahoo.com", 465],
+    steps: [["In your Yahoo account, open Security and create an app password.", "https://login.yahoo.com/account/security"], ["Copy it and paste it here."]] },
+  { id: "fastmail", name: "Fastmail", what: "An inbox at Fastmail", also: /^fast ?mail$/, domains: ["fastmail.com"], imap: "imap.fastmail.com", smtp: ["smtp.fastmail.com", 465], rare: true,
+    steps: [["In Fastmail, open Settings, then Privacy & Security, and create an app password for mail."], ["Copy it and paste it here."]] },
+  { id: "zoho", name: "Zoho Mail", what: "An inbox at Zoho", also: /^zoho( mail)?$/, domains: ["zoho.com"], imap: "imap.zoho.com", smtp: ["smtp.zoho.com", 465], rare: true,
+    steps: [["In Zoho Mail, allow IMAP in the settings of your account. In your Zoho account, open Security and create an app password.", "https://accounts.zoho.com/home#security/app_password"], ["Copy it and paste it here."]] },
+];
+/** The email company somebody means by name, by the end of an address, or by its mail server. */
+export const mailNamed = (name: string) => MAILS.find((m) => m.also.test(plainName(name)));
+export const mailOf = (address = "") => MAILS.find((m) => m.domains.includes(address.split("@")[1]?.trim().toLowerCase() ?? ""));
+export const mailAt = (host: string) => MAILS.find((m) => m.imap === host.trim().toLowerCase());
+/** If the app can send the person their own reports from this inbox. */
+export const canSend = (x: Pick<Connection, "kind" | "mail">) => x.kind === "email" && !!MAILS.find((m) => m.id === x.mail)?.smtp;
 
 /** How to connect a tool the app doesn't know, found on the web by an agent. The app checks the address itself. */
 export type Guide = {
@@ -103,9 +127,12 @@ export function ownSite(name: string, url: string) {
 }
 
 const nameFrom = (id: string) => id.split("-").map((w) => w[0]?.toUpperCase() + w.slice(1)).join(" ");
-/** The name of a connection, also of one that isn't there yet. */
-export const toolName = (c: { connections?: { id: string; name: string }[] }, id: string) =>
-  c.connections?.find((x) => x.id === id)?.name ?? serviceOf(id)?.name ?? nameFrom(id);
+/** The name of a connection, also of one that isn't there yet. Two inboxes at the same company are told apart by their address. */
+export const toolName = (c: { connections?: { id: string; name: string; account?: string }[] }, id: string) => {
+  const x = c.connections?.find((x) => x.id === id);
+  if (x) return x.account && c.connections!.some((y) => y !== x && y.name === x.name) ? `${x.name} (${x.account})` : x.name;
+  return serviceOf(id)?.name ?? nameFrom(id);
+};
 
 type Has = Pick<Company, "database"> & { connections: { id: string }[] };
 /** Everything a job reads besides the web. The database is one of them. */

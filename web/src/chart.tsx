@@ -1,7 +1,7 @@
 // The org chart: who talks to whom, and what is moving between them right now.
 import { useRef, useState } from "react";
 import { canMove, levels, links, reports, type Employee, type Structure } from "../../shared/model.ts";
-import { colorOf, Face, You } from "./parts.tsx";
+import { colorOf, Face, Icon, You } from "./parts.tsx";
 
 export type Team = { employees: Employee[]; structure: Structure; coordinator?: string; director?: string };
 export const STRUCTURES: [Structure, string, string][] = [
@@ -59,11 +59,11 @@ function places(t: Team): Record<string, [number, number]> {
   return { you: [50, 17], ...spread(ids, 68, 34) };
 }
 
-export function OrgChart({ team, chosen, onChoose, onMove, onYou, marks = {}, needsYou = 0, working = [], moving = [], small }: {
-  team: Team; chosen?: string; onChoose?: (id: string) => void; /** Someone was dragged onto someone else, and reports to them from now on. */ onMove?: (id: string, boss: string) => void; onYou?: () => void; /** What a proposal does with each person. */ marks?: Record<string, string>; needsYou?: number;
+export function OrgChart({ team, chosen, onChoose, onMove, onYou, marks = {}, needsYou = 0, news = 0, working = [], moving = [], ready = [], arriving = [], small }: {
+  team: Team; chosen?: string; onChoose?: (id: string) => void; /** Someone was dragged onto someone else, and reports to them from now on. */ onMove?: (id: string, boss: string) => void; onYou?: () => void; /** What a proposal does with each person. */ marks?: Record<string, string>; needsYou?: number; /** Finished work to read. */ news?: number;
   /** Who is busy right now. */
   working?: string[];
-  moving?: [from: string, to: string][]; small?: boolean;
+  moving?: [from: string, to: string][]; /** Who has finished work the person hasn't read. */ ready?: string[]; /** Results on their way to the person. */ arriving?: [run: string, from: string][]; small?: boolean;
 }) {
   const at = places(team);
   const lines = links(team);
@@ -102,14 +102,17 @@ export function OrgChart({ team, chosen, onChoose, onMove, onYou, marks = {}, ne
         <i key={a + b} className="dot" style={{ background: a === "you" ? "var(--ink)" : colorOf(team.employees.find((e) => e.id === a)),
           "--x1": `${at[a][0]}%`, "--y1": `${at[a][1]}%`, "--x2": `${at[b][0]}%`, "--y2": `${at[b][1]}%` } as React.CSSProperties} />
       ))}
-      <button className={`node ${drag?.over === "you" ? "target" : ""}`} data-who="you" style={{ left: `${at.you[0]}%`, top: `${at.you[1]}%` }} onClick={onYou} disabled={!onYou && !onMove} aria-label={needsYou ? `You. ${needsYou} waiting for you` : "You"}>
-        <span className="pic"><You size={small ? 44 : 64} />{needsYou > 0 && <em>{needsYou}</em>}</span>
+      {arriving.filter(([, a]) => at[a]).map(([run, a], n) => (
+        <span key={run} className="letter" aria-hidden="true" style={{ color: colorOf(team.employees.find((e) => e.id === a)), animationDelay: `${n * .35}s`, "--x1": `${at[a][0]}%`, "--y1": `${at[a][1]}%`, "--x2": `${at.you[0]}%`, "--y2": `${at.you[1]}%` } as React.CSSProperties}><Icon name="mail" size={26} /></span>
+      ))}
+      <button className={`node ${drag?.over === "you" ? "target" : ""} ${arriving.length ? "gets" : ""}`} data-who="you" style={{ left: `${at.you[0]}%`, top: `${at.you[1]}%` }} onClick={onYou} disabled={!onYou && !onMove} aria-label={needsYou ? `You. ${needsYou} waiting for you` : news ? `You. ${news} to read` : "You"}>
+        <span className="pic"><You size={small ? 44 : 64} />{needsYou > 0 ? <em>{needsYou}</em> : news > 0 && <em className="new">{news}</em>}</span>
       </button>
       {team.employees.map((e) => (
         <button key={e.id} data-who={e.id} onPointerDown={grab(e.id)}
           className={`node ${working.includes(e.id) ? "busy" : ""} ${free(e.id) ? "free" : ""} ${drag?.id === e.id ? "held" : ""} ${drag?.over === e.id ? "target" : ""}`}
           style={{ left: `${at[e.id][0]}%`, top: `${at[e.id][1]}%`, ...(drag?.id === e.id ? { translate: `${drag.x}px ${drag.y}px` } : {}) }} aria-pressed={chosen === e.id} onClick={() => { if (!moved.current) onChoose?.(e.id); }} disabled={!onChoose && !onMove}>
-          <span className="pic"><Face e={e} size={small ? 44 : 68} working={working.includes(e.id)} />{["new", "changed"].includes(marks[e.id]) && <em className="mark">{marks[e.id] === "new" ? "New" : "Changes"}</em>}</span>
+          <span className="pic"><Face e={e} size={small ? 44 : 68} working={working.includes(e.id)} />{ready.includes(e.id) && !working.includes(e.id) && <em className="ready" title="Finished. The result is in your inbox"><Icon name="check" size={14} /></em>}{["new", "changed"].includes(marks[e.id]) && <em className="mark">{marks[e.id] === "new" ? "New" : "Changes"}</em>}</span>
           <b>{e.name}</b><small>{e.role}</small>
         </button>
       ))}

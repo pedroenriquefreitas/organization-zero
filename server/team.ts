@@ -42,7 +42,7 @@ const schema = object({
   endingJobs: list(text, "Titles of jobs the person no longer wants. Only if the person asked for that. Usually empty."),
 });
 
-const connectedNames = (c: Now) => [...(c.database ? ["the company's database"] : []), ...(c.connections ?? []).map((x) => x.name)].join(", ");
+const connectedNames = (c: Now) => [...(c.database ? ["the company's database"] : []), ...(c.connections ?? []).map((x) => toolName(c, x.id))].join(", ");
 const nameOf = (c: Pick<Group, "employees">, id?: string) => c.employees.find((e) => e.id === id)?.name ?? "";
 /** The team in the same words the answer uses. */
 function asText(c: Now) {
@@ -130,7 +130,8 @@ const same = (a: string, b: unknown) => a.trim().toLowerCase() === str(b, 200).t
 
 /** Finds the tools an answer names. One that isn't known keeps its own name, so the person can still connect it. */
 export function toolIds(names: unknown[], now: Pick<Now, "connections">): string[] {
-  const ids = names.map((n) => str(n, 60).replace(/\s*\(.*\)$/, "").trim()).filter((n) => n && !/^(the )?(web|internet|google|google search|web search|browser|none|n\/a|forum)$/i.test(n)).map((n) => {
+  const exact = (n: unknown) => now.connections?.find((x) => same(toolName(now, x.id), str(n, 200)))?.id;
+  const ids = names.map((n) => exact(n) ?? str(n, 60).replace(/\s*\(.*\)$/, "").trim()).filter((n) => n && !/^(the )?(web|internet|google|google search|web search|browser|none|n\/a|forum)$/i.test(n)).map((n) => {
     return now.connections?.find((x) => same(x.name, n))?.id ?? serviceNamed(n)?.id ?? slug(n);
   });
   return [...new Set(ids)].slice(0, 6);

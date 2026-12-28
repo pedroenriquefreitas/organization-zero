@@ -12,7 +12,7 @@ import { pretendClaude, say, use } from "./pretend.ts";
 
 async function open(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "oz-app-"));
-  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools } });
+  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools }, mail: async () => {} });
   await new Promise<void>((ok) => app.listen(0, "127.0.0.1", ok));
   t.after(() => { app.closeAllConnections(); app.close(); rmSync(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;

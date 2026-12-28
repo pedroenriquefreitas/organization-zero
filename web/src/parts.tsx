@@ -18,6 +18,7 @@ const ICONS = {
   data: "M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0",
   chart: "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", person: "M9 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6",
   mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5 11v1a7 7 0 0 0 14 0v-1M12 19v3",
+  mail: "M3 6h18v13H3zM3 7l9 7 9-7",
   down: "M6 9l6 6 6-6", check: "M5 12l5 5L19 7", plus: "M12 5v14M5 12h14", clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2",
 };
 export const Icon = ({ name, size = 18 }: { name: keyof typeof ICONS; size?: number }) => (

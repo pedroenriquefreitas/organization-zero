@@ -3,24 +3,26 @@ import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { aiFor, below, bosses, canTalk, handOver, headline, inbox, leaders, levels, moveUnder, planOf, reports, rootOf, spentToday, type Run } from "../shared/model.ts";
+import { aiFor, below, bosses, canTalk, handOver, headline, inbox, leaders, levels, moveUnder, planOf, reports, rootOf, spentToday, toRead, turns, type Run } from "../shared/model.ts";
 import { logOf } from "../shared/log.ts";
-import { AgentError, type Ask, type Brain } from "../server/agent.ts";
+import { AgentError, lastLookSchema, type Ask, type Brain } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
 
 const answer = (over: object = {}) => ({ status: "done", question: "", work: "Work", decisions: [], handoffs: [], posts: [], ...over });
 type Script = (ask: Ask, n: number) => object | Promise<object>;
 
 /** A copy of Stoccer whose employees follow a script instead of using the AI. */
-function office(t: TestContext, script: Script = () => ({}), costUsd = 0.1) {
+function office(t: TestContext, script: Script = () => ({}), costUsd = 0.1, onLook: (ask: Ask, n: number) => object = () => ({})) {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
   cpSync("examples/stoccer", dir, { recursive: true });
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const asks: Ask[] = [];
-  const brain: Brain = async (ask) => { asks.push(ask); return { value: answer(await script(ask, asks.length)), costUsd }; };
+  // The coordinator's last look is counted apart, so it doesn't get mixed up with the work.
+  const looks: Ask[] = [];
+  const brain: Brain = async (ask) => { if (ask.schema === lastLookSchema) { looks.push(ask); return { value: { missing: "", work: "", note: "", ...onLook(ask, looks.length) }, costUsd: 0 }; } asks.push(ask); return { value: answer(await script(ask, asks.length)), costUsd }; };
   const o = new Office(dir, brain);
   const run = (id: unknown) => o.company().runs.find((r) => r.id === id)!;
-  return { o, dir, asks, run, brain };
+  return { o, dir, asks, looks, run, brain };
 }
 
 test("a job the agent does alone is finished, with its reasons and cost", async (t) => {
@@ -497,6 +499,7 @@ test("a job that reads the database gets only what is open, and never the web", 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   let closed = 0, asked: Ask | undefined;
   const o = new Office(dir, async (ask) => {
+    if (ask.schema === lastLookSchema) return { value: { missing: "", work: "", note: "" }, costUsd: 0 };
     asked = ask;
     ask.onActivity?.("data", "People each day", "users []");
     return { value: answer({ work: ask.data ? await ask.data.ask("users", []) : "Work" }), costUsd: 0.1 };
@@ -533,4 +536,74 @@ test("a job that reads the database gets only what is open, and never the web", 
   assert.equal(await plan(), "deepseek", "nobody leads a team without a coordinator");
   delete process.env.DEEPSEEK_API_KEY;
   assert.equal(await plan(), "claude", "without a key, the team still works");
+});
+
+test("work the person asks for directly comes back through the coordinator, who can send it back once", async (t) => {
+  let during: number[] = [];
+  const { o, run, asks, looks } = office(t, (_, n) => ({ work: `Version ${n}` }), 0.1, () => { during.push(inbox(o.company()).length + toRead(o.company()).length); return { missing: "Compare it with last week", work: "ignored", note: "" }; });
+  const id = o.do({ type: "run", job: "daily-matches" });
+  await o.quiet();
+  assert.deepEqual([asks.length, looks.length, looks[0].ai], [2, 1, "claude"]);
+  assert.match(looks[0].system, /You are Ernesto/);
+  assert.match(looks[0].prompt, /Version 1/);
+  assert.match(asks[1].prompt, /Version 1[\s\S]*Compare it with last week/);
+  assert.deepEqual(during, [0], "nothing is in the inbox before the check");
+  assert.deepEqual([run(id).status, run(id).result, run(id).review!.asked, run(id).review!.answered, run(id).checking], ["done", "Version 2", "Compare it with last week", true, undefined]);
+  assert.equal(toRead(o.company()).length, 1);
+});
+
+test("the coordinator can improve the text, and a failed check never loses the work", async (t) => {
+  let mode = "edit";
+  const { o, run, asks } = office(t, () => ({ work: "First" }), 0.1, () => { if (mode === "fail") throw new Error("no answer"); return { work: "Better", note: "Start with the table" }; });
+  const a = o.do({ type: "run", job: "daily-matches" });
+  await o.quiet();
+  assert.deepEqual([run(a).result, run(a).review!.edited, run(a).review!.note, asks.length], ["Better", true, "Start with the table", 1]);
+  mode = "fail";
+  const b = o.do({ type: "run", job: "daily-matches" });
+  await o.quiet();
+  assert.deepEqual([run(b).status, run(b).result, run(b).checking], ["done", "First", undefined]);
+});
+
+test("no last look for routines, for the coordinator, or without a coordinator", async (t) => {
+  const { o, looks } = office(t);
+  o.do({ type: "run", job: "plan-the-day" });
+  await o.quiet();
+  assert.equal(looks.length, 0);
+  o.do({ type: "saveRoutine", job: "daily-matches", days: [0, 1, 2, 3, 4, 5, 6], time: "23:30" });
+  o.tick(new Date("2027-01-05T02:31:00Z")); // 23:31 in São Paulo.
+  await o.quiet();
+  assert.deepEqual([o.company().runs.filter((r) => r.job === "daily-matches").length, looks.length], [1, 0]);
+  o.do({ type: "saveCompany", changes: { structure: "direct" } });
+  o.do({ type: "run", job: "daily-matches" });
+  await o.quiet();
+  assert.equal(looks.length, 0);
+});
+
+test("routines: skip single times, delete without losing the job, bring back for 20 days", async (t) => {
+  const { o } = office(t);
+  const at = (day: number, time: string) => new Date(`2030-01-0${day}T${time}:00Z`);
+  const every = [0, 1, 2, 3, 4, 5, 6], runs = () => o.company().runs.filter((r) => r.job === "daily-matches").length;
+  for (const j of o.company().jobs) if (j.schedule?.on) o.do({ type: "removeRoutine", job: j.id });
+  o.do({ type: "saveRoutine", job: "daily-matches", days: every, time: "09:00" }); // 12:00 UTC.
+  o.do({ type: "skipRoutine", job: "daily-matches", slot: "2030-01-01 09:00", on: true });
+  o.do({ type: "skipRoutine", job: "daily-matches", slot: "2030-01-03 09:00", on: true });
+  assert.throws(() => o.do({ type: "skipRoutine", job: "daily-matches", slot: "2030-01-03 10:00", on: true }), /isn't part/);
+  assert.deepEqual(turns(o.company(), at(1, "11:00"), 4).map((x) => [x.slot, x.state, x.at.toISOString().slice(11, 16)]), [["2030-01-01 09:00", "skipped", "12:00"], ["2030-01-02 09:00", "next", "12:00"], ["2030-01-03 09:00", "skipped", "12:00"], ["2030-01-04 09:00", "next", "12:00"]]);
+  const count: number[] = [];
+  for (const [day, time] of [[1, "12:01"], [2, "12:01"], [3, "12:01"], [4, "12:15"]] as const) { o.tick(at(day, time)); await o.quiet(); count.push(runs()); }
+  assert.deepEqual(count, [0, 1, 1, 1], "skipped, started, skipped, too late");
+  assert.equal(turns(o.company(), at(4, "12:15"), 1)[0].state, "missed");
+  o.do({ type: "skipRoutine", job: "daily-matches", slot: "2030-01-03 09:00", on: false });
+  assert.deepEqual(o.company().jobs.find((j) => j.id === "daily-matches")!.schedule!.skip, ["2030-01-01 09:00"]);
+
+  o.do({ type: "removeRoutine", job: "daily-matches" });
+  const job = () => o.company().jobs.find((j) => j.id === "daily-matches");
+  assert.ok(job() && !job()!.schedule);
+  const old = o.company().oldRoutines.find((x) => x.job === "daily-matches")!;
+  assert.deepEqual([old.time, old.days], ["09:00", every]);
+  o.do({ type: "restoreRoutine", job: old.job, at: old.at });
+  assert.deepEqual([job()!.schedule!.time, job()!.schedule!.skip, o.company().oldRoutines.some((x) => x.job === old.job)], ["09:00", undefined, false]);
+  o.folder.write("routines.json", [{ ...old, at: new Date(Date.now() - 21 * 86_400_000).toISOString() }]);
+  o.do({ type: "removeRoutine", job: "daily-matches" });
+  assert.equal(o.company().oldRoutines.length, 1, "after 20 days it's really gone");
 });

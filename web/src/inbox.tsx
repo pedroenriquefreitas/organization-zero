@@ -4,7 +4,8 @@ import { headline, inbox, type Rule, type Run } from "../../shared/model.ts";
 import { useOffice } from "./api.ts";
 import { RuleEditor } from "./editors.tsx";
 import { Icon, nameOf, team, Text, when, Who } from "./parts.tsx";
-import { Answer, startedBy, waitingFor } from "./run.tsx";
+import { EmailMe } from "./email.tsx";
+import { Answer, Checked, startedBy, waitingFor } from "./run.tsx";
 
 type Handled = { id: string; did: string; what: string; run?: Run };
 
@@ -88,7 +89,7 @@ function NeedsYou({ run, onDone }: { run: Run; onDone: (did: string) => void }) 
       {run.waiting!.text && <div className="question"><Text>{run.waiting!.text}</Text></div>}
       {run.waiting!.kind === "human" && <Text>{run.instructions}</Text>}
       {/* With something to read, the buttons stay in view while you scroll. */}
-      {run.draft ? <><div className="stick"><Answer run={run} onDone={onDone} /></div><article className="paper"><Text>{run.draft}</Text></article></> : <Answer run={run} onDone={onDone} />}
+      {run.draft ? <><Checked run={run} /><div className="stick"><Answer run={run} onDone={onDone} /></div><article className="paper"><Text>{run.draft}</Text></article>{run.waiting!.kind !== "question" && <div className="row"><EmailMe run={run} /></div>}</> : <Answer run={run} onDone={onDone} />}
     </>
   );
 }
@@ -98,8 +99,9 @@ function Report({ run }: { run: Run }) {
   return (
     <>
       <About run={run} />
+      <Checked run={run} />
+      <div className="row"><EmailMe run={run} />{live && run.unread && <button className="btn" onClick={() => act({ type: "read", run: run.id })}>Mark as read</button>}</div>
       <article className="paper"><Text>{run.result ?? ""}</Text></article>
-      {live && run.unread && <div className="row"><button className="btn" onClick={() => act({ type: "read", run: run.id })}>Mark as read</button></div>}
     </>
   );
 }

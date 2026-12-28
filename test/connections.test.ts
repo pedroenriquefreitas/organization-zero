@@ -2,24 +2,25 @@
 import assert from "node:assert/strict";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { createServer as createNet, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
-import { missing, ownSite, serviceNamed, type Connection } from "../shared/connections.ts";
+import { canSend, mailOf, missing, ownSite, serviceNamed, type Connection } from "../shared/connections.ts";
 import { aiFor, readCompany } from "../shared/model.ts";
-import { agent, answerSchema, promptFor, systemFor, type Ask } from "../server/agent.ts";
+import { agent, answerSchema, promptFor, systemFor, lastLookSchema, type Ask } from "../server/agent.ts";
 import { createApp } from "../server/app.ts";
 import { api, cleanNrql } from "../server/api.ts";
 import { choose, cleanUrl, fromForm, lookAround, mcp, trouble, words, type Kit } from "../server/connections.ts";
 import { email, isCode, plain } from "../server/email.ts";
 import { findGuide } from "../server/guide.ts";
+import { deliver, page } from "../server/mailer.ts";
 import { Folder } from "../server/folder.ts";
 import { Office, Refused } from "../server/office.ts";
-import { practice, practiceData } from "../server/practice.ts";
+import { practice, practiceData, practiceTools } from "../server/practice.ts";
 import { merge, promptForOwnAi, toolIds } from "../server/team.ts";
 import { pretendClaude, say, use } from "./pretend.ts";
 
@@ -185,7 +186,7 @@ function stoccer(t: TestContext, brain: (a: Ask) => object = () => ({}), open?: 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   cpSync("examples/stoccer", dir, { recursive: true });
   const asks: Ask[] = [];
-  const o = new Office(dir, async (a) => { asks.push(a); return { value: answerOf(brain(a)), costUsd: 0.01 }; }, undefined, open);
+  const o = new Office(dir, async (a) => { if (a.schema === lastLookSchema) return { value: { missing: "", work: "", note: "" }, costUsd: 0 }; asks.push(a); return { value: answerOf(brain(a)), costUsd: 0.01 }; }, undefined, open);
   return { o, dir, asks, files: new Folder(dir) };
 }
 const posthog: Connection = { id: "posthog", name: "PostHog", kind: "mcp", tools: [{ name: "execute-sql", about: "", on: true }] };
@@ -242,7 +243,7 @@ test("Pedro's request becomes a team that waits only for what is missing", (t) =
 test("connecting in the app: the key goes to a private file, and never to the screen or a recording", { timeout: 20000 }, async (t) => {
   const { url: tool } = await pretendTool(t);
   const dir = mkdtempSync(join(tmpdir(), "oz-app-"));
-  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp, api, email } });
+  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp, api, email }, mail: async () => {} });
   await new Promise<void>((ok) => app.listen(0, "127.0.0.1", ok));
   t.after(() => { app.closeAllConnections(); app.close(); rmSync(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}/api/companies/stoccer`;
@@ -289,6 +290,72 @@ test("a tool the app doesn't know: an agent finds the steps, and the app decides
   const two = fromForm({ id: "zen-desk", name: "Zendesk", url: "https://mcp.zendesk.com/me", keys: [{ header: "Authorization", prefix: "Bearer", value: "a1" }, { header: "X-App", prefix: "", value: "b2" }] });
   assert.deepEqual([two.connection.id, (two.secret as any).headers], ["zen-desk", { Authorization: "Bearer a1", "X-App": "b2" }]);
   assert.throws(() => fromForm({ name: "Zendesk", url: good.url, keys: [] }), /missing part/);
+});
+
+test("inboxes: each company by its name, more than one at a time, and Hotmail refused honestly", () => {
+  const gmail = fromForm({ service: "email", mail: "gmail", user: "help@gmail.com", password: "ab cd" });
+  assert.deepEqual([gmail.connection.id, gmail.connection.name, gmail.connection.mail, gmail.connection.account], ["email", "Gmail", "gmail", "help@gmail.com"]);
+  const there = [gmail.connection];
+  const second = fromForm({ service: "email", mail: "gmail", user: "press@gmail.com", password: "x" }, there).connection;
+  assert.deepEqual([second.id, second.name], ["gmail", "Gmail"]);
+  const third = fromForm({ service: "email", mail: "icloud", user: "ana@icloud.com", password: "x" }, [...there, second]).connection;
+  assert.deepEqual([third.id, third.name, canSend(third as Connection)], ["icloud", "iCloud Mail", true]);
+  assert.equal(fromForm({ service: "email", mail: "gmail", user: "help@gmail.com", password: "new" }, [...there, second]).connection.id, "email", "a new password for the same address isn't a new inbox");
+  assert.throws(() => fromForm({ service: "email", mail: "outlook", user: "ana@hotmail.com", password: "x" }), /Microsoft/);
+  assert.throws(() => fromForm({ service: "email", user: "ana@hotmail.com", password: "x" }), /Microsoft/);
+  assert.equal(mailOf("ANA@Outlook.com")?.id, "outlook");
+  assert.equal(canSend(fromForm({ service: "email", user: "a@own.example", host: "imap.own.example", password: "x" }).connection as Connection), false, "an unknown server can only be read");
+});
+
+test("a report by email: signed in, only to the person, without images or code", async (t) => {
+  const got: string[] = [];
+  const server = createNet((s) => {
+    let data = false;
+    s.write("220 hi\r\n");
+    s.on("data", (b) => { for (const line of b.toString().split("\r\n")) {
+      if (!line && !data) continue;
+      got.push(line);
+      if (data) { if (line === ".") { data = false; s.write("250 ok\r\n"); } continue; }
+      if (/^EHLO/.test(line)) s.write("250-hi\r\n250 AUTH PLAIN\r\n");
+      else if (/^AUTH/.test(line)) s.write(Buffer.from(line.split(" ")[2], "base64").toString() === "\0me@gmail.com\0right" ? "235 ok\r\n" : "535 no\r\n");
+      else if (line === "DATA") { data = true; s.write("354 go\r\n"); }
+      else if (line === "QUIT") s.end("221 bye\r\n");
+      else s.write("250 ok\r\n");
+    } });
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  t.after(() => server.close());
+  const at = { host: "127.0.0.1", port: (server.address() as AddressInfo).port, secure: false };
+  const letter = { to: "me@gmail.com", subject: "Report\r\nBcc: other@evil.example", text: "# Hi\n\n![x](https://evil.example/a.png)\n\n<script>x()</script>\n\n| a | b |\n|-|-|\n| 1 | 2 |", foot: "Made by <b>Nina</b>" };
+  await assert.rejects(deliver(at, { user: "me@gmail.com", pass: "wrong" }, letter), /didn't accept the app password/);
+  await deliver(at, { user: "me@gmail.com", pass: "right" }, letter);
+  assert.deepEqual(got.filter((l) => l.startsWith("RCPT")), ["RCPT TO:<me@gmail.com>"]);
+  assert.ok(!got.some((l) => l.startsWith("Bcc")));
+  const html = page(letter);
+  assert.match(html, /<h1>Hi<\/h1>[\s\S]*<table[\s\S]*Made by &lt;b&gt;Nina/);
+  assert.doesNotMatch(html, /<img|<script/);
+});
+
+test("\"Email me this\" goes to the address in Settings, whatever the request says", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "oz-app-"));
+  const sent: any[] = [];
+  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools }, mail: async (secret, from, letter) => { sent.push([(secret as any).user, from, letter.to, letter.text]); } });
+  await new Promise<void>((ok) => app.listen(0, "127.0.0.1", ok));
+  t.after(() => { app.closeAllConnections(); app.close(); rmSync(dir, { recursive: true, force: true }); });
+  const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}/api/companies/stoccer`;
+  const post = async (path: string, data: object) => (await fetch(url + path, { method: "POST", headers: { origin: new URL(url).origin }, body: JSON.stringify(data) })).json() as any;
+  await fetch(url);
+  await post("/connection", { type: "connect", service: "email", mail: "gmail", user: "help@gmail.com", password: "pw" });
+  assert.match((await post("/me", { type: "save", email: "me@home.example, x@y.zz", from: "email" })).error, /email address/);
+  assert.match((await post("/me", { type: "save", email: "me@home.example", from: "posthog" })).error, /how the reports/);
+  const { id } = await post("/do", { type: "run", job: "daily-matches" }).then(async () => {
+    for (let n = 0; n < 200; n++) { const r = readCompany((await (await fetch(url)).json() as any).files).runs.find((x) => x.job === "daily-matches" && x.result); if (r) return r; await new Promise((ok) => setTimeout(ok, 50)); }
+    throw new Error("never finished");
+  });
+  assert.match((await post("/me", { type: "send", run: id })).error, /isn't connected/);
+  await post("/me", { type: "save", email: "me@home.example", from: "email" });
+  assert.deepEqual(await post("/me", { type: "send", run: id, to: "other@evil.example", email: "other@evil.example" }), { to: "me@home.example" });
+  assert.deepEqual([sent.length, ...sent[0].slice(0, 3)], [1, "help@gmail.com", "gmail", "me@home.example"]);
 });
 
 /** Needs a real mail server: EMAIL_TEST=127.0.0.1:4143 with the user ana@stoccer.test, password "pw-for-tests", and the emails of test/mail.sh. */

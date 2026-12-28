@@ -1,6 +1,6 @@
 // The screens of a company.
 import { useEffect, useState } from "react";
-import { costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
+import { atWork, costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, toRead, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
 import { useAbout, call, useOffice } from "./api.ts";
 import { OrgChart, STRUCTURES } from "./chart.tsx";
 import { missing, toolName } from "../../shared/connections.ts";
@@ -9,6 +9,7 @@ import { AboutButton, EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } f
 import { NewManager, NobodyToManage, type Takes } from "./managers.tsx";
 import { activityText } from "../../shared/log.ts";
 import { Choice, colorOf, Dialog, Face, Field, Icon, LEVELS, nameOf, team, Text, usd, when, Who } from "./parts.tsx";
+import { YourEmail } from "./email.tsx";
 import { Write } from "./voice.tsx";
 import { BuildTeam } from "./wants.tsx";
 import { startedBy, statusOf, waitingFor } from "./run.tsx";
@@ -62,15 +63,17 @@ function Manages({ e, onPlan }: { e: Employee; onPlan: (job: Job) => void }) {
   );
 }
 
-export function Team() {
+export function Team({ arrived = [] }: { /** Work that landed in the inbox a moment ago. */ arrived?: Run[] }) {
   const { c, act, live, open, now, connected = false } = useOffice();
   const about = useAbout();
   const [chosen, choose] = useState(links(c)[0]?.[1]);
   const [edit, setEdit] = useState<{ employee?: Employee; job?: Job; structure?: boolean; build?: boolean }>({});
-  const working = c.runs.filter((r) => r.status === "working").map((r) => r.employee);
+  const working = c.runs.filter((r) => r.status === "working").map(atWork);
+  // Whoever finished something keeps a tick until the person reads it.
+  const ready = [...new Set(toRead(c).map((r) => r.employee))];
   const recent = (iso?: string) => !!iso && +now - +new Date(iso) < 12000 && +now >= +new Date(iso);
   const moving = [
-    ...c.runs.filter((r) => r.kind === "job" && r.trigger.by !== "schedule" && (r.status === "working" || recent(r.createdAt))).map((r): [string, string] => [r.trigger.employee ?? "you", r.employee]),
+    ...c.runs.filter((r) => r.kind === "job" && r.trigger.by !== "schedule" && (r.status === "working" || recent(r.createdAt))).map((r): [string, string] => (r.checking ? [r.employee, r.checking] : r.redo && r.review?.asked && r.status === "working" ? [r.review.by, r.employee] : [r.trigger.employee ?? "you", r.employee])),
     ...c.runs.filter((r) => recent(r.waiting?.at)).map((r): [string, string] => [r.employee, "you"]),
   ].filter(([a, b], i, all) => all.findIndex(([x, y]) => x === a && y === b) === i);
   const e = c.employees.find((x) => x.id === chosen) ?? c.employees[0];
@@ -95,7 +98,7 @@ export function Team() {
           <button className="icon plain" title={`How the team works together: ${STRUCTURES.find(([s]) => s === c.structure)?.[1]}`} aria-label="Change how the team works together" onClick={() => setEdit({ structure: true })}><Icon name="chart" /></button>
           <button className="btn small" onClick={() => setEdit({ build: true })}><Icon name="person" /> Grow the team</button>
         </div>}
-        <OrgChart team={c} chosen={e?.id} onChoose={choose} onMove={live ? move : undefined} onYou={() => open("inbox")} needsYou={waiting} working={working} moving={moving} />
+        <OrgChart team={c} chosen={e?.id} onChoose={choose} onMove={live ? move : undefined} onYou={() => open("inbox")} needsYou={waiting} news={toRead(c).length} working={working} moving={moving} ready={ready} arriving={arrived.map((r) => [r.id, r.employee])} />
         {live && c.employees.length > 1 && <p className="soft tip">Drag someone onto a colleague to change who they report to.</p>}
         {live && stuck.length > 0 && <div className="first"><span><b>{waitingJobs === 1 ? "One job waits" : `${waitingJobs} jobs wait`} for a connection.</b> {new Intl.ListFormat("en").format(stuck.map((w) => toolName(c, w.id)))}.</span><button className="btn main" onClick={() => open("connections")}>Connect</button></div>}
         {live && !c.runs.length && first && !stuck.length && <div className="first"><span><b>Your team is ready.</b> Start with {nameOf(c, first.employee)}: {first.title.toLowerCase()}.</span><StartButton job={first} /></div>}
@@ -192,7 +195,7 @@ export function Board() {
               const e = c.employees.find((x) => x.id === r.employee);
               return (
                 <button key={r.id} className={`card ${r.status}`} style={{ "--c": colorOf(e) } as React.CSSProperties} onClick={() => open(r.status === "waiting" ? `inbox/${r.id}` : `work/${r.id}`)}>
-                  <Face e={e} size={34} working={r.status === "working"} />
+                  <Face e={r.checking ? c.employees.find((x) => x.id === r.checking) : e} size={34} working={r.status === "working"} />
                   <span><b>{r.title}</b><small>{nameOf(c, r.employee)}. {startedBy(c, r)}</small></span>
                   {r.activity.some((a) => a.kind === "step") && <span className="bars" aria-hidden="true">{r.activity.filter((a) => a.kind === "step").map((_, i) => <i key={i} />)}</span>}
                   <small className="state">{
@@ -318,9 +321,10 @@ export function Settings({ practice, onKey }: { practice: boolean; onKey: () => 
           options={[["claude", "Claude Sonnet", "Plans the day and checks everyone’s work well. A good balance."], ["opus", "Claude Opus", "The strongest, at twice the price of Sonnet."], ["deepseek", "DeepSeek", "The cheapest."]]} />}
         <div className="row"><button className="btn main">Save</button>{saved && <span role="status">Saved</span>}</div>
       </form>
+      <YourEmail />
       {!practice && <><h3>Keys</h3><p className="soft">They’re kept in a file on this computer and never shown here.</p><KeyForm onSaved={onKey} />
         <KeyForm ai="deepseek" onSaved={onKey} /><p className="soft">Without a DeepSeek key, everyone uses Claude Sonnet. Create one on the <a href="https://platform.deepseek.com" target="_blank" rel="noreferrer">DeepSeek platform</a> and add a small credit there.</p></>}
-      <h3>Connections</h3><p className="soft">PostHog, an email inbox, a database and other tools have their own page now.</p><div className="row"><button className="btn" onClick={() => open("connections")}>Open Connections</button></div>
+      <h3>Connections</h3><p className="soft">PostHog, Gmail, a database and other tools have their own page now.</p><div className="row"><button className="btn" onClick={() => open("connections")}>Open Connections</button></div>
       <h3>Record a day</h3>
       <p className="soft">Records everything your team does, so other people can replay it on a web page without spending anything. The page would show your company’s description, rules and work.{(c.database || c.connections.length > 0) && " That includes reports about your connected tools."}</p>
       <div className="row"><button className="btn" onClick={() => act({ type: "record", on: !recording })}>{recording ? "Stop recording" : recorded ? "Record a new day" : "Start recording"}</button>

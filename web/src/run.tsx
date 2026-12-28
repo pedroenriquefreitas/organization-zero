@@ -4,6 +4,7 @@ import { AIS, costOf, costOfAll, rootOf, type Run } from "../../shared/model.ts"
 import { useOffice } from "./api.ts";
 import { activityText } from "../../shared/log.ts";
 import { Face, LEVELS, Link, nameOf, Text, usd, when } from "./parts.tsx";
+import { EmailMe } from "./email.tsx";
 import { Write } from "./voice.tsx";
 
 export function startedBy(c: ReturnType<typeof useOffice>["c"], run: Run) {
@@ -113,9 +114,9 @@ export const statusOf = (r: Run) => STATUS[r.status];
 /** The steps in order, each with the searches and pages that belong to it. */
 function Steps({ run }: { run: Run }) {
   const { c } = useOffice();
-  const groups: { at: string; title: string; inside: Run["activity"] }[] = [];
+  const groups: { at: string; who?: string; title: string; inside: Run["activity"] }[] = [];
   for (const a of run.activity) {
-    if (a.kind === "step") groups.push({ at: a.at, title: a.text, inside: [] });
+    if (a.kind === "step") groups.push({ at: a.at, who: a.who, title: a.text, inside: [] });
     else {
       if (!groups.length) groups.push({ at: run.startedAt ?? run.createdAt, title: "Got started", inside: [] });
       groups.at(-1)!.inside.push(a);
@@ -127,7 +128,7 @@ function Steps({ run }: { run: Run }) {
     <ol className="timeline">
       {groups.map((g, i) => (
         <li key={i} className={run.status === "working" && i === groups.length - 1 ? "now" : ""}>
-          <time>{time(g.at)}</time><b>{g.title}</b>
+          <time>{time(g.at)}</time><b>{g.who && `${nameOf(c, g.who)}: `}{g.title}</b>
           {g.inside.length > 0 && <ul>{g.inside.map((a, n) => <li key={n}>{a.kind === "read" ? <>Read <Link url={a.text} /></> : a.kind === "search" ? `Searched “${a.text}”` : a.kind === "tool" ? <details><summary>Looked up {a.text}</summary><code>{a.detail}</code></details> : a.kind === "data" ? <details><summary>Asked the database: {a.text}</summary><code>{a.detail}</code></details> : a.text}</li>)}</ul>}
         </li>
       ))}
@@ -142,6 +143,19 @@ function RulesGiven({ run }: { run: Run }) {
   return <ul className="given">{run.rules.map((r) => (
     <li key={r.number} className={used.has(r.number) ? "used" : ""}><button onClick={() => open(`rules/${r.number}`)}><b>{r.number}</b><span>{r.text}<small>{used.has(r.number) ? "Changed a decision" : "Read, and didn’t change a decision"}</small></span></button></li>
   ))}</ul>;
+}
+
+/** What the coordinator did before the person got the result. */
+export function Checked({ run }: { run: Run }) {
+  const { c } = useOffice();
+  const r = run.review;
+  if (!r || run.status === "working") return null;
+  const by = nameOf(c, r.by), name = nameOf(c, run.employee);
+  return (
+    <div className="checked"><Face e={c.employees.find((e) => e.id === r.by)} size={30} />
+      <div><b>{r.asked ? `${by} checked this and asked for more` : r.edited ? `${by} checked this and improved the text` : `${by} checked this`}</b>
+        {r.note && <p>{r.note}</p>}{r.asked && <details><summary>What {by} asked {name}</summary><Text>{r.asked}</Text></details>}</div></div>
+  );
 }
 
 /** The result on one side, and everything that led to it on the other. */
@@ -165,14 +179,16 @@ export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => voi
           {run.waiting!.text && <Text>{run.waiting!.text}</Text>}
           {(run.waiting!.kind === "question" || run.waiting!.kind === "human") && <Answer run={run} />}
         </div>}
-        {run.status === "working" && <div className="needs calm"><h3 aria-live="polite">{last ? activityText(last) : `${nameOf(c, run.employee)} is getting started`}</h3><p className="soft">This can take a few minutes. You can close it and come back.</p></div>}
+        {run.status === "working" && <div className="needs calm"><h3 aria-live="polite">{last ? `${last.who ? `${nameOf(c, last.who)}: ` : ""}${activityText(last)}` : `${nameOf(c, run.employee)} is getting started`}</h3><p className="soft">This can take a few minutes. You can close it and come back.</p></div>}
         {run.status === "failed" && <div className="needs bad"><h3>{nameOf(c, run.employee)} couldn’t finish</h3><p>{run.error}</p></div>}
         {run.status === "stopped" && <div className="needs calm"><h3>This work was cancelled</h3></div>}
         {run.status === "next" && <div className="needs calm"><h3>Waiting in line</h3><p className="soft">It starts when {nameOf(c, run.employee)} is free and there’s money left for today.</p></div>}
+        {work && <Checked run={run} />}
         {work && <article className="paper"><Text>{work}</Text></article>}
         {run.resultBy === "you" && <p className="soft">You wrote the final version.</p>}
         {run.status === "waiting" && !["question", "human"].includes(run.waiting!.kind) && <Answer run={run} />}
         {live && <div className="row">
+          {["done", "waiting"].includes(run.status) && <EmailMe run={run} />}
           {run.kind === "job" && ["done", "failed", "stopped"].includes(run.status) && c.jobs.some((j) => j.id === run.job) && <button className="btn" onClick={again}>Run it again</button>}
           {["working", "next"].includes(run.status) && <button className="btn" onClick={() => act({ type: "stop", run: run.id })}>Cancel this work</button>}
         </div>}

@@ -5,8 +5,8 @@ import type { Files } from "../shared/model.ts";
 
 const FOLDERS = ["employees", "jobs", "rules", "forum", "runs"];
 const KEEP_RUNS = 200;
-/** They say what the person has connected, so a recording leaves them out. */
-const PRIVATE = ["database.json", "connections.json", "guides.json"];
+/** They say who the person is and what they have connected, so a recording leaves them out. */
+const PRIVATE = ["database.json", "connections.json", "guides.json", "you.json", "routines.json"];
 
 export class Folder {
   constructor(readonly dir: string) {}

@@ -39,12 +39,15 @@ async function nrql(ask: Ask, account: unknown, text: unknown): Promise<any[]> {
 const newRelic: Reader = {
   check: accounts,
   tools: [
-    { name: "what_is_there", about: "See which kinds of data exist, and their details", description: "Call this first, without anything: it lists the accounts and the event types with data of the last 7 days. With an account and an event, it lists the attributes of that event.",
+    { name: "what_is_there", about: "See which kinds of data exist, and their details", description: "Call this first, without anything: it lists the accounts and the event types with data of the last 7 days. With an account and an event, it lists the attributes of that event, and the first moment it has data for. How far back data goes depends on the plan.",
       inputSchema: form({ account: { type: "integer" }, event: { type: "string", description: "An event type, such as Transaction." } }),
       async run(ask, { account, event }) {
         if (event) {
           if (!/^[\w:.]+$/.test(event)) throw new Refused("Give the name of one event type.");
-          return nrql(ask, account ?? (await accounts(ask))[0].id, `SELECT keyset() FROM \`${event}\` SINCE 7 days ago`);
+          const id = account ?? (await accounts(ask))[0].id;
+          const [keys, first] = await Promise.all([nrql(ask, id, `SELECT keyset() FROM \`${event}\` SINCE 7 days ago`), nrql(ask, id, `SELECT min(timestamp) AS first FROM \`${event}\` SINCE 90 days ago`).catch(() => [])]);
+          const since = Number(first[0]?.first);
+          return [{ dataSince: since > 0 ? new Date(since).toISOString() : "unknown" }, ...keys];
         }
         const all = await accounts(ask);
         return Promise.all(all.filter((a) => !account || a.id === account).slice(0, 5).map(async (a) => ({ account: a.id, name: a.name,

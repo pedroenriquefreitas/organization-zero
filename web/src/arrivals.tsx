@@ -1,0 +1,35 @@
+// Shows when something lands in the inbox, wherever the person is in the app.
+import { useEffect, useRef, useState } from "react";
+import { headline, inbox, toRead, type Company, type Run } from "../../shared/model.ts";
+import { useOffice } from "./api.ts";
+import { Face, Icon, nameOf } from "./parts.tsx";
+import { waitingFor } from "./run.tsx";
+
+const landed = (c: Company) => [...toRead(c), ...inbox(c).flatMap((i) => (i.run ? [i.run] : []))];
+/** The work that arrived in the last seconds. What was already there when the page opened doesn't count, and neither does a jump in a recording. */
+export function useArrivals(c: Company): Run[] {
+  const seen = useRef<Set<string>>(undefined);
+  const [fresh, setFresh] = useState<Run[]>([]);
+  useEffect(() => {
+    const now = landed(c), key = (r: Run) => `${r.id} ${r.status} ${r.waiting?.at ?? ""}`;
+    const came = seen.current ? now.filter((r) => !seen.current!.has(key(r))) : [];
+    seen.current = new Set([...(seen.current ?? []), ...now.map(key)]);
+    if (came.length && came.length < 4) setFresh((old) => [...came, ...old.filter((r) => !came.some((x) => x.id === r.id))].slice(0, 3));
+  }, [c]);
+  useEffect(() => { if (!fresh.length) return; const t = setTimeout(() => setFresh([]), 9000); return () => clearTimeout(t); }, [fresh]);
+  // Whatever was opened or answered in the meantime goes away at once.
+  return fresh.flatMap((r) => landed(c).find((x) => x.id === r.id) ?? []);
+}
+
+export function Arrivals({ runs }: { runs: Run[] }) {
+  const { c, open, act, live } = useOffice();
+  return (
+    <div className="landed" role="status">{runs.map((r) => (
+      <button key={r.id} onClick={() => { open(`inbox/${r.id}`); if (live && r.unread) act({ type: "read", run: r.id }); }}>
+        <span className="pic"><Face e={c.employees.find((e) => e.id === r.employee)} size={40} /><i className={r.status === "done" ? "ok" : ""}><Icon name={r.status === "done" ? "check" : "mail"} size={13} /></i></span>
+        <span><b>{r.status === "done" ? `${nameOf(c, r.employee)} finished` : waitingFor(c, r)}</b><small>{headline(r)}</small></span>
+        <em>{r.status === "done" ? "Read it" : "Open"}</em>
+      </button>
+    ))}</div>
+  );
+}
