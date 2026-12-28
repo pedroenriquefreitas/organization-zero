@@ -44,7 +44,7 @@ function NewPlan({ by, replaces, onClose }: { by: string; replaces?: Plan; onClo
   return (
     <form className="newplan" onSubmit={async (e) => { e.preventDefault(); setBusy(true); const ok = await act({ type: "plan", by: who, goal }); setBusy(false); if (ok) onClose?.(); }}>
       <h2>What should the team get done this week?</h2>
-      <div className="composer"><Write required rows={2} value={goal} onText={setGoal} aria-label="What the plan is for" placeholder="Plan my week, focus on new players" />
+      <div className="composer"><Write required rows={2} value={goal} onText={setGoal} aria-label="What the plan is for" placeholder="Plan my week, focus on new customers" />
         <div className="tools"><button className="btn main" disabled={busy || !goal.trim()}>Make a plan</button>
           {able.length > 1 && <select className="chip" aria-label="Who plans" value={who} onChange={(e) => setWho(e.target.value)}>{able.map((id) => <option key={id} value={id}>{nameOf(c, id)} plans</option>)}</select>}
           {onClose && <button type="button" className="btn quiet" onClick={onClose}>Cancel</button>}
@@ -136,7 +136,7 @@ function Talk({ plan }: { plan: Plan }) {
     <div className="talk">
       <Said plan={plan} />
       <form className="composer" onSubmit={async (e) => { e.preventDefault(); setBusy(true); if (await act({ type: "planTalk", plan: plan.id, text })) setText(""); setBusy(false); }}>
-        <Write required rows={2} value={text} onText={setText} aria-label={`Talk with ${name} about the plan`} placeholder={plan.lines.length ? `Ask ${name} why, or say what should change. For example: less writing, more about players who left` : `Answer ${name}`} />
+        <Write required rows={2} value={text} onText={setText} aria-label={`Talk with ${name} about the plan`} placeholder={plan.lines.length ? `Ask ${name} why, or say what should change. For example: less writing, more about customers who left` : `Answer ${name}`} />
         <div className="tools"><button className="btn" disabled={busy || !text.trim()}>Send to {name}</button><button type="button" className="btn quiet" onClick={() => act({ type: "planDrop", plan: plan.id })}>Drop this plan</button></div>
       </form>
     </div>

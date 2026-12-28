@@ -141,7 +141,7 @@ function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { 
         {s?.kind === "email" && (mail?.cannot || (!mail && found?.cannot) ? <p className="where careful">{(mail ?? found)!.cannot}</p> : <p>Employees can see who wrote and read the text. They can’t answer, delete or move anything, and emails stay unread. Emails with sign-in codes are hidden from them.</p>)}
         {s?.kind === "email" && !mail?.cannot && <>
           <Steps steps={at?.cannot ? [] : at?.steps ?? [["In the settings of your email, look for “app password” and create one. If there is none, your usual password may work."], ["Copy it and paste it here."]]} />
-          <Field label="Email address"><input type="email" required autoComplete="off" placeholder={mail?.id === "gmail" ? "support@gmail.com" : "support@yourgame.com"} {...typed("user")} /></Field>
+          <Field label="Email address"><input type="email" required autoComplete="off" placeholder={mail?.id === "gmail" ? "support@gmail.com" : "hello@yourcompany.com"} {...typed("user")} /></Field>
           <Field label="App password"><input {...secret} {...typed("password")} /></Field>
           {!at && f.user?.includes("@") && <Field label="Mail server" hint="Your email company calls it the IMAP server. If Google runs this address, close this and choose Gmail."><input required placeholder="imap.example.com" {...typed("host")} /></Field>}</>}
         <Steps steps={steps} />

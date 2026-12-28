@@ -450,7 +450,7 @@ test("every employee gets the text about the company, as it is now", async (t) =
   o.do({ type: "saveCompany", changes: { about: "We sell lamps made by hand." } });
   for (const job of ["daily-matches", "write-post"]) o.do({ type: "run", job, request: "Go" });
   await o.quiet();
-  assert.equal(o.company().name, "Stoccer Inc.", "the rest stays");
+  assert.equal(o.company().name, "Stoccer (example)", "the rest stays");
   assert.deepEqual(asks.map((a) => a.system.includes("About the company:\nWe sell lamps made by hand.")), [true, true]);
 });
 
@@ -460,7 +460,7 @@ test("a company from the version before still opens, and forum answers in line a
   o.folder.write("company.json", { ...JSON.parse(readFileSync(join(dir, "company.json"), "utf8")), model: "claude-sonnet-5-6", forumReplies: 2 });
   o.folder.write("runs/old.json", { ...o.company().runs.find((r) => r.id === id)!, id: "old", kind: "discuss", status: "next" });
   const again = new Office(dir, brain).company();
-  assert.equal(again.name, "Stoccer Inc.");
+  assert.equal(again.name, "Stoccer (example)");
   assert.equal(again.runs.find((r) => r.id === "old")!.status, "stopped");
 });
 

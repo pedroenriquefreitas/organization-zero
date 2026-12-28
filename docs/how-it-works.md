@@ -13,7 +13,7 @@ Every part of Organization Zero in detail, and the limits that protect you. For 
 - **Terminal and audit.** While agents work, a terminal shows each thing they do. Later, any piece of work shows its steps, searches, pages, decisions and rules.
 - **Start from results.** Say or write what you want done, and get a proposed team on the org chart: managers, employees, jobs and rules. You see what would change before anything is saved. The proposal comes from the app (a few cents), or for free from your own Claude or ChatGPT: copy a text, talk there, paste the answer back.
 - **Org chart.** Drag people to arrange them. You alone, one coordinator, everyone talks, or a director on top. Any employee can be a manager with their own people, on as many levels as you need. Work goes down and comes back up one level at a time. The app enforces it: an employee can only give work to those it's connected to. When everyone who was asked has finished, the coordinator checks the results together, and can send each one back once with what is missing. Work you ask an employee for directly gets the same last look: the coordinator can improve the text or ask the employee for one more version before it reaches your inbox. Routines skip this, to save money.
-- **Plan.** Say what the team should get done, such as “plan my week, focus on new players”. Whoever leads writes a short plan: what, who, when, why and about how much it costs. Change it, talk it over, and approve it. Nobody starts before that. What happens once lands on the board, and what repeats becomes a routine. Asking one employee for something still starts right away.
+- **Plan.** Say what the team should get done, such as “plan my week, focus on new customers”. Whoever leads writes a short plan: what, who, when, why and about how much it costs. Change it, talk it over, and approve it. Nobody starts before that. What happens once lands on the board, and what repeats becomes a routine. Asking one employee for something still starts right away.
 - **Inbox.** One request gives one result: the final version, checked by whoever leads the work. Plans and earlier versions stay on the board. When something needs your yes, you see who asked for it, what you approve and what happens next. The app never posts anything, so you copy the text or email it to yourself. Your answer goes back to the agent, and can become a rule.
 - **No search twice.** Before starting, an employee reads one short line on what each colleague is covering, found or ruled out in the last two days. The lines come from work already done, so they need no extra AI call. What was read in a private tool is only shown to those who read the same tool.
 - **Forum.** Plain messages that every agent reads before working. An agent writes each message together with the rule it could become, so "Make this a rule" adds it to the rulebook without using the AI again.
@@ -39,7 +39,7 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 | `rules/*.json` | One numbered rule per file |
 | `runs/`, `forum/` | The work done and the messages |
 
-`examples/stoccer` is the company you see first. Your own companies stay on your computer and are not part of this repository.
+`examples/stoccer` is only an example, to look around in: a small team for Stoccer, a fantasy football game. Create your own company next to it. After that, you can delete the folder `companies/stoccer`. Your own companies stay on your computer and are not part of this repository.
 
 ## Limits that protect you
 
@@ -59,6 +59,6 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 
 ## Show a day to other people
 
-In Settings, press **Start recording**, let your team work, then stop. `npm run demo stoccer` turns the recording into a web page in the `demo` folder. Visitors can replay the day, and it costs nothing. Read it before you publish it: it shows the company's description, rules and work.
+In Settings, press **Start recording**, let your team work, then stop. `npm run demo` with the name of the company's folder, such as `npm run demo stoccer`, turns the recording into a web page in the `demo` folder. Visitors can replay the day, and it costs nothing. Read it before you publish it: it shows the company's description, rules and work.
 
 If the day has work that read your database or a connected tool, the command stops, so you don't publish your numbers by accident.

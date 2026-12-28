@@ -24,10 +24,10 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     }
     const today = prompt.match(/\d{4}-\d\d-\d\d/)![0], later = new Date(Date.parse(today) + 3 * 86_400_000).toISOString().slice(0, 10);
     const people = [...prompt.matchAll(/^(\S+) \(([\w-]+)\), (.*)$/gm)], jobs = [...prompt.matchAll(/^- ([\w-]+): "(.*?)", done by (\S+?)[.,\s]/gm)];
-    const first = jobs.slice(0, 3).map((j, i) => ({ id: `${i + 1}`, title: j[2], employee: j[3], job: j[1], brief: `Practice brief: do “${j[2]}” with new players in mind, in under 200 words. The reader has never played before.`, why: "Practice reason: new players leave most often in their first week.", repeats: false, days: [], day: i === 2 ? later : today, time: i === 2 ? "09:00" : "00:00", after: i === 1 ? "1" : "" }));
+    const first = jobs.slice(0, 3).map((j, i) => ({ id: `${i + 1}`, title: j[2], employee: j[3], job: j[1], brief: `Practice brief: do “${j[2]}” with new customers in mind, in under 200 words. The reader has never heard of us.`, why: "Practice reason: new customers leave most often in their first week.", repeats: false, days: [], day: i === 2 ? later : today, time: i === 2 ? "09:00" : "00:00", after: i === 1 ? "1" : "" }));
     const [, , last] = people.at(-1) ?? [];
-    return { costUsd: 0, value: { reply: "Practice answer: I started from what the team already found, and left out what already runs as a routine.", summary: "New players understand the game in their first week, and you know why some leave. (Practice example)",
-      lines: [...first, ...(last ? [{ id: "4", title: "Sum up what new players ask", employee: last, job: "", brief: "Practice brief: list the five most common questions of the week, and what would answer each of them.", why: "Practice reason: it shows where people get stuck.", repeats: true, days: ["Mon", "Thu"], day: "", time: "09:00", after: "" }] : [])] } };
+    return { costUsd: 0, value: { reply: "Practice answer: I started from what the team already found, and left out what already runs as a routine.", summary: "New customers understand what we do in their first week, and you know why some leave. (Practice example)",
+      lines: [...first, ...(last ? [{ id: "4", title: "Sum up what new customers ask", employee: last, job: "", brief: "Practice brief: list the five most common questions of the week, and what would answer each of them.", why: "Practice reason: it shows where people get stuck.", repeats: true, days: ["Mon", "Thu"], day: "", time: "09:00", after: "" }] : [])] } };
   }
   if (prompt.includes("you take the last look")) {
     await wait(1600);
@@ -74,12 +74,12 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     // When the person names a tool, somebody reads it.
     const tools = [[/gmail|e-?mail|inbox/i, "Email"], [/post ?h[ao][wg]k?/i, "PostHog"], [/new ?relic/i, "New Relic"]].filter(([word]) => (word as RegExp).test(prompt.split("in their own words").at(-1)!.split("\n\n")[0])).map(([, name]) => name as string);
     if (tools.includes("Email")) {
-      value.employees.push({ name: "Sol", role: "Player support", instructions: "You are Sol. You notice who needs help. (Practice example)", manager: false, reportsTo: "" });
+      value.employees.push({ name: "Sol", role: "Customer support", instructions: "You are Sol. You notice who needs help. (Practice example)", manager: false, reportsTo: "" });
       value.jobs.push({ title: "Check the inbox", employee: "Sol", autonomy: "auto", needsFromPerson: "", instructions: "Read the new emails. Say who needs an answer, what about and how urgent it is.", tools: ["Gmail"], routineDays: ["Mon", "Tue", "Wed", "Thu", "Fri"], routineTime: "08:00" });
     }
     if (tools.some((x) => x !== "Email")) {
       value.employees.push({ name: "Uma", role: "Engagement", instructions: "You are Uma. You read the numbers and say what they mean. (Practice example)", manager: false, reportsTo: "" });
-      value.jobs.push({ title: "See how people play", employee: "Uma", autonomy: "auto", needsFromPerson: "", instructions: "Compare the last seven days with the seven before. Say what changed and why it could be.", tools: tools.filter((x) => x !== "Email"), routineDays: [], routineTime: "" });
+      value.jobs.push({ title: "See how people use it", employee: "Uma", autonomy: "auto", needsFromPerson: "", instructions: "Compare the last seven days with the seven before. Say what changed and why it could be.", tools: tools.filter((x) => x !== "Email"), routineDays: [], routineTime: "" });
     }
     const json = JSON.stringify(value);
     for (let n = 0; n < json.length + 60; n += 60) { onPartial?.(json.slice(0, n)); await wait(220); }
