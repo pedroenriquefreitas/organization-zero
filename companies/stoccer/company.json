@@ -1,0 +1,7 @@
+{
+  "name": "Stoccer Inc.",
+  "timezone": "America/Sao_Paulo",
+  "language": "Brazilian Portuguese",
+  "model": "claude-sonnet-5-6",
+  "dailyLimitUsd": 3
+}
