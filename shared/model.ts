@@ -5,10 +5,11 @@ export type Files = Record<string, string>;
 
 /** How much of a job belongs to the person. */
 export type Autonomy = "auto" | "review" | "always" | "prepare" | "human";
-/** The AI that does the work. The person chooses one for the company. */
-export type Ai = "claude" | "deepseek";
+/** The AI that does the work. The person chooses one for the employees, and one for who leads them. */
+export type Ai = "claude" | "opus" | "deepseek";
 export const AIS: Record<Ai, { name: string; model: string }> = {
   claude: { name: "Claude Sonnet", model: "claude-sonnet-5-6" },
+  opus: { name: "Claude Opus", model: "claude-opus-5-6" },
   deepseek: { name: "DeepSeek", model: "deepseek-flash" },
 };
 /** How deep a piece of work goes. The employee chooses it when it plans, and the app then keeps it to that. */
@@ -78,6 +79,8 @@ export type Run = {
 export type Settings = {
   /** Work that reads the database always goes to Claude, whatever is chosen here. */
   ai: Ai;
+  /** For the coordinator and the director. */
+  leadAi: Ai;
   name: string; timezone: string; language: string; dailyLimitUsd: number;
   structure: Structure; coordinator?: string; director?: string;
   /** true: a rule an employee proposes waits for the person. */
@@ -137,7 +140,7 @@ export function readCompany(files: Files): Company {
       .map((p) => read(p, (text) => how(text, p.slice(folder.length + 1, -ext.length))));
   if (!files["company.json"]) throw new Error("This folder has no company.json.");
   return {
-    ai: "claude", structure: "direct", approveRules: true, language: "English", timezone: "UTC",
+    ai: "deepseek", leadAi: "claude", structure: "direct", approveRules: true, language: "English", timezone: "UTC",
     dailyLimitUsd: 3,
     ...read("company.json", (t) => JSON.parse(t) as { name: string }),
     about: files["about.md"] ?? "",
@@ -169,6 +172,13 @@ export function links(c: Pick<Company, "structure" | "coordinator" | "director">
   const mine = ids.map((i): [string, string] => ["you", i]);
   if (c.structure !== "open") return mine;
   return [...mine, ...ids.flatMap((a, n) => ids.slice(n + 1).map((b): [string, string] => [a, b]))];
+}
+/** The coordinator and the director, when the team has them. */
+export const leaders = (c: Pick<Company, "structure" | "coordinator" | "director">) => (c.structure === "direct" ? [] : [c.coordinator, c.structure === "director" ? c.director : undefined].filter((x) => x !== undefined));
+/** Which AI an employee uses for this work. What comes out of the database never goes to DeepSeek. */
+export function aiFor(c: Company, employee: string, data?: boolean): Ai {
+  const ai = leaders(c).includes(employee) ? c.leadAi : c.ai;
+  return data && ai === "deepseek" ? "claude" : ai;
 }
 export const canTalk = (c: Company, a: string, b: string) =>
   links(c).some(([x, y]) => (x === a && y === b) || (x === b && y === a));

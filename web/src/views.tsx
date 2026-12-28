@@ -1,6 +1,6 @@
 // The screens of a company.
 import { useEffect, useState } from "react";
-import { costOf, FORUM_READ, inbox, links, overLimit, ruleFrom, rulesFor, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
+import { costOf, FORUM_READ, inbox, leaders, links, overLimit, ruleFrom, rulesFor, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
 import { call, useOffice } from "./api.ts";
 import { OrgChart, STRUCTURES } from "./chart.tsx";
 import { DatabaseSettings } from "./database.tsx";
@@ -242,7 +242,8 @@ export function Forum({ id }: { id?: string }) {
 
 export function Settings({ practice, id, onKey }: { practice: boolean; id: string; onKey: () => void }) {
   const { c, act, recording, recorded } = useOffice();
-  const [s, set] = useState({ name: c.name, about: c.about, language: c.language, dailyLimitUsd: c.dailyLimitUsd, approveRules: c.approveRules, ai: c.ai });
+  const [s, set] = useState({ name: c.name, about: c.about, language: c.language, dailyLimitUsd: c.dailyLimitUsd, approveRules: c.approveRules, ai: c.ai, leadAi: c.leadAi });
+  const lead = leaders(c);
   const [saved, setSaved] = useState(false);
   const change = (x: Partial<typeof s>) => { set({ ...s, ...x }); setSaved(false); };
   return (
@@ -255,12 +256,14 @@ export function Settings({ practice, id, onKey }: { practice: boolean; id: strin
         <Field label="Most to spend in a day (US$)" hint="No work starts if it could pass this limit. Costs are estimates, so also set a limit in the Claude Console."><input type="number" min={0.1} max={100} step={0.1} required value={s.dailyLimitUsd} onChange={(e) => change({ dailyLimitUsd: +e.target.value })} /></Field>
         <Choice label="When an employee’s message could be a rule" value={s.approveRules ? "ask" : "auto"} onChange={(v) => change({ approveRules: v === "ask" })}
           options={[["ask", "I decide", "You press “Make this a rule” on the message."], ["auto", "Use it right away", "The team learns faster, but a bad rule can spread before you see it."]]} />
-        <Choice label="Which AI does the work" value={s.ai} onChange={(ai) => change({ ai })}
-          options={[["claude", "Claude Sonnet", "The best work, at a higher price."], ["deepseek", "DeepSeek", "About 7 to 17 times cheaper for each word. It doesn’t promise to keep what you send out of its training. Jobs that read your database stay on Claude, but a colleague on DeepSeek can still read their reports."]]} />
+        <Choice label={lead.length ? "Which AI the employees use" : "Which AI does the work"} value={s.ai} onChange={(ai) => change({ ai })}
+          options={[["claude", "Claude Sonnet", "Better work, at a higher price."], ["deepseek", "DeepSeek", "About 7 to 17 times cheaper than Sonnet for each word. It doesn’t promise to keep what you send out of its training. Jobs that read your database stay on Claude, but a colleague on DeepSeek can still read their reports."]]} />
+        {lead.length > 0 && <Choice label={`Which AI ${lead.map((e) => nameOf(c, e)).join(" and ")} ${lead.length > 1 ? "use" : "uses"} to lead the team`} value={s.leadAi} onChange={(leadAi) => change({ leadAi })}
+          options={[["claude", "Claude Sonnet", "Plans the day and checks everyone’s work well. A good balance."], ["opus", "Claude Opus", "The strongest, at twice the price of Sonnet."], ["deepseek", "DeepSeek", "The cheapest."]]} />}
         <div className="row"><button className="btn main">Save</button>{saved && <span role="status">Saved</span>}</div>
       </form>
       {!practice && <><h3>Keys</h3><p className="soft">They’re kept in a file on this computer and never shown here.</p><KeyForm onSaved={onKey} />
-        <KeyForm ai="deepseek" onSaved={onKey} /><p className="soft">DeepSeek is optional. Create its key on the <a href="https://platform.deepseek.com" target="_blank" rel="noreferrer">DeepSeek platform</a> and add a few dollars there.</p></>}
+        <KeyForm ai="deepseek" onSaved={onKey} /><p className="soft">Without a DeepSeek key, everyone uses Claude Sonnet. Create one on the <a href="https://platform.deepseek.com" target="_blank" rel="noreferrer">DeepSeek platform</a> and add a small credit there.</p></>}
       <DatabaseSettings id={id} />
       <h3>Record a day</h3>
       <p className="soft">Records everything your team does, so other people can replay it on a web page without spending anything. The page would show your company’s description, rules and work.{c.database && " That includes reports about your database."}</p>

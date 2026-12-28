@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import { AIS, canTalk, clock, DEPTHS, FORUM_READ, rulesFor, type Ai, type Company, type Decision, type Depth, type Handoff, type Run, type SendBack } from "../shared/model.ts";
+import { AIS, canTalk, clock, DEPTHS, FORUM_READ, leaders, rulesFor, type Ai, type Company, type Decision, type Depth, type Handoff, type Run, type SendBack } from "../shared/model.ts";
 
 export type Answer = {
   status: "done" | "check" | "question"; question: string; work: string; decisions: Decision[]; handoffs: Handoff[];
@@ -130,8 +130,7 @@ function databaseFor(c: Company) {
 
 /** A fresh piece of research can go as deep as it needs. Leading the team, joining results and corrections need much less. */
 export function webFor(c: Company, run: Run) {
-  const leads = c.structure !== "direct" && [c.coordinator, c.director].includes(run.employee);
-  return { most: run.trigger.wrapUp ? 1 : leads || run.redo ? 2 : Infinity };
+  return { most: run.trigger.wrapUp ? 1 : leaders(c).includes(run.employee) || run.redo ? 2 : Infinity };
 }
 
 const problems: Record<string, string> = {
@@ -140,8 +139,8 @@ const problems: Record<string, string> = {
   error_max_structured_output_retries: "The answer came back in a form the app couldn't read. Trying again usually helps.",
 };
 export const explain = (error: string, ai: Ai = "claude") =>
-  /authenti|signed in|log ?in|api key/i.test(error) ? (ai === "claude" ? "The app couldn't sign in to Claude. Check your Anthropic key in Settings." : "The app couldn't sign in to DeepSeek. Check your DeepSeek key in Settings.")
-    : /credit balance|billing|insufficient balance/i.test(error) ? (ai === "claude" ? "Your Anthropic account has no credit left. Add some in the Claude Console." : "Your DeepSeek account has no credit left. Add some on the DeepSeek platform.")
+  /authenti|signed in|log ?in|api key/i.test(error) ? (ai !== "deepseek" ? "The app couldn't sign in to Claude. Check your Anthropic key in Settings." : "The app couldn't sign in to DeepSeek. Check your DeepSeek key in Settings.")
+    : /credit balance|billing|insufficient balance/i.test(error) ? (ai !== "deepseek" ? "Your Anthropic account has no credit left. Add some in the Claude Console." : "Your DeepSeek account has no credit left. Add some on the DeepSeek platform.")
       : error;
 
 /** US$ per million tokens, from https://api-docs.deepseek.com/quick_start/pricing (December 2026). Busy hours cost double. Searches are free. */

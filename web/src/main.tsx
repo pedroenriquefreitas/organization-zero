@@ -1,7 +1,7 @@
 import "@fontsource-variable/onest";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { inbox, spentToday, toRead, type Company } from "../../shared/model.ts";
+import { aiFor, inbox, spentToday, toRead, type Company } from "../../shared/model.ts";
 import { call, OfficeContext, useCompany, useNow, type Home, type Office } from "./api.ts";
 import { Picker } from "./picker.tsx";
 import { Dialog, usd } from "./parts.tsx";
@@ -66,11 +66,14 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
   const unread = latest.filter((at) => at > seen).length;
   const message = problem || error;
   const alert = message && <div className="toast" role="alert"><span>{message}</span>{problem && <button className="x" onClick={() => setProblem("")} aria-label="Dismiss">×</button>}</div>;
+  const deepseek = company?.employees.some((e) => aiFor(company, e.id) === "deepseek");
+  const claude = !(home.deepseek && company?.employees.every((e) => aiFor(company, e.id) === "deepseek"));
   if (!office) return <main className="empty">{alert || <p className="soft">Opening</p>}{error && <button className="btn" onClick={() => { location.hash = ""; }}>See all companies</button>}</main>;
   return (
     <>
       {home.practice && <p className="strip">Practice mode. The work is made up, and nothing costs money.</p>}
-      {!(company?.ai === "deepseek" ? home.deepseek : home.connected) && <p className="strip">Your team can’t work yet. <button className="link" onClick={() => open("settings")}>Add your {company?.ai === "deepseek" ? "DeepSeek" : "Anthropic"} key</button></p>}
+      {claude && !home.connected ? <p className="strip">Your team can’t work yet. <button className="link" onClick={() => open("settings")}>Add your Anthropic key</button></p>
+        : deepseek && !home.deepseek && <p className="strip">Everyone uses Claude Sonnet for now, which costs more. <button className="link" onClick={() => open("settings")}>Add your DeepSeek key</button></p>}
       <Shell office={office} view={view} item={item} id={id} practice={home.practice} onKey={reload}
         left={<Picker home={home} id={id} name={company!.name} onPick={(x) => { location.hash = x; reload(); }} />} unread={unread}
         right={<button className="link" aria-current={view === "settings" ? "page" : undefined} onClick={() => open("settings")}>Settings</button>} />

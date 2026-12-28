@@ -1,8 +1,8 @@
 // Runs a company: who works on what, when to stop for the person, and what happens after each answer.
 import type { Desk } from "./database.ts";
 import {
-  canTalk, clock, overLimit, readCompany, ruleFrom, rulesFor, slug, titleFrom, writeCard,
-  type Company, type Database, type Employee, type Job, type Post, type Rule, type Run, type Settings, type Trigger,
+  aiFor, AIS, canTalk, clock, overLimit, readCompany, ruleFrom, rulesFor, slug, titleFrom, writeCard,
+  type Ai, type Company, type Database, type Employee, type Job, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { AgentError, answerSchema, promptFor, systemFor, webFor, type Answer, type Brain } from "./agent.ts";
 import { Folder } from "./folder.ts";
@@ -137,8 +137,7 @@ export class Office {
     // Keep the rules exactly as the employee saw them, so "why" stays true after a rule changes.
     const given = rulesFor(c, run.employee).map(({ number, text }) => ({ number, text }));
     run.rules = given;
-    // What comes out of the database only goes to Claude.
-    run.ai = run.data ? "claude" : c.ai;
+    run.ai = ready(aiFor(c, run.employee, run.data));
     this.save(run);
     // The connection opens with the first question, and closes when the work ends.
     let desk: Promise<Desk> | undefined;
@@ -290,7 +289,7 @@ export class Office {
     const text = { type: "string" };
     try {
       const { value } = await this.brain({
-        ai: this.company().ai, effort: "low", maxCostUsd: 0.02,
+        ai: ready(this.company().ai), effort: "low", maxCostUsd: 0.02,
         system: "You name jobs in a small company. You only name them, and never do them.",
         prompt: `Someone wrote this job for an employee:\n\n${job.instructions}\n\nWrite both answers in the language the job is written in.`,
         schema: { type: "object", additionalProperties: false, required: ["title", "needs"], properties: {
@@ -406,6 +405,8 @@ export class Office {
   }
 }
 
+/** Without a key for DeepSeek, the work goes to Claude Sonnet. */
+const ready = (ai: Ai): Ai => (ai === "deepseek" && !process.env.DEEPSEEK_API_KEY ? "claude" : ai);
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const money = (v: unknown, message: string) => {
   const n = Number(v);
@@ -441,6 +442,6 @@ export function cleanSettings(c: any, employees: { id: string }[]): Settings {
     name: need(str(c.name, 80), "Give the company a name."), timezone: c.timezone, language: str(c.language, 60) || "English",
     dailyLimitUsd: money(c.dailyLimitUsd, "The daily limit must be between US$0.01 and US$100."),
     structure, ...(has(c.coordinator) ? { coordinator: c.coordinator } : {}), ...(has(c.director) ? { director: c.director } : {}),
-    approveRules: c.approveRules !== false, ai: c.ai === "deepseek" ? "deepseek" : "claude",
+    approveRules: c.approveRules !== false, ai: c.ai in AIS ? c.ai : "deepseek", leadAi: c.leadAi in AIS ? c.leadAi : "claude",
   };
 }

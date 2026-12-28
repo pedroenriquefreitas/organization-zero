@@ -380,7 +380,10 @@ test("a job that reads the database gets only what is open, and never the web", 
   const f = (path: string, open: boolean) => ({ path, type: "string", open });
   o.do({ type: "record", on: true });
   o.folder.write("database.json", { name: "game", collections: [{ name: "users", count: 5, open: true, fields: [f("createdAt", true), f("email", false)] }, { name: "chats", count: 5, open: false, fields: [f("text", true)] }] });
-  o.do({ type: "saveCompany", changes: { ai: "deepseek" } });
+  assert.deepEqual([o.company().ai, o.company().leadAi], ["deepseek", "claude"], "what a company starts with");
+  const before = process.env.DEEPSEEK_API_KEY;
+  t.after(() => { if (before === undefined) delete process.env.DEEPSEEK_API_KEY; else process.env.DEEPSEEK_API_KEY = before; });
+  process.env.DEEPSEEK_API_KEY = "sk-made-up";
   o.do({ type: "run", job });
   await o.quiet();
   const run = o.company().runs[0];
@@ -393,4 +396,12 @@ test("a job that reads the database gets only what is open, and never the web", 
   o.do({ type: "run", job: "daily-matches" });
   await o.quiet();
   assert.equal(asked!.ai, "deepseek");
+  const plan = async () => { const id = o.do({ type: "run", job: "plan-the-day" }); await o.quiet(); return o.company().runs.find((r) => r.id === id)!.ai; };
+  assert.equal(await plan(), "claude", "the coordinator has its own choice");
+  o.do({ type: "saveCompany", changes: { leadAi: "opus" } });
+  assert.equal(await plan(), "opus");
+  o.do({ type: "saveCompany", changes: { structure: "direct" } });
+  assert.equal(await plan(), "deepseek", "nobody leads a team without a coordinator");
+  delete process.env.DEEPSEEK_API_KEY;
+  assert.equal(await plan(), "claude", "without a key, the team still works");
 });

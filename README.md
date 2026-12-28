@@ -15,7 +15,7 @@ npm install
 npm start
 ```
 
-On a Mac you can double-click `Start.command` instead. Open http://localhost:4000 and paste an Anthropic key from the [Claude Console](https://platform.claude.com) when the app asks for it.
+On a Mac you can double-click `Start.command` instead. Open http://localhost:4000 and paste an Anthropic key from the [Claude Console](https://platform.claude.com) when the app asks for it. Add a key from [DeepSeek](https://platform.deepseek.com) in Settings to make the work of the employees much cheaper.
 
 To look around first, without a key and without spending anything, run `npm run practice`. The work in practice mode is made up.
 
@@ -55,7 +55,7 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 - The database is read only. The app refuses an address whose user could change data, and accepts only questions that read. Fields that look personal start hidden, and the hidden ones are removed inside the database, before an employee's question runs. Each question stops after 10 seconds and brings back at most 60 rows.
 - A job that reads the database can't open the web, so your data can't leave through a search. What the employee reads is sent to Claude, like everything else it works with.
 - The address of the database stays in `.databases.json` on your computer, outside the company's folder.
-- You can choose DeepSeek for a company in Settings, which costs much less. It receives what those employees work with and doesn't promise to keep it out of its training. Jobs that read the database always use Claude, but their reports can reach colleagues who use DeepSeek.
+- Employees use DeepSeek, which costs much less, and the coordinator uses Claude Sonnet. You can change both in Settings. Without a DeepSeek key, everyone uses Sonnet. It receives what those employees work with and doesn't promise to keep it out of its training. Jobs that read the database always use Claude, but their reports can reach colleagues who use DeepSeek.
 - Each job stops around its cost limit, and no job starts if it could pass the daily limit. Costs are estimates, so also set a limit in the Claude Console, and add only a little credit at DeepSeek.
 - Agents can pass work along at most four times in a row before it stops.
 - The app only answers on your own computer. Your key stays in the `.env` file there.
