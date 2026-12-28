@@ -1,5 +1,5 @@
 // Runs a company: who works on what, when to stop for the person, and what happens after each answer.
-import { isPrivate, missing, toolName, type Connection } from "../shared/connections.ts";
+import { isPrivate, missing, toolName, type Connection, type Trouble } from "../shared/connections.ts";
 import type { Kit } from "./connections.ts";
 import type { Desk } from "./database.ts";
 import {
@@ -10,7 +10,12 @@ import { AgentError, answerSchema, promptFor, systemFor, webFor, type Answer, ty
 import { Folder } from "./folder.ts";
 
 /** A problem the person can understand and fix. */
-export class Refused extends Error {}
+export class Refused extends Error {
+  /** When a tool didn't connect: what it said, and what to check. */
+  trouble?: Trouble;
+  /** The tool answered, but didn't let the app in: because of the key, or because of what the key is allowed to do. */
+  denied?: "key" | "access";
+}
 
 /** Work passed from agent to agent stops here, so it can't go around forever. Each level of managers needs two steps more: down and back up. */
 const maxChain = (c: Company) => 4 + 2 * Math.max(0, levels(c) - (c.structure === "open" ? 1 : 2));
@@ -161,7 +166,7 @@ export class Office {
       // The tools open before the AI starts, so a tool that doesn't answer costs nothing.
       for (const id of run.uses ?? []) {
         const x = c.connections.find((x) => x.id === id)!;
-        try { kits.push(await need(this.openTool, "Tools can't be opened here.")(x)); } catch (e) { throw new Error(`${x.name}: ${e instanceof Error ? e.message : e}`); }
+        try { kits.push(await need(this.openTool, "Tools can't be opened here.")(x)); } catch (e) { throw new Error(`${x.name}: ${e instanceof Error ? e.message : e}${e instanceof Refused && e.trouble ? `${e.trouble.said ? ` Its answer: “${e.trouble.said}”.` : ""} Open Connections, choose ${x.name} and try the connection to see how to fix it.` : ""}`); }
       }
       if (signal.aborted) throw new Error("Stopped.");
       const { value, costUsd, searches } = await this.brain({

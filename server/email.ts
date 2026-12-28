@@ -2,7 +2,7 @@
 import { ImapFlow } from "imapflow";
 import PostalMime from "postal-mime";
 import type { Kit, Secret, ToolSource } from "./connections.ts";
-import { cut } from "./connections.ts";
+import { cut, helped, hide, trouble, words } from "./connections.ts";
 import { Refused } from "./office.ts";
 
 const MOST = 40; // Emails in one list.
@@ -33,10 +33,17 @@ export const plain = (html: string) => html.replace(/<(style|script|head|title)\
 /** Answers repeat everything that came before. Only the new part matters. */
 const fresh = (text: string) => text.replace(/\r/g, "").replace(/\n[ \t]*(On|Em|El) [^\n]{5,200}(\n[^\n]{0,100})?(wrote|escreveu|escribió):\s*\n[\s\S]*$/i, "\n[older messages left out]").split("\n").filter((l) => !/^\s*>/.test(l)).join("\n").replace(/[ \t\u200b\u200c\u034f\u00ad]+/g, " ").replace(/\n\s*\n\s*/g, "\n\n").trim();
 
-function explain(e: any, host: string): Refused {
+function explain(e: any, s: Secret & { host: string }): Refused {
   if (e instanceof Refused) return e;
   const text = `${e?.code} ${e?.message} ${e?.responseText ?? ""} ${e?.serverResponseCode ?? ""}`;
-  if (e?.authenticationFailed || /auth|credential|login/i.test(text)) return new Refused(`The inbox didn't accept this address and password. ${/gmail|google/.test(host) ? "Gmail needs an app password here, not your usual one." : "Many email companies need a separate app password for this."}`);
+  if (e?.authenticationFailed || /auth|credential|login/i.test(text)) {
+    const google = /gmail|google/.test(s.host), link = google ? "https://myaccount.google.com/apppasswords" : undefined;
+    return helped(trouble("The inbox didn't accept this address and password.", words(hide(String(e?.responseText ?? ""), s)), [
+      { text: google ? "Gmail needs an app password here, not your usual one." : "Many email companies need a separate app password for this, not your usual one.", link, when: /app(lication)?[- ](specific )?password/i },
+      ...(google ? [{ text: "Google deletes app passwords when you change your usual password. Then create a new one.", link }] : []),
+      { text: "With a company address, an administrator may have switched off app passwords, or reading mail from other apps (IMAP)." },
+    ])) as Refused;
+  }
   if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED/i.test(text)) return new Refused("There is no mail server at this address. Check it with your email company.");
   return new Refused("The mail server didn't answer as expected. Try again in a moment.");
 }
@@ -54,7 +61,7 @@ async function connect(s: Secret) {
     return client;
   } catch (e) {
     client.close();
-    throw explain(e, s.host);
+    throw explain(e, s);
   }
 }
 
@@ -101,7 +108,7 @@ export const email: ToolSource = {
       id: connection.id, name: connection.name, tools: TOOLS.filter((t) => on.includes(t.name)),
       async call(name, input) {
         if (!on.includes(name)) throw new Refused("This isn't switched on.");
-        try { return cut(await (name === "list_emails" ? list(input) : read(input)), 20_000); } catch (e) { throw explain(e, (secret as { host: string }).host); }
+        try { return cut(await (name === "list_emails" ? list(input) : read(input)), 20_000); } catch (e) { throw explain(e, secret as Secret & { host: string }); }
       },
       close: async () => { await client.logout().catch(() => client.close()); },
     };

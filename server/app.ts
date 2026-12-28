@@ -5,8 +5,8 @@ import { createServer, type IncomingMessage } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import { readCompany, slug, type Draft } from "../shared/model.ts";
 import type { Brain } from "./agent.ts";
-import type { Connection, Guide } from "../shared/connections.ts";
-import { fromForm, type Secret, type ToolSource } from "./connections.ts";
+import { serviceOf, type Connection, type Guide } from "../shared/connections.ts";
+import { fromForm, lookAround, type Secret, type ToolSource } from "./connections.ts";
 import { Addresses, cleanDatabase, type DataSource } from "./database.ts";
 import { Office, ready, Refused } from "./office.ts";
 import { createCompany } from "./onboarding.ts";
@@ -162,8 +162,8 @@ export function createApp(o: Options) {
           if (data.type === "connect" || data.type === "refresh") {
             const known = old && secrets.get(id)?.[old.id];
             if (data.type === "refresh" && !known) throw new Refused("The key is missing. Connect it again.");
-            const { connection, secret } = data.type === "refresh" ? { connection: old!, secret: known! } : fromForm(data);
-            const tools = await o.tools[connection.kind].look(secret, connection.id);
+            const { connection, secret: typed } = data.type === "refresh" ? { connection: old!, secret: known! } : fromForm(data);
+            const { secret, tools } = await lookAround(o.tools[connection.kind], typed, connection, office(id).company().guides.find((g) => g.id === connection.id)?.problems);
             // Nothing is kept until it worked. What the person switched on or off stays that way, and new things start switched off.
             const list = office(id).company().connections;
             const was = list.find((x) => x.id === connection.id);
@@ -171,7 +171,9 @@ export function createApp(o: Options) {
             secrets.set(id, { ...secrets.get(id), [now.id]: secret });
             save([...list.filter((x) => x.id !== now.id), now]);
             office(id).tick();
-            return send(200, { id: now.id });
+            // Said only when the tool was somewhere else than the person thought.
+            const place = secret !== typed && "url" in secret && "url" in typed && secret.url !== typed.url ? serviceOf(now.id)?.places?.find(([, url]) => url === secret.url)?.[0] : undefined;
+            return send(200, { id: now.id, ...(place ? { place } : {}) });
           }
           if (!old) throw new Refused("This isn't connected anymore.");
           if (data.type === "disconnect") {
@@ -213,7 +215,7 @@ export function createApp(o: Options) {
       res.end(content);
     } catch (e) {
       if (!(e instanceof Refused)) console.error(e);
-      send(e instanceof Refused ? 409 : 500, { error: e instanceof Error ? e.message : "Something went wrong." });
+      send(e instanceof Refused ? 409 : 500, { error: e instanceof Error ? e.message : "Something went wrong.", ...(e instanceof Refused && e.trouble ? { trouble: e.trouble } : {}) });
     }
   });
   server.on("close", () => clearInterval(timer));

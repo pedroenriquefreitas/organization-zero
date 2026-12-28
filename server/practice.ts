@@ -1,6 +1,6 @@
 // Practice mode: made-up answers instead of the AI. It's free, needs no key, and lets you try every screen.
 import { titleFrom } from "../shared/model.ts";
-import type { ToolSource } from "./connections.ts";
+import { trouble, type ToolSource } from "./connections.ts";
 import type { DataSource } from "./database.ts";
 import type { Brain } from "./agent.ts";
 import { EMAIL_LOOKUPS } from "./email.ts";
@@ -18,7 +18,8 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     const name = JSON.parse(prompt.match(/misspelled: (".*")/)![1]) as string;
     for (const [kind, text] of [["step", "Looking for the official page (practice)"], ["search", `${name} official MCP server`], ["read", "https://example.com/docs/mcp"], ["search", `${name} create API key`]]) { onActivity?.(kind as "step", text); await wait(1100); }
     return { costUsd: 0, value: { name, summary: `Practice example, no AI looked this up. In a real search, this says what employees can read in ${name}.`, url: "https://mcp.example.com/mcp", source: "https://example.com/docs/mcp",
-      keys: [{ label: "API key", header: "Authorization", prefix: "Bearer" }], steps: [{ text: `Open the settings of ${name} and choose API keys.`, link: "https://example.com/settings" }, { text: "Create a key that can only read.", link: "" }, { text: "Copy it and paste it here.", link: "" }] } };
+      keys: [{ label: "API key", header: "Authorization", prefix: "Bearer" }], steps: [{ text: `Open the settings of ${name} and choose API keys.`, link: "https://example.com/settings" }, { text: "Create a key that can only read.", link: "" }, { text: "Copy it and paste it here.", link: "" }],
+      problems: [{ text: `Practice: an administrator of ${name} may have to allow keys first.`, link: "https://example.com/admin" }, { text: "Practice: the key may have expired. Create a new one.", link: "" }] } };
   }
   if (!system.includes("Your name is")) {
     await wait(1500);
@@ -106,9 +107,13 @@ export const practiceData: DataSource = {
 
 /** A made-up tool or inbox, to try the screens. Any key works. */
 export const practiceTools: ToolSource = {
-  look: async (_, service) => service === "email" ? EMAIL_LOOKUPS : [
+  look: async (secret, service) => {
+    // To see what a refusal looks like, write "wrong" in the key.
+    if ("url" in secret && Object.values(secret.headers).some((v) => /wrong/.test(v))) throw Object.assign(trouble("It didn't allow this key to connect.", "Practice: Missing required capabilities to access MCP server.", [{ text: "Copy the whole key again." }]), { denied: "access" });
+    return service === "email" ? EMAIL_LOOKUPS : [
     { name: "read-data-schema", about: "Practice: see which events and properties exist", on: true }, { name: "execute-sql", about: "Practice: ask a question about the events", on: true },
     { name: "query-retention", about: "Practice: how many people come back", on: true }, { name: "query-funnel", about: "Practice: where people stop", on: false, heavy: true }, { name: "session-notes", about: "Practice: notes about visits", on: false, unsure: true },
-  ],
+    ];
+  },
   open: async (_, c) => ({ id: c.id, name: c.name, tools: c.tools.filter((t) => t.on).map((t) => ({ name: t.name, description: t.about, inputSchema: { type: "object" } })), call: async () => "Practice.", close: async () => {} }),
 };

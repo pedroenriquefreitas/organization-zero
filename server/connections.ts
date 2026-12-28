@@ -2,7 +2,7 @@
 // what may be used, and passes on only that. Employees never see a key, and never reach a tool by themselves.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { serviceOf, toolName, type Connection, type Lookup } from "../shared/connections.ts";
+import { serviceOf, toolName, type Connection, type Fix, type Lookup, type Trouble } from "../shared/connections.ts";
 import { slug } from "../shared/model.ts";
 import { Refused } from "./office.ts";
 
@@ -74,30 +74,76 @@ export function cleanUrl(text: string) {
 }
 
 /** Nothing the tool says may contain the key. */
-function hide(text: string, secret: Secret) {
-  const words = "url" in secret ? Object.values(secret.headers).flatMap((v) => [v, v.replace(/^Bearer /, "")]) : [secret.password];
+export function hide(text: string, secret: Secret) {
+  const words = "url" in secret ? Object.values(secret.headers).flatMap((v) => [v, v.replace(/^\w+ /, "")]) : [secret.password];
   return words.filter((w) => w.length > 5).reduce((s, w) => s.replaceAll(w, "[hidden]"), text);
 }
 
+/** The readable part of an answer, which can be plain text, a web page or JSON. */
+export function words(answer: string): string {
+  const inside = (v: any, deep = 0): string => {
+    if (typeof v === "string") return v;
+    if (!v || typeof v !== "object" || deep > 4) return "";
+    for (const k of ["message", "error_description", "detail", "error", "errors", "title", "reason"]) { const t = inside(v[k], deep + 1); if (t) return t; }
+    return Array.isArray(v) ? inside(v[0], deep + 1) : "";
+  };
+  let text = answer;
+  try { text = inside(JSON.parse(answer)); } catch {}
+  text = text.replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  return text.length > 300 ? `${text.slice(0, 300)}…` : text;
+}
+
+/** A refusal with the tool's own words and what to check. The app adds what it knows about this tool in helped(). */
+export function trouble(message: string, said: string, fixes: Fix[] = []): Refused {
+  return Object.assign(new Refused(message), { trouble: { said, tried: [], fixes } satisfies Trouble });
+}
+
+/** Puts what usually goes wrong with this tool first, and at the very top what fits the tool's own words. */
+export function helped(e: unknown, known: Fix[] = [], tried: string[] = []): unknown {
+  if (!(e instanceof Refused) || !e.trouble) return e;
+  const { said, fixes } = e.trouble;
+  const fits = (f: Fix) => !!said && !!f.when?.test(said);
+  const all = known.length ? known : fixes;
+  e.trouble = { said, tried, fixes: [...all.filter(fits), ...all.filter((f) => !fits(f))].map(({ text, link }) => ({ text, ...(link ? { link } : {}) })) };
+  return e;
+}
+
+const KEY_FIXES: Fix[] = [
+  { text: "Copy the whole key again, without spaces. Some tools show it only once, so you may need a new one." },
+  { text: "The key needs permission to read. Look at what it’s allowed to do where you created it.", when: /permission|scope|capabilit|forbidden/i },
+  { text: "In some tools an administrator first has to allow keys, or AI agents, for the whole company." },
+];
+
+/** Words of a tool that doesn't let the app in, for tools that say it without the usual code. */
+const REFUSED = /unauthori[sz]ed|forbidden|authenticat|permission|capabilit|(invalid|missing|expired|incorrect|wrong)\W+(api\W?)?(key|token|credential)|access denied/i;
+
 function explain(e: any, secret: Extract<Secret, { url: string }>): Refused {
   if (e instanceof Refused) return e;
-  const text = `${e?.name} ${e?.code} ${e?.message} ${e?.cause?.code ?? ""}`;
+  const code = typeof e?.code === "number" ? e.code : 0, raw = String(e?.message ?? "");
+  const answered = /Error POSTing to endpoint: /.test(raw);
+  // Only what the tool itself wrote. Its key is taken out before the text is cut, so no half of it stays.
+  const said = answered || (code < 0 && code !== -32000 && code !== -32001) ? words(hide(raw.replace(/^[\s\S]*?(Error POSTing to endpoint: |MCP error -?\d+: )/, ""), secret)) : "";
   const hasKey = Object.values(secret.headers).some(Boolean);
-  if (/\b(401|403)\b|Unauthorized|Forbidden/i.test(text)) {
-    return new Refused(hasKey ? "It didn't accept this key. Check that you copied all of it, and that it's allowed to read." : "It wants a key, or a sign-in in the browser. The app can only use a key for now. Look for “API key” or “token” in the settings of the tool.");
+  if (/Redirect .*not followed/.test(raw)) return trouble("This address sends the app on to another website. The app doesn't follow, so your key stays safe. Use the new address if you trust it.", said);
+  if (code === 401 || code === 403 || (REFUSED.test(said) && code < 500)) {
+    if (!hasKey) return trouble("It wants a key, or a sign-in in the browser. The app can only use a key for now. Look for “API key” or “token” in the settings of the tool.", said);
+    const access = code === 403 || (code !== 401 && /permission|capabilit/i.test(said));
+    return Object.assign(trouble(access ? "It didn't allow this key to connect." : "It didn't accept this key.", said, KEY_FIXES), { denied: access ? "access" as const : "key" as const });
   }
-  if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|fetch failed/i.test(text)) return new Refused("Nothing answered at this address. Check it, and your internet connection.");
-  if (/timed? ?out|abort/i.test(text)) return new Refused("It took too long to answer. Try again in a moment.");
-  if (/\b429\b/.test(text)) return new Refused("It says that there were too many requests. Try again later.");
-  return new Refused("This address answered, but not in the way the app needs. It should be the tool's MCP address.");
+  const text = `${e?.name} ${raw} ${e?.cause?.code ?? ""}`;
+  if (code === 429) return trouble("It says that there were too many requests. Try again later.", said);
+  if (code >= 500) return trouble(`The tool itself has a problem right now (code ${code}). Try again later.`, said);
+  if (!answered && /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|fetch failed/i.test(text)) return new Refused("Nothing answered at this address. Check it, and your internet connection.");
+  if (!answered && /timed? ?out|abort/i.test(text)) return new Refused("It took too long to answer. Try again in a moment.");
+  return trouble(`This address answered${code >= 400 ? ` with code ${code}` : ""}, but not in the way the app needs. It should be the tool's MCP address.`, said);
 }
 
 async function connect(secret: Extract<Secret, { url: string }>) {
   const url = cleanUrl(secret.url);
   const client = new Client({ name: "organization-zero", version: "1.0.0" });
   try {
-    // Without redirects, the key can only go to the address the person gave.
-    await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: secret.headers }, fetch: (u, init) => fetch(u, { ...init, redirect: "error" }) }), { timeout: WAIT });
+    // The key can only go to the website the person gave. "same-origin" never follows to another one.
+    await client.connect(new StreamableHTTPClientTransport(url, { requestInit: { headers: secret.headers }, redirectPolicy: "same-origin" }), { timeout: WAIT });
     const offered: Offered[] = [];
     let cursor: string | undefined;
     do {
@@ -112,13 +158,35 @@ async function connect(secret: Extract<Secret, { url: string }>) {
   }
 }
 
+/** For the employee, who sees only the message. */
+const spoken = (e: Refused) => (e.trouble?.said ? new Refused(`${e.message} It said: ${e.trouble.said}`) : e);
+
+/** The same tool can be in several places, such as Europe. When one doesn't know the key, the others of the same tool are asked too. */
+export async function lookAround(source: ToolSource, secret: Secret, connection: Omit<Connection, "tools">, known?: Fix[]): Promise<{ secret: Secret; tools: Lookup[] }> {
+  const s = serviceOf(connection.id), first = "url" in secret ? s?.places?.find(([, url]) => url === secret.url) : undefined;
+  const places = first ? [first, ...s!.places!.filter((p) => p !== first)] : [];
+  const tried: string[] = [];
+  let worst: unknown;
+  for (const place of places.length ? places : [undefined]) {
+    const now = place ? { ...secret, url: place[1] } as Secret : secret;
+    try { return { secret: now, tools: await source.look(now, connection.id) }; } catch (e) {
+      if (place) tried.push(place[0]);
+      // A place that knows the key and says what is missing explains more than one that doesn't know it.
+      const denied = e instanceof Refused ? e.denied : undefined;
+      if (!worst || (denied === "access" && (worst as Refused).denied !== "access")) worst = e;
+      if (tried.length < 2 && !denied) break;
+    }
+  }
+  throw helped(worst, s?.fixes ?? known, tried.length > 1 ? tried : []);
+}
+
 export const mcp: ToolSource = {
   async look(secret, service) {
     if (!("url" in secret)) throw new Refused("The address is missing.");
     const { client, offered } = await connect(secret);
     await client.close().catch(() => {});
     const list = choose(offered, service);
-    if (!list.length) throw new Refused(offered.length ? "This tool can only change things. The app needs something that reads." : "This tool didn't offer anything to read.");
+    if (!list.length) throw trouble(offered.length ? "This tool can only change things. The app needs something that reads." : "The key works, but this tool didn't offer anything to read.", "", KEY_FIXES.slice(1));
     return list;
   },
   async open(secret, connection) {
@@ -139,7 +207,7 @@ export const mcp: ToolSource = {
         let r: any;
         try { r = await client.callTool({ name, arguments: input }, undefined, { timeout: SLOW }); } catch (e: any) {
           // The tool's own words help the employee to correct the question.
-          throw typeof e?.code === "number" && e.code < 0 && e.code !== -32001 ? new Refused(cut(hide(e.message, secret), 600)) : explain(e, secret);
+          throw typeof e?.code === "number" && e.code < 0 && e.code !== -32001 ? new Refused(cut(hide(e.message, secret), 600)) : spoken(explain(e, secret));
         }
         const parts = (Array.isArray(r.content) ? r.content : []).map((x: any) => (x.type === "text" ? x.text : x.type === "resource" && x.resource?.text ? x.resource.text : `[${x.type}, left out]`));
         const text = hide(parts.join("\n").trim() || (r.structuredContent ? JSON.stringify(r.structuredContent) : "No results."), secret);
@@ -171,6 +239,7 @@ export function fromForm(d: any): { connection: Omit<Connection, "tools">; secre
   if (s?.kind === "mcp") {
     const extra = str(d.extra, 100);
     if (!key) throw new Refused(`Paste the key from ${s.name}.`);
+    if (s.starts && !key.startsWith(s.starts)) throw trouble(`This is another kind of key. The one the app needs begins with ${s.starts}.`, "", [{ text: s.steps![1][0], link: s.steps![1][1] }]);
     if (s.extra && !/^[\w-]+$/.test(extra)) throw new Refused(`${s.extra.label} is missing. ${s.extra.hint}`);
     const [, url] = s.places!.find(([name]) => name === d.place) ?? s.places![0];
     return { connection: { id: s.id, name: s.name, kind: "mcp" }, secret: { url: url.replace("{extra}", extra), headers: { ...s.headers, [s.header!]: s.header === "Authorization" ? `Bearer ${key}` : key } } };

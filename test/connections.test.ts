@@ -13,11 +13,11 @@ import { missing, ownSite, serviceNamed, type Connection } from "../shared/conne
 import { aiFor, readCompany } from "../shared/model.ts";
 import { agent, answerSchema, promptFor, systemFor, type Ask } from "../server/agent.ts";
 import { createApp } from "../server/app.ts";
-import { choose, cleanUrl, fromForm, mcp, type Kit } from "../server/connections.ts";
+import { choose, cleanUrl, fromForm, lookAround, mcp, trouble, words, type Kit } from "../server/connections.ts";
 import { email, isCode, plain } from "../server/email.ts";
 import { findGuide } from "../server/guide.ts";
 import { Folder } from "../server/folder.ts";
-import { Office } from "../server/office.ts";
+import { Office, Refused } from "../server/office.ts";
 import { practice, practiceData } from "../server/practice.ts";
 import { merge, promptForOwnAi, toolIds } from "../server/team.ts";
 import { pretendClaude, say, use } from "./pretend.ts";
@@ -38,6 +38,10 @@ async function pretendTool(t: TestContext) {
   };
   const server = createServer(async (req, res) => {
     if (req.url === "/moved") { res.writeHead(307, { location: "/mcp" }); return res.end(); }
+    if (req.url === "/away") { res.writeHead(307, { location: "https://elsewhere.invalid/mcp" }); return res.end(); }
+    if (req.url === "/no-role") { res.writeHead(403, { "content-type": "application/json" }); return res.end(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message: `Missing required capabilities to access MCP server. ${req.headers.authorization}` } })); }
+    if (req.url === "/polite-no") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify({ jsonrpc: "2.0", id: 0, error: { code: -32600, message: "Authentication required" } })); }
+    if (req.url === "/down") { res.writeHead(503, { "content-type": "text/html" }); return res.end("<html><head><title>x</title></head><body><h1>Back soon</h1></body></html>"); }
     if (req.headers.authorization !== `Bearer ${KEY}`) { res.writeHead(401); return res.end("no"); }
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     await make().connect(transport);
@@ -64,7 +68,40 @@ test("a tool with an address: only what reads is offered, and the key stays with
   assert.ok(!calls.includes("delete-player"));
   await assert.rejects(mcp.look({ url, headers: { Authorization: "Bearer wrong-key" } }), /didn't accept this key/);
   await assert.rejects(mcp.look({ url, headers: {} }), /wants a key/);
-  await assert.rejects(mcp.look({ ...secret, url: url.replace("/mcp", "/moved") }), /answer/, "a key never follows to another address");
+  assert.equal((await mcp.look({ ...secret, url: url.replace("/mcp", "/moved") })).length, 3, "another page of the same website is fine");
+  await assert.rejects(mcp.look({ ...secret, url: url.replace("/mcp", "/away") }), /another website/, "a key never follows to another website");
+});
+
+test("when a tool refuses, its own words are shown without the key, and what fits them comes first", { timeout: 20000 }, async (t) => {
+  const { url } = await pretendTool(t);
+  const at = (path: string) => ({ url: url.replace("/mcp", path), headers: { Authorization: `Bearer ${KEY}` } });
+  const fail = (path: string, id = "x", known?: Parameters<typeof lookAround>[3]) => lookAround(mcp, at(path), { id, name: "X", kind: "mcp" }, known).then(() => assert.fail(), (e: Refused) => e);
+  const role = await fail("/no-role", "new-relic");
+  assert.deepEqual([role.message, role.trouble!.said], ["It didn't allow this key to connect.", "Missing required capabilities to access MCP server. [hidden]"]);
+  assert.match(role.trouble!.fixes[0].text, /Organization Read Only/);
+  assert.equal(role.trouble!.fixes.length, 3);
+  const polite = await fail("/polite-no", "new-relic");
+  assert.deepEqual([polite.denied, polite.trouble!.said], ["key", "Authentication required"]);
+  assert.match(polite.trouble!.fixes[0].text, /not copied completely/);
+  const down = await fail("/down");
+  assert.match(down.message, /code 503/);
+  assert.deepEqual([down.trouble!.said, down.trouble!.fixes], ["Back soon", []]);
+  assert.deepEqual((await fail("/no-role", "x", [{ text: "From the guide" }])).trouble!.fixes, [{ text: "From the guide" }]);
+  assert.match((await fail("/no-role")).trouble!.fixes[0].text, /permission to read/, "a tool nobody described still gets general advice");
+  assert.deepEqual(["", "{}", '{"errors":[{"message":"No <b>way</b>"}]}', "plain"].map(words), ["", "", "No way", "plain"]);
+});
+
+test("a key from another region is found on the tool's own addresses, and nowhere else", async () => {
+  const asked: string[] = [];
+  const source = (yes: string, how: "key" | "" = "key") => ({ ...mcp, look: async (s: any) => { asked.push(new URL(s.url).hostname); if (s.url.includes(yes)) return []; throw Object.assign(trouble("No.", ""), { denied: how || undefined }); } });
+  const f = fromForm({ service: "new-relic", place: "United States", key: "NRAK-1" });
+  assert.match(((await lookAround(source(".eu."), f.secret, f.connection)).secret as any).url, /mcp\.eu\.newrelic\.com/);
+  assert.deepEqual(asked.splice(0), ["mcp.newrelic.com", "mcp.eu.newrelic.com"]);
+  await assert.rejects(lookAround(source("nowhere"), f.secret, f.connection), (e: Refused) => { assert.deepEqual(e.trouble!.tried, ["United States", "Europe", "Japan"]); return true; });
+  assert.equal(asked.splice(0).length, 3);
+  await assert.rejects(lookAround(source("nowhere", ""), f.secret, f.connection));
+  assert.equal(asked.splice(0).length, 1, "a tool that is down isn't asked everywhere");
+  assert.throws(() => fromForm({ service: "new-relic", key: "NRAL-license" }), /begins with NRAK-/);
 });
 
 test("what starts switched on is useful and small", () => {
@@ -175,6 +212,7 @@ test("connecting in the app: the key goes to a private file, and never to the sc
   const file = () => readFileSync(join(dir, ".connections.json"), "utf8");
   await post("/do", { type: "record", on: true });
   const wrong = await post("/connection", { type: "connect", name: "Our numbers", url: tool, key: "wrong" });
+  assert.match(wrong.body, /"trouble":\{"said":"no","tried":\[\],"fixes":\[\{/);
   assert.deepEqual([wrong.status, existsSync(join(dir, ".connections.json")), (await company()).connections], [409, false, []]);
   assert.deepEqual(await post("/connection", { type: "connect", name: "Our numbers", url: tool, key: KEY }), { status: 200, body: '{"id":"our-numbers"}' });
   assert.match(file(), /very-secret/);
@@ -200,6 +238,7 @@ test("a tool the app doesn't know: an agent finds the steps, and the app decides
   const find = (over: object, read = ["https://support.zendesk.invalid/mcp"]) => findGuide(async (a) => { asked = a; read.forEach((r) => a.onActivity!("read", r)); return { value: { ...good, ...over }, costUsd: 0 }; }, "zen desk", { ai: "deepseek", language: "English" });
   const g = await find({});
   assert.deepEqual([g.id, g.name, g.site, g.answers, g.steps[1].link], ["zen-desk", "Zendesk", "same", "unknown", ""]);
+  assert.deepEqual([g.problems, (await find({ problems: [{ text: "Ask an admin", link: "javascript:x" }, { text: "" }] })).problems], [[], [{ text: "Ask an admin", link: "" }]]);
   assert.deepEqual([asked!.web, asked!.data, asked!.kits, asked!.maxCostUsd, asked!.ai], [{ most: 4 }, undefined, undefined, 0.15, "deepseek"]);
   assert.equal((await find({ url: "https://mcp.zendesk-mcp.invalid/x" })).site, "other", "a name that only looks similar");
   assert.equal((await find({}, [])).site, "other", "the agent never opened the page it names");

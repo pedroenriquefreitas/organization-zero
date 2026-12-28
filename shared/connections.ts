@@ -15,7 +15,12 @@ export type Service = {
   /** With these headers or this address, the service itself refuses every change. */ readOnly?: boolean;
   /** Which lookups start switched on, the most useful first. */ first?: string[];
   key?: string; steps?: [text: string, link?: string][];
+  /** How a right key begins, when the tool says so. */ starts?: string;
+  /** Why it usually doesn't connect, the most likely first. One whose words are in the tool's own answer goes to the top. */ fixes?: Fix[];
 };
+export type Fix = { text: string; link?: string; when?: RegExp };
+/** Why a tool didn't connect: its own words, the places the app tried, and what to check, in order. */
+export type Trouble = { said: string; tried: string[]; fixes: { text: string; link?: string }[] };
 export const SERVICES: Service[] = [
   {
     id: "posthog", name: "PostHog", kind: "mcp", what: "How people use your product", also: /^post ?(hog+|hawk|hug|hock?|hoc)s?$/,
@@ -23,11 +28,20 @@ export const SERVICES: Service[] = [
     headers: { "x-posthog-read-only": "true", "x-posthog-mcp-mode": "tools" }, readOnly: true,
     first: ["read-data-schema", "execute-sql", "insights-list", "insight-query", "query-retention", "query-trends"],
     key: "phx_…", steps: [["In PostHog, open the settings of your account and choose Personal API keys.", "https://app.posthog.com/settings/user-api-keys"], ["Create a key. Choose the preset called MCP Server, and only the project your employees should read."], ["Copy the key and paste it here."]],
+    fixes: [
+      { text: "The key must be a personal API key made with the preset called MCP Server. The project key that your website uses doesn’t work here.", link: "https://app.posthog.com/settings/user-api-keys", when: /scope|personal api key/i },
+      { text: "The key must include the project your employees should read.", link: "https://app.posthog.com/settings/user-api-keys", when: /project|organi[sz]ation/i },
+    ],
   }, {
     id: "new-relic", name: "New Relic", kind: "mcp", what: "Errors, speed and health of your product", also: /^new ?relic$/,
     places: [["United States", "https://mcp.newrelic.com/mcp/"], ["Europe", "https://mcp.eu.newrelic.com/mcp/"], ["Japan", "https://mcp.jp.newrelic.com/mcp/"]], header: "api-key", readOnly: true,
-    first: ["list_available_new_relic_accounts", "execute_nrql_query", "natural_language_to_nrql_query", "list_recent_issues", "analyze_golden_metrics", "get_error_statistics"],
-    key: "NRAK-…", steps: [["In New Relic, an administrator first allows API keys in the settings of the New Relic MCP Server.", "https://docs.newrelic.com/docs/agentic-ai/mcp/setup/"], ["Open API keys and create one of the type User.", "https://one.newrelic.com/api-keys"], ["Copy the key and paste it here. Choose where your data is: Europe if your New Relic address has “eu” in it."]],
+    first: ["list_available_new_relic_accounts", "execute_nrql_query", "list_recent_issues", "analyze_golden_metrics", "get_error_statistics"],
+    key: "NRAK-…", steps: [["In New Relic, an administrator opens Administration, then Feature Control, and switches on New Relic MCP Server and the smaller switch API Keys below it.", "https://docs.newrelic.com/docs/accounts/accounts-billing/new-relic-one-user-management/feature-control-manager/"], ["Open API keys and create one of the type User.", "https://one.newrelic.com/api-keys"], ["Copy the key and paste it here. Choose where your data is: Europe if your New Relic address has “eu” in it."]],
+    starts: "NRAK-", fixes: [
+      { text: "API keys may be switched off for the New Relic MCP Server. An administrator opens Administration, then Feature Control, and switches on New Relic MCP Server and the smaller switch API Keys below it.", link: "https://docs.newrelic.com/docs/accounts/accounts-billing/new-relic-one-user-management/feature-control-manager/", when: /disabled|not enabled|feature/i },
+      { text: "The person who made the key may not be allowed to use the MCP server. An administrator adds them to a group with a role for the whole organization, such as Organization Read Only.", link: "https://docs.newrelic.com/docs/accounts/accounts-billing/new-relic-one-user-management/user-management-concepts/", when: /capabilit|permission/i },
+      { text: "The key may be deleted, or not copied completely. Create a new one of the type User.", link: "https://one.newrelic.com/api-keys", when: /authentication required|invalid|expired/i },
+    ],
   }, {
     id: "email", name: "Email", kind: "email", what: "An inbox, at Gmail, iCloud, Yahoo and others", also: /^(g ?mail|google mail|e ?mails?|inbox|outlook|hotmail|icloud mail|yahoo mail|imap|mailbox|support (e ?mail|inbox))$/,
   }, {
@@ -37,16 +51,28 @@ export const SERVICES: Service[] = [
     places: [["Supabase", "https://mcp.supabase.com/mcp?read_only=true&features=database&project_ref={extra}"]], extra: { label: "Project ID", hint: "In Supabase, under Project Settings, General." }, header: "Authorization", readOnly: true,
     first: ["list_tables", "execute_sql"],
     key: "sbp_…", steps: [["In Supabase, open the access tokens of your account and create one.", "https://supabase.com/dashboard/account/tokens"], ["Copy the token and paste it here, with the ID of your project."]],
+    fixes: [
+      { text: "The key must be an access token of your account. It begins with sbp_. The keys of the project itself don’t work here.", link: "https://supabase.com/dashboard/account/tokens" },
+      { text: "The project ID must be of a project this account can open. You find it under Project Settings, General.", link: "https://supabase.com/dashboard/project/_/settings/general", when: /project/i },
+    ],
   }, {
     id: "neon", name: "Neon", kind: "mcp", what: "A Postgres database at Neon",
     places: [["Neon", "https://mcp.neon.tech/mcp?readonly=true&category=querying&category=schema&projectId={extra}"]], extra: { label: "Project ID", hint: "In Neon, under the settings of the project." }, header: "Authorization", readOnly: true,
     first: ["get_database_tables", "describe_table_schema", "run_sql"],
     key: "napi_…", steps: [["In Neon, create an API key.", "https://console.neon.tech/app/settings?modal=create_api_key"], ["Copy the key and paste it here, with the ID of your project."]],
+    fixes: [
+      { text: "The key may be deleted, or not copied completely. Create a new one.", link: "https://console.neon.tech/app/settings?modal=create_api_key" },
+      { text: "The project ID must be of a project this key can open. You find it under the settings of the project.", link: "https://console.neon.tech/app/projects", when: /project/i },
+    ],
   }, {
     id: "github", name: "GitHub", kind: "mcp", what: "Issues, code and what your team shipped", also: /^git ?hub( issues)?$/,
     places: [["GitHub", "https://api.githubcopilot.com/mcp/readonly"]], header: "Authorization", readOnly: true,
     first: ["list_issues", "search_issues", "list_pull_requests", "list_commits", "get_file_contents"],
     key: "github_pat_…", steps: [["In GitHub, create a fine-grained token that can only read, for the repositories your employees need.", "https://github.com/settings/personal-access-tokens/new"], ["Copy the token and paste it here."]],
+    fixes: [
+      { text: "The token may be expired, or not copied completely. Look at its date, or create a new one.", link: "https://github.com/settings/personal-access-tokens" },
+      { text: "If the repositories belong to an organization, one of its owners may have to approve the token first.", link: "https://github.com/settings/personal-access-tokens", when: /organi[sz]ation|resource not accessible|approv/i },
+    ],
   },
 ];
 export const serviceOf = (id: string) => SERVICES.find((s) => s.id === id);
@@ -67,6 +93,7 @@ export type Guide = {
   url: string; /** The page that says so. */ source: string;
   keys: { label: string; header: string; prefix: string }[];
   /** same: the address is on the tool's own website. The person is warned about any other. */
+  /** What usually goes wrong. Older guides don't have it. */ problems?: { text: string; link: string }[];
   site: "same" | "other"; /** What happened when the app tried the address, without a key. */ answers: "yes" | "no" | "unknown";
 };
 /** The part of an address that somebody owns, such as "notion" in mcp.notion.com. */

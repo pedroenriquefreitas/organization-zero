@@ -1,6 +1,6 @@
 // Connecting the tools a company already uses. The person only needs to know the name of the tool.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { MAIL, missing, serviceNamed, serviceOf, SERVICES, toolName, toolsOf, type Connection, type Guide, type Service } from "../../shared/connections.ts";
+import { MAIL, missing, serviceNamed, serviceOf, SERVICES, toolName, toolsOf, type Connection, type Guide, type Service, type Trouble } from "../../shared/connections.ts";
 import type { Company, Job } from "../../shared/model.ts";
 import { call, stream, useOffice } from "./api.ts";
 import { DatabaseSettings } from "./database.tsx";
@@ -57,11 +57,11 @@ export function Connections({ id, item }: { id: string; item?: string }) {
     if (s) setShown(choose(s)); else if (saved) setShown({ guide: saved }); else setName(toolName(c, item));
   }, [item]);
   const close = () => { setShown(undefined); if (item) open("connections"); };
-  const connected = (id: string, name: string) => {
+  const connected = (id: string, name: string, place?: string) => {
     close();
     const jobs = c.jobs.filter((j) => j.uses?.includes(id) && missing(c, j).every((x) => x === id));
     const more = [...new Set(c.jobs.filter((j) => j.uses?.includes(id)).flatMap((j) => missing(c, j)))].filter((x) => x !== id);
-    setDone(`${name} is connected. ${jobs.length ? `${listed(jobs.map((j) => `“${j.title}”`))} can start now.` : more.length ? `Next, connect ${listed(more.map((x) => toolName(c, x)))}.` : "Choose it in a job, and the employee can read it."}`);
+    setDone(`${name} is connected.${place ? ` Your data is in ${place}, so the app chose that.` : ""} ${jobs.length ? `${listed(jobs.map((j) => `“${j.title}”`))} can start now.` : more.length ? `Next, connect ${listed(more.map((x) => toolName(c, x)))}.` : "Choose it in a job, and the employee can read it."}`);
   };
   const again = (x: Connection) => { const s = serviceOf(x.id), g = c.guides.find((g) => g.id === x.id); return s ? { service: s } : g ? { guide: g } : { manual: true as const }; };
   const tiles = SERVICES.filter((s) => (s.kind === "database" ? !c.database : !c.connections.some((x) => x.id === s.id)));
@@ -104,11 +104,11 @@ export function Connections({ id, item }: { id: string; item?: string }) {
 const choose = (s: Service): Open => (s.kind === "database" ? { database: true } : { service: s });
 
 /** The steps and the form in one place, for a ready-made tool, one an agent looked up, or an address the person has. */
-function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { service: Service } | { guide: Guide } | { manual: true }; onClose: () => void; onDone: (id: string, name: string) => void; onSearch: (name: string) => void }) {
+function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { service: Service } | { guide: Guide } | { manual: true }; onClose: () => void; onDone: (id: string, name: string, place?: string) => void; onSearch: (name: string) => void }) {
   const s = "service" in what ? what.service : undefined, g = "guide" in what ? what.guide : undefined;
   const [f, set] = useState<Record<string, string>>({ place: s?.places?.[0][0] ?? "" });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Failure>();
   const typed = (key: string) => ({ value: f[key] ?? "", onChange: (e: { target: { value: string } }) => set({ ...f, [key]: e.target.value }) });
   const secret = { type: "password", autoComplete: "off", required: true } as const;
   const blanks = [...(g?.url ?? "").matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
@@ -118,11 +118,11 @@ function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { 
   const mailKnown = !!MAIL[(f.user ?? "").split("@")[1]?.trim().toLowerCase()];
   const send = async (e: FormEvent) => {
     e.preventDefault();
-    setBusy(true); setError("");
+    setBusy(true); setError(undefined);
     try {
-      const { id: made } = await call(`companies/${id}/connection`, { type: "connect", ...(s ? { service: s.id, ...f, host } : g ? { id: g.id, name: g.name, url, keys: g.keys.map((k, i) => ({ ...k, value: f[`key-${i}`] })) } : f) });
-      onDone(made, name || f.name);
-    } catch (x) { setError((x as Error).message); }
+      const { id: made, place } = await call(`companies/${id}/connection`, { type: "connect", ...(s ? { service: s.id, ...f, host } : g ? { id: g.id, name: g.name, url, keys: g.keys.map((k, i) => ({ ...k, value: f[`key-${i}`] })) } : f) });
+      onDone(made, name || f.name, place);
+    } catch (x) { setError(x as Failure); }
     setBusy(false);
   };
   const steps: [string, string?][] = s?.steps ?? g?.steps.map((x): [string, string?] => [x.text, x.link]) ?? [];
@@ -149,7 +149,7 @@ function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { 
           <Field label="Address"><input required type="url" placeholder="https://mcp.example.com/mcp" {...typed("url")} /></Field>
           <Field label="Key" hint="Leave it empty if the tool doesn’t need one."><input type="password" autoComplete="off" {...typed("key")} /></Field>
           <details className="more"><summary>The key goes in another header</summary><div><Field label="Name of the header"><input placeholder="Authorization" {...typed("header")} /></Field></div></details></>}
-        {error && <p className="banner" role="alert">{error}</p>}
+        {error && <Failed e={error} />}
         {(!g || g.url) && <><div className="row"><button className="btn main" disabled={busy}>{busy ? "Trying it" : "Connect"}</button>{g && <Again g={g} onSearch={onSearch} />}</div>
           <p className="soft">The app tries it right away and tells you if it worked. The key stays on this computer. What employees read is sent to Claude, never to DeepSeek.</p></>}
         {g && !g.url && <Again g={g} onSearch={onSearch} />}
@@ -173,10 +173,10 @@ function Choose({ id, x, onAgain, onClose }: { id: string; x: Connection; onAgai
   const now = c.connections.find((y) => y.id === x.id) ?? x;
   const [on, setOn] = useState(now.tools.filter((t) => t.on).map((t) => t.name));
   const [filter, setFilter] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Failure>();
   const [busy, setBusy] = useState(false);
   const [sure, setSure] = useState(false);
-  const send = async (data: object, then?: () => void) => { setBusy(true); setError(""); try { await call(`companies/${id}/connection`, { id: x.id, ...data }); then?.(); } catch (e) { setError((e as Error).message); } setBusy(false); };
+  const send = async (data: object, then?: () => void) => { setBusy(true); setError(undefined); try { await call(`companies/${id}/connection`, { id: x.id, ...data }); then?.(); } catch (e) { setError(e as Failure); } setBusy(false); };
   const list = now.tools.filter((t) => `${t.name} ${t.about}`.toLowerCase().includes(filter.toLowerCase()));
   return (
     <Dialog title={x.name} wide onClose={onClose}>
@@ -185,10 +185,26 @@ function Choose({ id, x, onAgain, onClose }: { id: string; x: Connection; onAgai
       <ul className="lookups">{list.map((t) => (
         <li key={t.name}><label><input type="checkbox" checked={on.includes(t.name)} onChange={(e) => setOn(e.target.checked ? [...on, t.name] : on.filter((n) => n !== t.name))} />
           <span><b>{t.name.replace(/[_-]+/g, " ")}</b><small>{t.about}{t.unsure && <em> {x.name} doesn’t say if this only reads. Switch it on only if you’re sure.</em>}{t.heavy && <em> Makes jobs more expensive.</em>}</small></span></label></li>))}</ul>
-      {error && <p className="banner" role="alert">{error}</p>}
+      {error && <Failed e={error} />}
       <div className="row"><button className="btn main" disabled={busy || !on.length} onClick={() => send({ type: "tools", on }, onClose)}>Save</button>
         <button className="btn" disabled={busy} onClick={() => send({ type: "refresh" })}>{busy ? "Trying it" : "Try the connection"}</button><button className="btn" onClick={onAgain}>New key</button>
         <button className="btn quiet" disabled={busy} onClick={() => (sure ? send({ type: "disconnect" }, onClose) : setSure(true))}>{sure ? "Yes, disconnect it" : "Disconnect"}</button></div>
     </Dialog>
+  );
+}
+
+type Failure = Error & { trouble?: Trouble };
+/** What went wrong, in the tool's own words, and what to check. */
+function Failed({ e }: { e: Failure }) {
+  const t = e.trouble;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, [e]);
+  return (
+    <div className="failed" role="alert" ref={box}>
+      <b>{e.message}</b>
+      {t?.said && <p>Its answer: “{t.said}”</p>}
+      {t && t.tried.length > 1 && <p>The app tried {listed(t.tried)}.</p>}
+      {t && t.fixes.length > 0 && <><p>{t.fixes.length > 1 ? "What to check, the most likely first:" : "What to do:"}</p><Steps steps={t.fixes.map((f) => [f.text, f.link])} /></>}
+    </div>
   );
 }
