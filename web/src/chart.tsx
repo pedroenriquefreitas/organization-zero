@@ -1,5 +1,5 @@
 // The org chart: who talks to whom, and what is moving between them right now.
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { canMove, coordinatorOf, leaders, levels, links, reports, type Employee, type Structure } from "../../shared/model.ts";
 import { colorOf, Face, Icon, You } from "./parts.tsx";
 
@@ -12,11 +12,33 @@ export const STRUCTURES: [Structure, string, string][] = [
 ];
 
 /** What someone is in the team, with an icon and a sentence for whoever points at it. */
-function kindOf(t: Team, id: string): ["compass" | "flag" | "people" | "one", string] {
-  return !leaders(t).includes(id) ? ["one", "Employee: does the jobs"]
-    : id === coordinatorOf(t) ? ["compass", "Coordinator: plans the work, gives it out and checks it"]
-      : t.structure === "director" && id === t.director ? ["flag", "Director: sets the priorities"]
-        : ["people", "Manager: leads their own people and checks their work"];
+function kindOf(t: Team, id: string): [icon: "compass" | "flag" | "people" | "one", name: string, meaning: string] {
+  return !leaders(t).includes(id) ? ["one", "Employee", "Does the jobs and hands in the results."]
+    : id === coordinatorOf(t) ? ["compass", "Coordinator", "Plans the work, gives it to the team and checks the results."]
+      : t.structure === "director" && id === t.director ? ["flag", "Director", "Sets the priorities. The coordinator organizes the work."]
+        : ["people", "Manager", "Leads their own people: plans, gives out work and checks it."];
+}
+/** The icon of that role. Its explanation opens when someone points at it, clicks it or reaches it with the keyboard. */
+export function Kind({ team, id, size = 15, inside }: { team: Team; id: string; size?: number; /** It's part of a bigger button, so it can't be one itself. */ inside?: boolean }) {
+  const [icon, name, meaning] = kindOf(team, id);
+  const tip = useRef<HTMLSpanElement>(null);
+  const [at, show] = useState<{ left: number; top: number }>();
+  useEffect(() => {
+    if (!at) return;
+    tip.current?.showPopover();
+    const close = () => show(undefined), key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    addEventListener("pointerdown", close, true); addEventListener("scroll", close, true); addEventListener("keydown", key);
+    return () => { tip.current?.hidePopover(); removeEventListener("pointerdown", close, true); removeEventListener("scroll", close, true); removeEventListener("keydown", key); };
+  }, [at]);
+  const open = (e: React.SyntheticEvent) => { const r = e.currentTarget.getBoundingClientRect(); show({ left: Math.min(Math.max(r.left + r.width / 2, 132), innerWidth - 132), top: r.bottom + 8 }); };
+  const close = () => show(undefined);
+  const Tag = inside ? "span" : "button";
+  return (
+    <Tag className="kind" {...(inside ? {} : { type: "button" as const, "aria-label": `${name}. ${meaning}`, onFocus: open, onBlur: close })} onPointerEnter={(e) => { if (e.pointerType === "mouse") open(e); }} onPointerLeave={(e) => { if (e.pointerType === "mouse") close(); }} onClick={open}>
+      <Icon name={icon} size={size} />
+      <span ref={tip} popover="manual" className="tipbox" aria-hidden="true" style={at}><strong>{name}</strong>{meaning}</span>
+    </Tag>
+  );
 }
 
 /** With managers, each one stands above their own people. Everybody at the end of a line gets the same width. */
@@ -121,7 +143,7 @@ export function OrgChart({ team, chosen, onChoose, onMove, onYou, marks = {}, ne
           className={`node ${working.includes(e.id) ? "busy" : ""} ${free(e.id) ? "free" : ""} ${drag?.id === e.id ? "held" : ""} ${drag?.over === e.id ? "target" : ""}`}
           style={{ left: `${at[e.id][0]}%`, top: `${at[e.id][1]}%`, ...(drag?.id === e.id ? { translate: `${drag.x}px ${drag.y}px` } : {}) }} aria-pressed={chosen === e.id} onClick={() => { if (!moved.current) onChoose?.(e.id); }} disabled={!onChoose && !onMove}>
           <span className="pic"><Face e={e} size={small ? 44 : 68} working={working.includes(e.id)} />{ready.includes(e.id) && !working.includes(e.id) && <em className="ready" title="Finished. The result is in your inbox"><Icon name="check" size={14} /></em>}{["new", "changed"].includes(marks[e.id]) && <em className="mark">{marks[e.id] === "new" ? "New" : "Changes"}</em>}</span>
-          <b><span className="kind" title={kindOf(team, e.id)[1]}><Icon name={kindOf(team, e.id)[0]} size={small ? 13 : 15} /></span><span>{e.name}</span></b><small>{e.role}</small>
+          <b><Kind inside team={team} id={e.id} size={small ? 13 : 15} /><span>{e.name}</span></b><small>{e.role}</small>
         </button>
       ))}
     </div>

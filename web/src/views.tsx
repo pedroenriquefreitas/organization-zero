@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { atWork, costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, toRead, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
 import { useAbout, call, useOffice } from "./api.ts";
-import { OrgChart, STRUCTURES } from "./chart.tsx";
+import { Kind, OrgChart, STRUCTURES } from "./chart.tsx";
 import { missing, toolName } from "../../shared/connections.ts";
 import { needsText, readsText, waitingFor as waitingTools } from "./connections.tsx";
 import { AboutButton, EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } from "./editors.tsx";
@@ -105,7 +105,7 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
         {live && !c.runs.length && first && !stuck.length && <div className="first"><span><b>Your team is ready.</b> Start with {nameOf(c, first.employee)}: {first.title.toLowerCase()}.</span><StartButton job={first} /></div>}
       </section>
       {e && <aside aria-label={e.name}>
-        <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2>{e.name}</h2><p className="soft">{e.role}{e.leads && !/manager/i.test(e.role) ? ", manager" : ""}</p></div>
+        <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2><Kind key={e.id} team={c} id={e.id} size={20} />{e.name}</h2><p className="soft">{e.role}{e.leads && !/manager/i.test(e.role) ? ", manager" : ""}</p></div>
           {live && <button className="link" onClick={() => setEdit({ employee: e })}>Edit</button>}</div>
         <p className="bio">{e.instructions}</p>
         {live && <p className="soft note">Knows everything in <AboutButton about={about}>About {c.name}</AboutButton></p>}
