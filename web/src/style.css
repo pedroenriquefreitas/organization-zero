@@ -185,6 +185,14 @@ legend { padding: 0; margin-bottom: 8px; }
 input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, .field select {
   width: 100%; background: var(--bg); border: 1px solid #62616c; border-radius: 12px; padding: 10px 13px; resize: vertical; }
 textarea { line-height: 1.45; }
+.write { display: grid; min-width: 0; } .write > small { color: var(--coral); margin-top: 6px; }
+.write.speaks textarea { padding-bottom: 50px; } .write.speaks.single input { padding-right: 54px; }
+.write > :is(textarea, input), .voice { grid-area: 1 / 1; }
+.voice { align-self: end; justify-self: end; margin: 0 14px 7px; display: flex; gap: 8px; align-items: center; }
+.write.single .voice { align-self: center; margin: 0 4px; } .wish .write { flex: 1; }
+.voice select { width: auto; max-width: 190px; background: var(--hi); color: var(--ink); border: 0; border-radius: 18px; padding: 7px 12px; font-size: 14px; }
+.mic { display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 50%; background: none; color: var(--soft); transition: background .12s, color .12s; }
+.mic:hover { background: var(--hi); color: var(--ink); } .mic.on { background: var(--coral); color: var(--dark); box-shadow: 0 0 0 4px color-mix(in srgb, var(--coral) 30%, transparent); }
 ::placeholder { color: #8b8a95; opacity: 1; }
 input[type="time"] { width: auto !important; } input[type="number"] { max-width: 130px; }
 input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; accent-color: var(--ink); flex: none; margin: 0; }

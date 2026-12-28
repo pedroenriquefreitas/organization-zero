@@ -7,6 +7,7 @@ import { DatabaseSettings } from "./database.tsx";
 import { AboutButton, EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } from "./editors.tsx";
 import { activityText } from "../../shared/log.ts";
 import { Choice, colorOf, Dialog, Face, Field, Icon, LEVELS, nameOf, team, Text, usd, when, Who } from "./parts.tsx";
+import { Write } from "./voice.tsx";
 import { startedBy, statusOf, waitingFor } from "./run.tsx";
 
 /** Starts a job, and first asks for what it needs. */
@@ -23,7 +24,7 @@ export function StartButton({ job, small }: { job: Job; small?: boolean }) {
       <button className={`btn ${small ? "" : "main"}`} disabled={sent} onClick={() => (job.ask ? setAsking(true) : go())}>{sent ? "Sent" : "Start"}</button>
       {asking && <Dialog title={job.title} onClose={() => setAsking(false)}>
         <form onSubmit={(e) => { e.preventDefault(); go(text); }}>
-          <Field label={job.ask!}><textarea autoFocus required rows={5} value={text} onChange={(e) => setText(e.target.value)} /></Field>
+          <Field label={job.ask!}><Write autoFocus required rows={5} value={text} onText={(text) => setText(text)} /></Field>
           <div className="row"><button className="btn main">Start</button><button type="button" className="btn" onClick={() => { setAsking(false); open("board"); }}>Go to the board</button></div>
         </form>
       </Dialog>}
@@ -217,7 +218,7 @@ export function Forum({ id }: { id?: string }) {
     <div className="page narrow">
       <div><h2>Forum</h2><p className="soft">Every employee reads the latest {FORUM_READ} messages before working.</p></div>
       {live && <form className="say" onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "post", text })) setText(""); }}>
-        <textarea rows={2} required value={text} onChange={(e) => setText(e.target.value)} aria-label="Your message" placeholder="Tell everyone something" />
+        <Write rows={2} required value={text} onText={(text) => setText(text)} aria-label="Your message" placeholder="Tell everyone something" />
         <button className="btn main">Post</button>
       </form>}
       <div className="messages">

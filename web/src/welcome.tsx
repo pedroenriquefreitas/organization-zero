@@ -5,6 +5,7 @@ import { call, stream, type Home } from "./api.ts";
 import { OrgChart } from "./chart.tsx";
 import { EmployeeForm, JobForm, newEmployee, newJob, RuleFields } from "./editors.tsx";
 import { Choice, Face, Field, Icon, LEVELS } from "./parts.tsx";
+import { Write } from "./voice.tsx";
 import { Proposing, type SoFar } from "./proposing.tsx";
 import { KeyForm, StructurePicker } from "./views.tsx";
 
@@ -95,7 +96,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
         <h1>What’s your company?</h1>
         <Field label="Name"><input autoFocus required maxLength={80} value={d.name} onChange={(e) => change({ name: e.target.value })} /></Field>
         <Field label="What does it do, and what do you need help with?" hint="Write it like you’d tell a new colleague. Every employee will read this.">
-          <textarea required minLength={10} rows={6} value={d.about} placeholder="We sell handmade lamps online to people in small apartments. I need help writing articles and answering customers." onChange={(e) => change({ about: e.target.value })} /></Field>
+          <Write required minLength={10} rows={6} value={d.about} placeholder="We sell handmade lamps online to people in small apartments. I need help writing articles and answering customers." onText={(text) => change({ about: text })} /></Field>
         <Field label="Language the team writes in"><select value={d.language} onChange={(e) => change({ language: e.target.value })}>{languages.map((l) => <option key={l}>{l}</option>)}</select></Field>
         <div className="row"><button className="btn main big">Next</button><button type="button" className="btn big" onClick={() => go(-1)}>Back</button></div>
       </form>}
@@ -127,7 +128,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
           {d.employees.length < 8 && <button className="add" onClick={() => setEdit({ employee: newEmployee(d.employees.length) })}>Add an employee</button>}
         </div>
         {home.connected && <form className="wish" onSubmit={(e) => { e.preventDefault(); suggest(wish.trim()); }}>
-          <input required aria-label="What should be different?" placeholder="Want something different? For example, add someone for Instagram" maxLength={1000} value={wish} onChange={(e) => setWish(e.target.value)} />
+          <Write single required aria-label="What should be different?" placeholder="Want something different? For example, add someone for Instagram" maxLength={1000} value={wish} onText={setWish} />
           <button className="btn">Change the team</button></form>}
         <div className="row"><button className="btn main big" onClick={() => go(2)}>Next</button><button className="btn big" onClick={() => change({ employees: [], jobs: [], rules: [], structure: "direct", coordinator: undefined, director: undefined })}>Choose another team</button></div>
       </>}

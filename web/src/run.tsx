@@ -4,6 +4,7 @@ import { AIS, costOf, costOfAll, rootOf, type Run } from "../../shared/model.ts"
 import { useOffice } from "./api.ts";
 import { activityText } from "../../shared/log.ts";
 import { Face, LEVELS, Link, nameOf, Text, usd, when } from "./parts.tsx";
+import { Write } from "./voice.tsx";
 
 export function startedBy(c: ReturnType<typeof useOffice>["c"], run: Run) {
   if (run.kind === "discuss") return "From the forum";
@@ -65,28 +66,28 @@ export function Answer({ run, onDone }: { run: Run; onDone?: (did: string) => vo
 
   if (w.kind === "question") return (
     <form className="answer" onSubmit={(e) => { e.preventDefault(); send({ text, saveAsRule: rule }); }}>
-      <textarea autoFocus rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label="Your answer" placeholder="Your answer" />
+      <Write autoFocus rows={3} value={text} onText={(text) => setText(text)} aria-label="Your answer" placeholder="Your answer" />
       <label className="tick"><input type="checkbox" checked={rule} onChange={(e) => setRule(e.target.checked)} />Also save my answer as a rule for {name}</label>
       <div className="row"><button className="btn main" disabled={sending || !text.trim()}>Send to {name}</button>{stop}</div>
     </form>
   );
   if (w.kind === "prepare" || w.kind === "human") return (
     <form className="answer" onSubmit={(e) => { e.preventDefault(); send({ answer: "done", work: work ?? "" }); }}>
-      <textarea rows={7} value={work ?? ""} onChange={(e) => setWork(e.target.value)} aria-label="Your work" placeholder="Write or paste your work here, or say what you did" />
+      <Write rows={7} value={work ?? ""} onText={(text) => setWork(text)} aria-label="Your work" placeholder="Write or paste your work here, or say what you did" />
       <div className="row"><button className="btn main" disabled={sending || !work?.trim()}>I’m done</button>
         {w.kind === "prepare" && work === undefined && <button type="button" className="btn" onClick={() => setWork(run.draft)}>Start from what {name} prepared</button>}{stop}</div>
     </form>
   );
   if (changing) return (
     <form className="answer" onSubmit={(e) => { e.preventDefault(); send({ answer: "change", text, saveAsRule: rule }); }}>
-      <textarea autoFocus rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label="What should change" placeholder="What should change?" />
+      <Write autoFocus rows={3} value={text} onText={(text) => setText(text)} aria-label="What should change" placeholder="What should change?" />
       <label className="tick"><input type="checkbox" checked={rule} onChange={(e) => setRule(e.target.checked)} />Also save this as a rule for {name}, so it doesn’t happen again</label>
       <div className="row"><button className="btn main" disabled={sending || !text.trim()}>Send back to {name}</button><button type="button" className="btn" onClick={() => setChanging(false)}>Back</button></div>
     </form>
   );
   if (work !== undefined) return (
     <form className="answer" onSubmit={(e) => { e.preventDefault(); send({ answer: "approve", work }); }}>
-      <textarea rows={14} value={work} onChange={(e) => setWork(e.target.value)} aria-label="Edit the work" />
+      <Write rows={14} value={work} onText={(text) => setWork(text)} aria-label="Edit the work" />
       <div className="row"><button className="btn main" disabled={sending || !work.trim()}>Approve my version</button><button type="button" className="btn" onClick={() => setWork(undefined)}>Back</button></div>
     </form>
   );

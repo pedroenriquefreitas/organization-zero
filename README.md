@@ -23,6 +23,7 @@ To look around first, without a key and without spending anything, run `npm run 
 
 - **Employee.** An AI agent with a role, its own way of working, and jobs.
 - **About the company.** One text that every agent reads before every job, so you explain your company once. Open it from the top of any screen.
+- **Speak instead of typing.** The text boxes have a microphone. It uses the speech recognition of your browser, so it needs no key and costs nothing. Chrome sends the audio to Google to do that.
 - **Job.** Plain text: write what you want, the way you'd tell a colleague. The agent plans first, decides how deep to go, and only then searches the web. If you didn't name the job, the AI gives it a short name, for less than a cent.
 - **How much is yours.** Each job has a level: the agent does it all, it asks when it matters, it always asks, it prepares and you do it, or only you do it. You can also write "show me the outline before you go on" in the job itself.
 - **Rule.** Numbered and short. Each decision an agent makes points to the rules behind it.

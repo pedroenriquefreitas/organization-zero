@@ -3,6 +3,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { COLORS, DAYS, SHAPES, type Autonomy, type Employee, type Job, type Rule } from "../../shared/model.ts";
 import { Dialog, Face, Field, Icon, LEVELS } from "./parts.tsx";
+import { Write } from "./voice.tsx";
 
 const submit = (go: () => void) => (e: FormEvent) => { e.preventDefault(); go(); };
 
@@ -22,7 +23,7 @@ export function AboutButton({ about, className = "link", children }: { about: Ab
       {text !== undefined && createPortal(<Dialog title={`About ${about.name}`} onClose={close} wide>
         <form onSubmit={async (e) => { e.preventDefault(); e.stopPropagation(); if ((await about.onSave(text)) !== undefined) close(); }}>
           <Field label="What every employee should know" hint="All of them read this before every job, so you never need to explain it again. The more they know, the better they work.">
-            <textarea autoFocus required minLength={10} maxLength={20000} rows={16} value={text} onChange={(e) => setText(e.target.value)}
+            <Write autoFocus required minLength={10} maxLength={20000} rows={16} value={text} onText={(text) => setText(text)}
               placeholder={"What the company does, and for whom.\nWhat you sell or offer, and how it works.\nWho your customers are, and what they care about.\nWhat makes you different.\nHow you talk, and words you never use.\nWhat you want to reach this year."} /></Field>
           <div className="row"><button className="btn main">Save</button><button type="button" className="btn" onClick={close}>Cancel</button><span className="soft">Used from the next job on</span></div>
         </form>
@@ -48,7 +49,7 @@ export function EmployeeForm({ value, about, onSave, onClose, onRemove }: { valu
         <Field label="Role"><input required maxLength={80} value={e.role} placeholder="Writer" onChange={(x) => set({ ...e, role: x.target.value })} /></Field>
         <AboutButton about={about} className="knows"><span><b>{e.name || "This employee"} already knows about {about.name}</b><small>{about.text}</small></span><em>Read or edit</em></AboutButton>
         <Field label={`Only about ${e.name || "this employee"}`} hint="How they work and talk, and what only they need to know. Don’t repeat what the company is. Things they must always do are better as rules.">
-          <textarea rows={6} value={e.instructions} placeholder="You are careful and friendly. You…" onChange={(x) => set({ ...e, instructions: x.target.value })} /></Field>
+          <Write rows={6} value={e.instructions} placeholder="You are careful and friendly. You…" onText={(text) => set({ ...e, instructions: text })} /></Field>
         <div className="row"><button className="btn main">Save</button>
           {onRemove && <button type="button" className="btn quiet" onClick={() => (sure ? onRemove() : setSure(true))}>{sure ? "Yes, remove them and their jobs" : "Remove employee"}</button>}</div>
       </form>
@@ -67,9 +68,9 @@ export function JobForm({ value, employees, database, onSave, onClose, onRemove 
     <Dialog title={value.id ? value.title : `New job for ${name}`} onClose={onClose} wide>
       <form onSubmit={submit(() => onSave(j))}>
         <div className="composer">
-          <textarea autoFocus required rows={8} value={j.instructions} aria-label={`What should ${name} do?`}
+          <Write autoFocus required rows={8} value={j.instructions} aria-label={`What should ${name} do?`}
             placeholder={`What should ${name} do? Write it like you’d tell a colleague.\n\nFor example: Every morning, see what our three competitors posted yesterday and tell me if anything matters for us. Keep it under 150 words, with links.`}
-            onChange={(e) => set({ ...j, instructions: e.target.value })} />
+            onText={(text) => set({ ...j, instructions: text })} />
           <div className="tools">
             <button type="button" className="chip" aria-pressed={s.on} disabled={!!j.ask} onClick={() => routine({ on: !s.on })}><Icon name="clock" /> Routine</button>
             {(database || j.data) && <button type="button" className="chip" aria-pressed={!!j.data} onClick={() => set({ ...j, data: !j.data })}><Icon name="data" /> Database</button>}
@@ -104,7 +105,7 @@ export function RuleFields({ value, employees, onChange, autoFocus }: { value: R
   const some = value.appliesTo === "everyone" ? [] : value.appliesTo;
   return (
     <div className="rulefields">
-      <textarea required autoFocus={autoFocus} rows={2} maxLength={1000} aria-label="The rule" placeholder="Short and easy to check. One idea for each rule." value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />
+      <Write required autoFocus={autoFocus} rows={2} maxLength={1000} aria-label="The rule" placeholder="Short and easy to check. One idea for each rule." value={value.text} onText={(text) => onChange({ ...value, text })} />
       <div className="row" role="group" aria-label="Who follows it">
         <button type="button" className="chip" aria-pressed={value.appliesTo === "everyone"} onClick={() => onChange({ ...value, appliesTo: "everyone" })}>Everyone</button>
         {employees.map((e) => <button type="button" key={e.id} className="chip" aria-pressed={some.includes(e.id)} onClick={() => {
