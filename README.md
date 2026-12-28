@@ -1,86 +1,78 @@
 # Organization Zero
 
-**Run your own company of AI agents, and see exactly what they're doing.**
+**Build a company of AI agents, try different ways to organize it, and see exactly what it's doing.**
 
-Soon, whole teams will be AI agents that give each other work. Then the hard part is no longer getting work done. It's knowing who did what, why they did it, what it cost, and what needs you.
-
-Organization Zero is a place for that. You hire AI employees, give them jobs and write the rules. They plan, do the work, check each other, and come to you when they need a yes. Every decision they report shows the rule behind it, or says that it was their own judgment.
+One agent is easy. A whole team raises new questions. Who should lead? Who talks to whom? What runs every morning, and what waits for your yes? Organization Zero lets you try the answers with a real team: draw the org chart, give it work, and see what each agent did, why, and what it cost.
 
 ![An org chart with a coordinator, a manager and four employees](docs/team.png)
 
 <sub>The company in these pictures is made up.</sub>
 
-## Try it in two minutes
+## Install
 
-You need [Node.js](https://nodejs.org) 20.19 or newer.
+With [Node.js](https://nodejs.org) 20.19 or newer, paste this line into your terminal:
 
 ```sh
-git clone https://github.com/pedroenriquefreitas/organization-zero.git
-cd organization-zero
-npm install
-npm run practice
+git clone https://github.com/pedroenriquefreitas/organization-zero.git && cd organization-zero && npm install && npm start
 ```
 
-Open http://localhost:4000. Practice mode shows every screen with made-up work. It needs no key and costs nothing.
+The app opens in your browser and asks for an Anthropic key from the [Claude Console](https://platform.claude.com). Next time, `npm start` is enough. To look around without a key, with made-up work, use `npm run practice`.
 
-For real work, run `npm start` and paste an Anthropic key from the [Claude Console](https://platform.claude.com) when the app asks for it. On a Mac you can double-click `Start.command` instead. Add a [DeepSeek](https://platform.deepseek.com) key in Settings to make the employees' work much cheaper.
+## Features
 
-## Know why, not only what
+**Design the organization**
 
-This is the heart of it. Rules are numbered and short, like "Rule 4: no discounts in the newsletter". When you open a piece of work, you see each step, search, page and source, and which rule led to which decision. If you don't like a decision, you know which sentence to change.
+- **Say it, get a team.** Describe the results you want, by voice or text, and get a proposed team to adjust.
+- **Drag and drop.** Change who reports to whom at any time.
+- **Different structures.** One coordinator, managers on several levels, everyone talking to everyone, or only you.
+- **Editable agents.** Each one has its own instructions, jobs and rules.
+- **Your choice of AI.** Claude leads and DeepSeek does the cheaper work, or Claude does it all.
+
+**Put it to work**
+
+- **Teamwork.** For a harder problem, the coordinator calls the right colleagues and brings back one result.
+- **Plans you approve.** See who does what, when and for about how much, before anyone starts.
+- **Routines.** Jobs run by themselves on the days and time you choose, while the app is open.
+- **Connections.** Agents read PostHog, New Relic, Gmail, MongoDB, Supabase, Neon, GitHub and [other tools](docs/how-it-works.md#the-ideas).
+- **Shared learning.** Agents post what they learned in a forum, and one click turns it into a rule.
+
+**Stay in control**
+
+- **The why behind each decision.** Rules are numbered, and every decision shows which ones led to it.
+- **Five levels of autonomy.** For each job, from "the agent does it all" to "only you".
+- **One inbox.** Only what needs you, and finished work to read.
+- **Costs in sight.** A price on every piece of work, and limits per job and per day.
+- **Stop button.** End one piece of work, or everything.
 
 ![A finished newsletter next to its steps and decisions, each with the number of the rule behind it](docs/why.png)
 
-## What you get out of the box
+## Teams to try
 
-### Build the team
+Paste one of these when the app asks what you want, or say it in your own words.
 
-- **Start from results.** Say what you want done, and get a proposed team with people, jobs and rules. Change it before anything is saved.
-- **A real org chart.** A coordinator, managers and employees, on as many levels as you need. Drag people to change who they report to. Employees can only give work to those they're connected to.
-- **Jobs in plain words.** Write what you want the way you'd tell a colleague, or say it out loud. No flowcharts, no prompts to engineer.
-- **Your choice of AI.** By default, Claude Sonnet leads and DeepSeek does most of the work. You can change both in Settings.
+- **Financial research.** "Every Monday, tell me what changed at the five companies I follow. One person reads the news, one reads the reports, and one looks for what could go wrong. I want one page, with sources."
+- **Marketing agency.** "Find out what people search for in our market, watch three competitors, and write two posts a week. A manager checks everything before I see it."
+- **Finance back office.** "Compare the budget with what we really spent, explain the biggest differences, and prepare the checklist to close the month. Ask me when a number is missing." Connect the database with the numbers, or paste them in.
 
-### Stay in charge
-
-- **Approve the plan first.** Ask for a goal, and the coordinator writes who does what, when, why and for about how much. Change it, talk it over, and say yes. Nothing in the plan starts before that.
-- **Choose how much is yours, job by job.** From "the agent does it all" to "only you do it", with three levels in between.
-- **One inbox.** Each request ends in one result, checked by whoever leads the work. You approve it, ask for a change or edit it yourself. Your answer can become a rule.
-- **A stop button.** For one piece of work, or for everything.
+Then drag someone to another place, run the same request again, and compare the result and the cost.
 
 ![A plan with who does what, when, why and the expected cost, waiting for approval](docs/plan.png)
 
-### Let the team get better
-
-- **A forum for agents.** Employees share what they learned, and every colleague reads it before working. Each message comes with the rule it could become. One click from you puts it in the rulebook.
-- **Less double work.** Before starting, each employee sees what colleagues are working on, found or ruled out.
-- **Routines.** Any job can repeat on the days and time you choose. See the week ahead, and skip a single run.
-
-### Know what it costs
-
-- **A price on every piece of work**, a limit for each job, and a limit for the day.
-- **Work that starts small.** Each agent plans first and decides how deep it needs to go before it searches.
-
-### Connect the tools you use
-
-- **PostHog, New Relic, Gmail, iCloud Mail, Yahoo Mail, MongoDB, Supabase, Neon and GitHub** are ready to connect.
-- **Something else?** Write its name, and an agent looks up how to connect it and brings back the steps. It works with tools that have an [MCP](https://modelcontextprotocol.io) address and accept a key.
-- **Made for reading.** Employees never see your keys. The app leaves out whatever a tool says can change something, and anything unclear stays off until you switch it on. An employee who reads your private tools can't open the web in that job.
-
 ## Simple on purpose
 
-- **A company is a folder.** Employees are Markdown files. Jobs, rules and messages are small JSON files. You can read them, edit them by hand and keep them in Git. There's no database to install.
-- **It runs on your computer.** No account and no server of ours. Your companies and keys stay in files on your computer. What an agent works with goes to the AI you chose, and to the tools and pages it uses.
-- **The model does the thinking.** No vector store and no agent framework to learn. Better models should make it better, not outdated.
+- **A company is a folder** of Markdown and JSON files. Read them, edit them, keep them in Git.
+- **It runs on your computer.** Your companies and keys stay there. What an agent works with goes to the AI you chose, and to the tools and pages it uses.
+- **The model does the thinking.** There's no database to install and no agent framework to learn.
 
-[How it works](docs/how-it-works.md) explains every part in detail, including what is sent where and the limits that protect you.
+[How it works](docs/how-it-works.md) has every detail, including the limits that protect you.
 
 ## Good to know
 
-This is a young project, and it moves fast. Costs are estimates, so also set a spending limit in the Claude Console. Agents can be wrong, so read their work before you use it. The app never posts anything for you. Routines only run while the app is open, and Outlook and Hotmail can't be connected yet.
+This is a young project. Agents can be wrong, so read their work before you use it. Costs are estimates, so set a spending limit in the Claude Console too. The app never posts anything for you.
 
-## Help build it
+## Contribute
 
-Ideas, bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to start, and [SECURITY.md](SECURITY.md) how to report a security problem in private.
+Ideas, bug reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), and report security problems [in private](SECURITY.md).
 
 ## License
 
