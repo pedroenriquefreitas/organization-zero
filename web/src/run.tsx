@@ -120,14 +120,14 @@ function Steps({ run }: { run: Run }) {
       groups.at(-1)!.inside.push(a);
     }
   }
-  if (!groups.length) return <p className="soft">{run.autonomy === "human" ? "You did this one yourself." : run.status === "next" ? "It hasn’t started yet." : "It did this in one go, without searching the web."}</p>;
+  if (!groups.length) return <p className="soft">{run.autonomy === "human" ? "You did this one yourself." : run.status === "next" ? "It hasn’t started yet." : "It did this in one go, without looking anything up."}</p>;
   const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { timeZone: c.timezone });
   return (
     <ol className="timeline">
       {groups.map((g, i) => (
         <li key={i} className={run.status === "working" && i === groups.length - 1 ? "now" : ""}>
           <time>{time(g.at)}</time><b>{g.title}</b>
-          {g.inside.length > 0 && <ul>{g.inside.map((a, n) => <li key={n}>{a.kind === "read" ? <>Read <Link url={a.text} /></> : a.kind === "search" ? `Searched “${a.text}”` : a.text}</li>)}</ul>}
+          {g.inside.length > 0 && <ul>{g.inside.map((a, n) => <li key={n}>{a.kind === "read" ? <>Read <Link url={a.text} /></> : a.kind === "search" ? `Searched “${a.text}”` : a.kind === "data" ? <details><summary>Asked the database: {a.text}</summary><code>{a.detail}</code></details> : a.text}</li>)}</ul>}
         </li>
       ))}
     </ol>

@@ -7,6 +7,7 @@ const site = (url: string) => { try { return new URL(url).hostname.replace(/^www
 export function activityText(a: Run["activity"][number]) {
   if (a.kind === "search") return `Searching the web for “${a.text}”`;
   if (a.kind === "read") return `Reading ${site(a.text)}`;
+  if (a.kind === "data") return `Asking the database: ${a.text}`;
   return a.text;
 }
 const brief = (s: string) => { const one = s.replace(/\s+/g, " ").trim(); return one.length > 140 ? `${one.slice(0, 139)}…` : one; };

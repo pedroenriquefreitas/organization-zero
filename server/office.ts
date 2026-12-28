@@ -1,7 +1,8 @@
 // Runs a company: who works on what, when to stop for the person, and what happens after each answer.
+import type { Desk } from "./database.ts";
 import {
   canTalk, clock, overLimit, readCompany, rulesFor, slug, titleFrom, writeCard,
-  type Company, type Employee, type Job, type Post, type Rule, type Run, type Settings, type Trigger,
+  type Company, type Database, type Employee, type Job, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { AgentError, answerSchema, promptFor, systemFor, webFor, type Answer, type Brain } from "./agent.ts";
 import { Folder } from "./folder.ts";
@@ -24,7 +25,7 @@ export class Office {
   private busy = new Map<string, AbortController>(); // Runs being worked on right now.
   private jobsDone: Promise<unknown>[] = [];
 
-  constructor(dir: string, private brain: Brain) {
+  constructor(dir: string, private brain: Brain, private openData?: (d: Database) => Promise<Desk>) {
     this.folder = new Folder(dir);
     // After a restart nothing is really working, so say so instead of showing it forever.
     for (const run of this.company().runs.filter((r) => r.status === "working")) {
@@ -51,10 +52,11 @@ export class Office {
     const c = this.company();
     const job = need(c.jobs.find((j) => j.id === jobId), "This job doesn't exist.");
     need(c.employees.some((e) => e.id === job.employee), "Nobody owns this job. Choose an employee for it.");
+    if (job.data) need(c.database, "This job reads your database. Connect it in Settings first.");
     if (job.ask && !request) throw new Refused(job.ask);
     const run = this.newRun({
       job: job.id, title: job.title, employee: job.employee, trigger, request, depth,
-      autonomy: job.autonomy, instructions: job.instructions, maxCostUsd: job.maxCostUsd, ...more,
+      autonomy: job.autonomy, instructions: job.instructions, maxCostUsd: job.maxCostUsd, data: job.data, ...more,
     });
     if (job.autonomy === "human") this.wait(run, "human", "");
     else this.save(run);
@@ -136,14 +138,21 @@ export class Office {
     const given = rulesFor(c, run.employee).map(({ number, text }) => ({ number, text }));
     run.rules = given;
     this.save(run);
+    // The connection opens with the first question, and closes when the work ends.
+    let desk: Promise<Desk> | undefined;
+    if (run.data) need(c.database, "This job reads your database. Connect it in Settings first.");
+    const ask: Desk["ask"] = async (collection, pipeline) => {
+      desk ??= this.openData ? this.openData(c.database!) : Promise.reject(new Refused("No database is connected."));
+      return (await desk).ask(collection, pipeline);
+    };
     try {
       const { value, costUsd, searches } = await this.brain({
         effort: "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
-        web: webFor(c, run), maxCostUsd: run.maxCostUsd, signal,
+        ...(run.data ? { data: { ...webFor(c, run), ask } } : { web: webFor(c, run) }), maxCostUsd: run.maxCostUsd, signal,
         onDepth: (depth) => { run.went = depth; },
-        onActivity: (kind, text) => {
+        onActivity: (kind, text, detail) => {
           if (signal.aborted) return;
-          run.activity.push({ at: now(), kind, text });
+          run.activity.push({ at: now(), kind, text, ...(detail ? { detail } : {}) });
           this.save(run);
         },
       });
@@ -157,6 +166,8 @@ export class Office {
     } catch (e) {
       if (e instanceof AgentError && !signal.aborted) run.costs.push({ at: now(), usd: e.costUsd });
       throw e;
+    } finally {
+      desk?.then((d) => d.close()).catch(() => {});
     }
   }
 
@@ -402,6 +413,7 @@ export function cleanJob(j: any, employees: { id: string }[]): Omit<Job, "id"> {
     title: str(j.title, 120) || titleFrom(instructions), employee: j.employee, instructions,
     autonomy: ["auto", "review", "always", "prepare", "human"].includes(j.autonomy) ? j.autonomy : "review",
     maxCostUsd: money(j.maxCostUsd ?? 0.5, "The cost limit must be between US$0.01 and US$100."),
+    ...(j.data ? { data: true } : {}),
     ...(str(j.ask) ? { ask: str(j.ask, 300) } : {}),
     ...(s?.time ? { schedule: { on: !!s.on, time: str(s.time, 5), days: (s.days ?? []).filter((d: unknown) => Number.isInteger(d) && (d as number) >= 0 && (d as number) < 7) } } : {}),
   };

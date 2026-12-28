@@ -15,6 +15,7 @@ const SHAPE: Record<string, string> = {
 const ICONS = {
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
   pencil: "M4 20l1-5L16 4l4 4L9 19z",
+  data: "M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0",
   chart: "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4", person: "M9 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M2 21c0-4 3-6 7-6s7 2 7 6M19 8v6M16 11h6",
   down: "M6 9l6 6 6-6", check: "M5 12l5 5L19 7", plus: "M12 5v14M5 12h14", clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2",
 };

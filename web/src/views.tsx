@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { costOf, inbox, links, overLimit, rulesFor, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
 import { call, useOffice } from "./api.ts";
 import { OrgChart, STRUCTURES } from "./chart.tsx";
+import { DatabaseSettings } from "./database.tsx";
 import { EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } from "./editors.tsx";
 import { activityText } from "../../shared/log.ts";
 import { Choice, colorOf, Dialog, Face, Field, Icon, LEVELS, nameOf, team, Text, usd, when, Who } from "./parts.tsx";
@@ -64,7 +65,7 @@ export function Team() {
         <h3>Jobs</h3>
         {c.jobs.filter((j) => j.employee === e.id).map((j) => (
           <div className="job" key={j.id}>
-            <div><b>{j.title}</b><small>{LEVELS[j.autonomy][0]}{j.schedule?.on ? `. Routine at ${j.schedule.time}` : ""}{usualCost(c, j) !== undefined && `. Usually ${usd(usualCost(c, j)!)}`}</small></div>
+            <div><b>{j.title}</b><small>{LEVELS[j.autonomy][0]}{j.data && ". Reads your database"}{j.schedule?.on ? `. Routine at ${j.schedule.time}` : ""}{usualCost(c, j) !== undefined && `. Usually ${usd(usualCost(c, j)!)}`}</small></div>
             <div className="row">{live && <button className="link" onClick={() => setEdit({ job: j })}>Edit</button>}<StartButton job={j} /></div>
           </div>
         ))}
@@ -80,7 +81,7 @@ export function Team() {
       {edit.employee && <EmployeeForm value={edit.employee} onClose={() => setEdit({})}
         onSave={async (employee) => { const r = await act({ type: "saveEmployee", employee }); if (r) { setEdit({}); choose(r.result); } }}
         onRemove={edit.employee.id ? async () => { if (await act({ type: "removeEmployee", id: edit.employee!.id })) setEdit({}); } : undefined} />}
-      {edit.job && <JobForm value={edit.job} employees={c.employees} onClose={() => setEdit({})}
+      {edit.job && <JobForm value={edit.job} employees={c.employees} database={!!c.database} onClose={() => setEdit({})}
         onSave={async (job) => { if (await act({ type: "saveJob", job })) setEdit({}); }}
         onRemove={edit.job.id ? async () => { if (await act({ type: "removeJob", id: edit.job!.id })) setEdit({}); } : undefined} />}
       {edit.structure && <StructureDialog onClose={() => setEdit({})} />}
@@ -247,7 +248,7 @@ export function Forum({ id }: { id?: string }) {
   );
 }
 
-export function Settings({ practice }: { practice: boolean }) {
+export function Settings({ practice, id }: { practice: boolean; id: string }) {
   const { c, act, recording, recorded } = useOffice();
   const [s, set] = useState({ name: c.name, about: c.about, language: c.language, dailyLimitUsd: c.dailyLimitUsd, approveRules: c.approveRules });
   const [saved, setSaved] = useState(false);
@@ -265,8 +266,9 @@ export function Settings({ practice }: { practice: boolean }) {
         <div className="row"><button className="btn main">Save</button>{saved && <span role="status">Saved</span>}</div>
       </form>
       {!practice && <><h3>Anthropic key</h3><p className="soft">It’s kept in a file on this computer and never shown here.</p><KeyForm /></>}
+      <DatabaseSettings id={id} />
       <h3>Record a day</h3>
-      <p className="soft">Records everything your team does, so other people can replay it on a web page without spending anything. The page would show your company’s description, rules and work.</p>
+      <p className="soft">Records everything your team does, so other people can replay it on a web page without spending anything. The page would show your company’s description, rules and work.{c.database && " That includes reports about your database."}</p>
       <div className="row"><button className="btn" onClick={() => act({ type: "record", on: !recording })}>{recording ? "Stop recording" : recorded ? "Record a new day" : "Start recording"}</button>
         {recording ? <span>Recording now</span> : recorded && <span className="soft">You have a recording. Starting again replaces it.</span>}</div>
     </div>

@@ -1,15 +1,15 @@
 // Practice mode: made-up answers instead of the AI. It's free, needs no key, and lets you try every screen.
 import { titleFrom } from "../shared/model.ts";
+import type { DataSource } from "./database.ts";
 import type { Brain } from "./agent.ts";
 
 const pause = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((ok) => { const t = setTimeout(ok, ms); signal?.addEventListener("abort", () => { clearTimeout(t); ok(); }); });
 
-export const practice = (speed = 1): Brain => async ({ prompt, system, web, signal, onActivity, onDepth, onPartial }) => {
+export const practice = (speed = 1): Brain => async ({ prompt, system, web, data, signal, onActivity, onDepth, onPartial }) => {
   const wait = (ms: number) => pause(ms * speed, signal);
   if (system.startsWith("You name jobs")) {
     await wait(800);
-  onDepth?.("focused");
     return { costUsd: 0, value: { title: titleFrom(prompt.split("\n\n")[1]), needs: "" } };
   }
   if (!system.includes("Your name is")) {
@@ -37,11 +37,13 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, sign
   const empty = { status: "done", question: "", work: "", decisions: [], handoffs: [] as unknown[], posts: [] as unknown[], rules: [] as unknown[] };
   await wait(800);
   onDepth?.("focused");
-  for (const [kind, text] of [
+  onDepth?.("focused");
+  for (const [kind, text, detail] of [
     ["step", "Plan (practice): find two facts and leave the rest out"],
     ...(web ? [["search", `${title.toLowerCase()} examples`], ["step", "Practice step: comparing two pages"], ["read", "https://example.com/practice"], ["read", "https://example.org/practice"]] : []),
+    ...(data ? [["data", "How many people came each day (practice)", 'matches [{"$group":{"_id":"$day","people":{"$sum":1}}}]']] : []),
     ["step", "Practice step: writing the result"],
-  ] as const) { onActivity?.(kind as "step", text); await wait(1500); }
+  ] as [string, string, string?][]) { onActivity?.(kind as "step", text, detail); await wait(1500); }
   const jobs = [...system.matchAll(/^- ([\w-]+): "(.*)", done by (.*)$/gm)];
   const back = prompt.includes("Everyone you asked has finished");
   const plans = /plan/i.test(title);
@@ -58,4 +60,14 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, sign
     posts: /write/i.test(title) && !changed ? [{ title: "Old pages can mislead us", text: "Practice post: one page I found was from last year. Has this happened to anyone else?" }] : [],
     rules: /write/i.test(title) && !changed ? [{ text: "Practice rule: check the date of a page before using it.", everyone: true }] : [],
   } };
+};
+
+/** A made-up database, to try the screens. Any address works. */
+export const practiceData: DataSource = {
+  look: async () => ({ map: { name: "practice", collections: [
+    { name: "users", count: 1200, open: true, fields: [{ path: "_id", type: "id", open: true }, { path: "email", type: "string", open: false, personal: true }, { path: "name", type: "string", open: false, personal: true }, { path: "createdAt", type: "date", open: true }, { path: "lastSeenAt", type: "date", open: true }, { path: "streak.level", type: "number", open: true }] },
+    { name: "trades", count: 48000, open: true, fields: [{ path: "_id", type: "id", open: true }, { path: "userId", type: "id", open: true }, { path: "club", type: "string", open: true }, { path: "units", type: "number", open: true }, { path: "createdAt", type: "date", open: true }] },
+    { name: "sessions", count: 5300, open: false, fields: [{ path: "token", type: "string", open: false, personal: true }, { path: "expires", type: "date", open: true }] },
+  ] } }),
+  open: async () => ({ ask: async () => "Practice.", close: async () => {} }),
 };

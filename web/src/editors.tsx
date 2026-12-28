@@ -33,7 +33,7 @@ export function EmployeeForm({ value, onSave, onClose, onRemove }: { value: Empl
 }
 
 /** A job is written the way you would ask a colleague. The employee works out the steps. */
-export function JobForm({ value, employees, onSave, onClose, onRemove }: { value: Job; employees: Employee[]; onSave: (j: Job) => void; onClose: () => void; onRemove?: () => void }) {
+export function JobForm({ value, employees, database, onSave, onClose, onRemove }: { value: Job; employees: Employee[]; /** A database is connected. */ database?: boolean; onSave: (j: Job) => void; onClose: () => void; onRemove?: () => void }) {
   const [j, set] = useState(value);
   const [sure, setSure] = useState(false);
   const s = j.schedule ?? { on: false, days: [1, 2, 3, 4, 5], time: "09:00" };
@@ -48,6 +48,7 @@ export function JobForm({ value, employees, onSave, onClose, onRemove }: { value
             onChange={(e) => set({ ...j, instructions: e.target.value })} />
           <div className="tools">
             <button type="button" className="chip" aria-pressed={s.on} disabled={!!j.ask} onClick={() => routine({ on: !s.on })}><Icon name="clock" /> Routine</button>
+            {(database || j.data) && <button type="button" className="chip" aria-pressed={!!j.data} onClick={() => set({ ...j, data: !j.data })}><Icon name="data" /> Database</button>}
             <select className="chip" aria-label="When it’s ready" value={j.autonomy} onChange={(e) => set({ ...j, autonomy: e.target.value as Autonomy })}>
               {(Object.keys(LEVELS) as Autonomy[]).map((l) => <option key={l} value={l}>{LEVELS[l][0]}</option>)}</select>
             <small>{LEVELS[j.autonomy][1]}</small>
@@ -57,7 +58,7 @@ export function JobForm({ value, employees, onSave, onClose, onRemove }: { value
           {DAYS.map((d, n) => <button type="button" key={d} className="chip" aria-pressed={s.days.includes(n)} onClick={() => routine({ days: s.days.includes(n) ? s.days.filter((x) => x !== n) : [...s.days, n].sort() })}>{d}</button>)}
           <input type="time" required aria-label="Time" value={s.time} onChange={(e) => routine({ time: e.target.value })} />
         </div></fieldset>}
-        <p className="soft">{name} plans first and decides how deep to go. You can also say it, like “go deep on this one” or “show me the outline before you go on”.</p>
+        {j.data ? <p className="soft">{name} reads your database for this job, and doesn’t open the web. It can never change your data.</p> : <p className="soft">{name} plans first and decides how deep to go. You can also say it, like “go deep on this one” or “show me the outline before you go on”.</p>}
         <details className="more"><summary>More settings</summary><div>
           <div className="two">
             <Field label="Name of the job"><input maxLength={120} value={j.title} placeholder="Chosen for you" onChange={(e) => set({ ...j, title: e.target.value })} /></Field>

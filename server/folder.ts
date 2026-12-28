@@ -12,7 +12,7 @@ export class Folder {
   private paths() {
     const list = (f: string) => existsSync(join(this.dir, f))
       ? readdirSync(join(this.dir, f)).filter((n) => /^[\w-]+\.(md|json)$/.test(n)).sort().map((n) => `${f}/${n}`) : [];
-    return ["company.json", "about.md"].filter((p) => existsSync(join(this.dir, p)))
+    return ["company.json", "about.md", "database.json"].filter((p) => existsSync(join(this.dir, p)))
       .concat(...FOLDERS.map((f) => (f === "runs" ? list(f).slice(-KEEP_RUNS) : list(f))));
   }
   read(): Files {
@@ -43,12 +43,12 @@ export class Folder {
   record(on: boolean) {
     if (!on) return rmSync(this.flag, { force: true });
     // A recording starts from the team as it is, without older work.
-    const files = Object.entries(this.read()).filter(([p]) => !p.startsWith("runs/"));
+    const files = Object.entries(this.read()).filter(([p]) => !p.startsWith("runs/") && p !== "database.json");
     writeFileSync(this.log_, files.map(([path, text]) => JSON.stringify({ at: new Date().toISOString(), path, text })).join("\n") + "\n");
     writeFileSync(this.flag, "");
   }
   private log(change: { path: string; text: string | null }) {
-    if (this.recording && !change.path.startsWith("files/")) {
+    if (this.recording && change.path !== "database.json") {
       appendFileSync(this.log_, JSON.stringify({ at: new Date().toISOString(), ...change }) + "\n");
     }
   }

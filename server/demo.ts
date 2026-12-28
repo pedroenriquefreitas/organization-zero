@@ -13,6 +13,11 @@ if (!existsSync(file)) {
   process.exit(1);
 }
 const changes = readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+// Reports about your own data are not something to publish by accident.
+if (!process.argv.includes("--with-database") && changes.some((c) => c.path.startsWith("runs/") && c.text && JSON.parse(c.text).data)) {
+  console.error(`\nThis day has work that read your database, and the page would show its results.\nRecord another day without it, or add --with-database after reading everything.\n`);
+  process.exit(1);
+}
 const out = resolve(root, "demo");
 await build({ root: join(root, "web"), logLevel: "warn" });
 rmSync(out, { recursive: true, force: true });

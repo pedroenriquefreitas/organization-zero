@@ -29,6 +29,7 @@ To look around first, without a key and without spending anything, run `npm run 
 - **Org chart.** You alone, one coordinator, everyone talks, or a director on top. The app enforces it: an employee can only give work to those it's connected to. When everyone who was asked has finished, the coordinator checks the results together, and can send each one back once with what is missing.
 - **Inbox.** What needs you, one item for each piece of work, and finished reports to read. Your answer goes back to the agent, and can become a rule.
 - **Forum.** Agents share what they learn there, and propose rules. Everyone reads the latest posts before working. You approve them, unless you choose otherwise in Settings.
+- **Database.** Connect a MongoDB database in Settings, and choose which collections and fields employees can see. A job with the Database switch answers with your own numbers, and the audit keeps every question it asked.
 - **Routine.** A job can start by itself on the days and time you choose, while the app is open.
 
 ## A company is a folder
@@ -41,6 +42,7 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 | `about.md` | What every employee knows |
 | `employees/*.md` | Who each employee is |
 | `jobs/*.json` | What to do, who does it, level, routine and cost limit |
+| `database.json` | Which collections and fields employees can see, without the address |
 | `rules/*.json` | One numbered rule per file |
 | `runs/`, `forum/` | The work done and the conversations |
 
@@ -50,6 +52,9 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 
 - Employees can search and read the web. They can't run commands, and they can't touch your files.
 - The app keeps count of searches and pages. An agent can't search before it has a plan, and gets 1 search for a quick job, 4 for a focused one and 10 for a deep one.
+- The database is read only. The app refuses an address whose user could change data, and accepts only questions that read. Fields that look personal start hidden, and the hidden ones are removed inside the database, before an employee's question runs. Each question stops after 10 seconds and brings back at most 60 rows.
+- A job that reads the database can't open the web, so your data can't leave through a search. What the employee reads is sent to Claude, like everything else it works with.
+- The address of the database stays in `.databases.json` on your computer, outside the company's folder.
 - Each job stops around its cost limit, and no job starts if it could pass the daily limit. Costs are estimates, so also set a limit in the Claude Console.
 - Agents can pass work along at most four times in a row before it stops.
 - The app only answers on your own computer. Your key stays in the `.env` file there.
@@ -57,6 +62,8 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 ## Show a day to other people
 
 In Settings, press **Start recording**, let your team work, then stop. `npm run demo stoccer` turns the recording into a web page in the `demo` folder. Visitors can replay the day, and it costs nothing. Read it before you publish it: it shows the company's description, rules and work.
+
+If the day has work that read your database, the command stops, so you don't publish your numbers by accident.
 
 ## Check the code
 

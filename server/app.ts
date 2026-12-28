@@ -5,6 +5,7 @@ import { createServer, type IncomingMessage } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import { readCompany, slug, type Draft } from "../shared/model.ts";
 import type { Brain } from "./agent.ts";
+import { Addresses, cleanDatabase, type DataSource } from "./database.ts";
 import { Office, Refused } from "./office.ts";
 import { createCompany, suggestTeam, teamSoFar } from "./onboarding.ts";
 
@@ -15,6 +16,8 @@ export type Options = {
   companies: string; examples: string; screen: string; envFile: string; brain: Brain;
   /** Practice mode uses made-up work, so it needs no key. */
   practice: boolean;
+  /** Where the addresses of databases are kept. */
+  addresses: string; data: DataSource;
 };
 
 async function body(req: IncomingMessage) {
@@ -31,11 +34,16 @@ export function createApp(o: Options) {
     mkdirSync(o.companies, { recursive: true });
     if (existsSync(o.examples)) cpSync(o.examples, o.companies, { recursive: true });
   }
+  const addresses = new Addresses(o.addresses);
   const offices = new Map<string, Office>();
   const ids = () => readdirSync(o.companies).filter((d) => slug(d) === d && existsSync(join(o.companies, d, "company.json")));
   const office = (id: string) => {
     if (!ids().includes(id)) throw new Refused("This company doesn't exist.");
-    if (!offices.has(id)) offices.set(id, new Office(join(o.companies, id), o.brain));
+    if (!offices.has(id)) offices.set(id, new Office(join(o.companies, id), o.brain, (d) => {
+      const address = addresses.get(id);
+      if (!address) throw new Refused("The address of the database is missing. Connect it again in Settings.");
+      return o.data.open(address, d);
+    }));
     return offices.get(id)!;
   };
   // Routines and waiting work also move when nobody is looking at the screen.
@@ -92,6 +100,30 @@ export function createApp(o: Options) {
         }
         if (area === "companies" && !id) return send(201, { id: createCompany(o.companies, data as Draft) });
         if (area === "companies" && action === "do") return send(200, { result: office(id).do(data) });
+        if (area === "companies" && action === "database") {
+          const { folder } = office(id);
+          if (data.type === "disconnect") {
+            folder.remove("database.json");
+            addresses.set(id);
+          } else if (data.type === "save") folder.write("database.json", cleanDatabase(data.database));
+          else {
+            const typed = String(data.address ?? "").trim();
+            const address = typed || addresses.get(id);
+            if (!address) throw new Refused("Paste the address of your database first.");
+            const found = await o.data.look(address, data.db ? String(data.db) : undefined);
+            if (!("map" in found)) return send(200, found);
+            if (typed) addresses.set(id, typed); // Kept only after the app knows that it can't change anything.
+            // Choices made before stay as they are. New fields start closed there, so nothing opens by surprise.
+            const old = office(id).company().database;
+            if (old?.name === found.map.name) for (const c of found.map.collections) {
+              const was = old.collections.find((x) => x.name === c.name);
+              c.open = !!was?.open;
+              if (was) for (const f of c.fields) f.open = !!was.fields.find((x) => x.path === f.path)?.open;
+            }
+            return send(200, found);
+          }
+          return send(200, {});
+        }
         return send(404, { error: "Not found." });
       }
       if (api === "api") {

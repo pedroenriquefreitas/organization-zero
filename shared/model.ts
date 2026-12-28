@@ -10,12 +10,17 @@ export const MODEL = "claude-sonnet-5-6";
 /** How deep a piece of work goes. The employee chooses it when it plans, and the app then keeps it to that. */
 export type Depth = "quick" | "focused" | "deep";
 /** Each search has a fixed price, and everything found is read again at every later step. So looking up less is what saves money. */
-export const DEPTHS: Record<Depth, { searches: number; pages: number }> = {
-  quick: { searches: 1, pages: 1 },
-  focused: { searches: 4, pages: 4 },
-  deep: { searches: 10, pages: 10 },
+export const DEPTHS: Record<Depth, { searches: number; pages: number; questions: number }> = {
+  quick: { searches: 1, pages: 1, questions: 2 },
+  focused: { searches: 4, pages: 4, questions: 5 },
+  deep: { searches: 10, pages: 10, questions: 10 },
 };
 export type Structure = "direct" | "open" | "coordinator" | "director";
+
+/** What employees may read in the person's database. The address and its password are kept somewhere else. */
+export type DataField = { path: string; type: string; open: boolean; personal?: boolean };
+export type Collection = { name: string; count: number; open: boolean; fields: DataField[] };
+export type Database = { name: string; collections: Collection[] };
 
 export type Employee = { id: string; name: string; role: string; color: string; shape: string; instructions: string };
 export type Schedule = { on: boolean; days: number[]; time: string };
@@ -25,6 +30,8 @@ export type Job = {
   instructions: string;
   /** What the person must provide before this job can start. */
   ask?: string;
+  /** Reads the database. Such a job never opens the web, so nothing from the database can leave through it. */
+  data?: boolean;
   schedule?: Schedule;
 };
 export type Rule = {
@@ -56,7 +63,8 @@ export type Run = {
   unread?: boolean;
   /** How deep the employee chose to go. */
   went?: Depth;
-  activity: { at: string; kind: "step" | "search" | "read" | "app"; text: string }[];
+  data?: boolean;
+  activity: { at: string; kind: "step" | "search" | "read" | "data" | "app"; text: string; /** The exact question sent to the database. */ detail?: string }[];
   draft: string; talk: { by: "you" | "employee"; at: string; text: string }[];
   waiting?: Waiting; result?: string; resultBy?: "you" | "employee"; error?: string;
   decisions: Decision[]; rules: { number: number; text: string }[]; handoffs: Handoff[]; sendBack?: SendBack[];
@@ -69,7 +77,7 @@ export type Settings = {
   approveRules: boolean;
   /** How many colleagues answer a new forum post. */
 };
-export type Company = Settings & { about: string; employees: Employee[]; jobs: Job[]; rules: Rule[]; posts: Post[]; runs: Run[] };
+export type Company = Settings & { about: string; database?: Database; employees: Employee[]; jobs: Job[]; rules: Rule[]; posts: Post[]; runs: Run[] };
 
 export const COLORS = ["green", "coral", "blue", "violet", "yellow", "pink"];
 export const SHAPES = ["box", "bubble", "round", "star", "hex", "heart"];
@@ -119,6 +127,7 @@ export function readCompany(files: Files): Company {
     dailyLimitUsd: 3,
     ...read("company.json", (t) => JSON.parse(t) as { name: string }),
     about: files["about.md"] ?? "",
+    ...(files["database.json"] ? { database: read("database.json", (t) => JSON.parse(t) as Database) } : {}),
     employees: all("employees", ".md", (t, id) => {
       const { fields: f, body } = parseCard(t);
       return { id, name: f.name || id, role: f.role ?? "", color: f.color || "blue", shape: f.shape || "box", instructions: body };
