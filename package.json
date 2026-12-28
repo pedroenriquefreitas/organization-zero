@@ -1,6 +1,6 @@
 {
   "name": "organization-zero",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Run your own company of AI agents and see exactly what they are doing.",
   "type": "module",
@@ -9,6 +9,8 @@
   },
   "scripts": {
     "start": "vite build web --logLevel warn && tsx server/index.ts",
+    "practice": "vite build web --logLevel warn && tsx server/index.ts --practice",
+    "demo": "tsx server/demo.ts",
     "test": "tsx --test test/*.test.ts",
     "check": "tsc --noEmit"
   },

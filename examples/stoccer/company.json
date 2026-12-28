@@ -3,5 +3,9 @@
   "timezone": "America/Sao_Paulo",
   "language": "Brazilian Portuguese",
   "model": "claude-sonnet-5-6",
-  "dailyLimitUsd": 3
+  "dailyLimitUsd": 3,
+  "structure": "coordinator",
+  "coordinator": "ernesto",
+  "approveRules": true,
+  "forumReplies": 2
 }

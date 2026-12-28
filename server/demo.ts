@@ -1,0 +1,24 @@
+// Turns a recorded day into a web page anyone can open: npm run demo stoccer
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "vite";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const practice = process.argv.includes("--practice");
+const id = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? "stoccer";
+const file = join(root, practice ? "practice" : "companies", id, "recording.jsonl");
+if (!existsSync(file)) {
+  console.error(`\n"${id}" has no recording yet. Start one in the app: Settings, Record a day.\n`);
+  process.exit(1);
+}
+const changes = readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+const out = resolve(root, "demo");
+await build({ root: join(root, "web"), logLevel: "warn" });
+rmSync(out, { recursive: true, force: true });
+cpSync(join(root, "web/dist"), out, { recursive: true });
+const page = readFileSync(join(out, "index.html"), "utf8");
+// "<" is escaped so that text inside the recording can never end the script tag.
+const data = JSON.stringify(changes).replace(/</g, "\\u003c");
+writeFileSync(join(out, "index.html"), page.replace('<div id="root"></div>', () => `<div id="root"></div>\n    <script type="application/json" id="recording" data-practice="${practice ? "yes" : "no"}">${data}</script>`));
+console.log(`\nThe page is in the "demo" folder. Read it before you publish it: it shows ${id}'s description, rules and work.\n`);

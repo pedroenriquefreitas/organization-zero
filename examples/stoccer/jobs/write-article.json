@@ -1,0 +1,25 @@
+{
+  "title": "Write a search article",
+  "employee": "bia",
+  "autonomy": "review",
+  "maxCostUsd": 1,
+  "steps": [
+    {
+      "title": "Search for what football fans in Brazil are looking for this week, and list the topics."
+    },
+    {
+      "title": "Choose the best topic for Stoccer and say which ones you dropped."
+    },
+    {
+      "title": "Look at what already appears for this topic, and write the outline of a better article.",
+      "stop": true
+    },
+    {
+      "title": "Write the article, 500 to 700 words, with a title and a short description for search results."
+    },
+    {
+      "title": "Save the article as a file",
+      "do": "save"
+    }
+  ]
+}

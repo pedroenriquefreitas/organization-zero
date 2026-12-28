@@ -1,0 +1,17 @@
+{
+  "title": "Write a post about a match",
+  "employee": "bia",
+  "autonomy": "review",
+  "maxCostUsd": 0.75,
+  "steps": [
+    {
+      "title": "Choose the match: the one you were asked about, or the most interesting one today that you can confirm."
+    },
+    {
+      "title": "Find one surprising and true fact about it."
+    },
+    {
+      "title": "Write the post in at most 280 characters, followed by the links that confirm the facts."
+    }
+  ]
+}

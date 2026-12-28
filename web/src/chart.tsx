@@ -1,0 +1,70 @@
+// The org chart: who talks to whom, and what is moving between them right now.
+import { links, type Employee, type Structure } from "../../shared/model.ts";
+import { colorOf, Face, You } from "./parts.tsx";
+
+type Team = { employees: Employee[]; structure: Structure; coordinator?: string; director?: string };
+export const STRUCTURES: [Structure, string, string][] = [
+  ["coordinator", "One coordinator", "You talk to one employee, who organizes the others. One conversation for you, but if the coordinator misunderstands, everyone does."],
+  ["direct", "You talk to each one", "Nothing gets lost on the way to you. As the team grows, you become the bottleneck."],
+  ["open", "Everyone talks", "Colleagues solve things together without waiting. It's livelier, and harder to follow."],
+  ["director", "A director on top", "A director sets priorities and a coordinator organizes the work. You stay out of the details, but news takes longer to reach you."],
+];
+
+function places(t: Team): Record<string, [number, number]> {
+  const ids = t.employees.map((e) => e.id);
+  const spread = (list: string[], y: number, gap: number) => {
+    const perRow = list.length > 5 ? Math.ceil(list.length / 2) : list.length;
+    return Object.fromEntries(list.map((id, i) => {
+      const row = Math.floor(i / perRow);
+      const inRow = Math.min(perRow, list.length - row * perRow);
+      return [id, [((i % perRow) + 0.5) * (100 / inRow), y + (list.length > perRow ? (row ? gap / 2 : -gap / 2) : 0)] as [number, number]];
+    }));
+  };
+  const lines = links(t);
+  const [first] = lines;
+  if (t.structure === "open" && ids.length > 1) {
+    const at = ids.map((id, i): [string, [number, number]] => {
+      const a = -Math.PI / 2 + ((i + 0.5) / ids.length) * 2 * Math.PI;
+      return [id, [50 + 38 * Math.cos(a), 49 + 34 * Math.sin(a)]];
+    });
+    return { you: [50, 49], ...Object.fromEntries(at) };
+  }
+  // Without a valid leader, the chart falls back to one line for each employee.
+  if (lines.length === ids.length && first?.[1] === t.coordinator && ids.length > 1 && lines[1][0] === first[1]) {
+    return { you: [50, 11], [first[1]]: [50, 42], ...spread(ids.filter((i) => i !== first[1]), 78, 26) };
+  }
+  if (first?.[1] === t.director && lines[1]?.[0] === t.director) {
+    return { you: [50, 9], [t.director!]: [50, 33], [t.coordinator!]: [50, 58], ...spread(ids.filter((i) => i !== t.director && i !== t.coordinator), 85, 22) };
+  }
+  return { you: [50, 17], ...spread(ids, 68, 34) };
+}
+
+export function OrgChart({ team, chosen, onChoose, onYou, needsYou = 0, says = {}, moving = [], small }: {
+  team: Team; chosen?: string; onChoose?: (id: string) => void; onYou?: () => void; needsYou?: number;
+  /** What each busy employee is doing now. */
+  says?: Record<string, string>;
+  moving?: [from: string, to: string][]; small?: boolean;
+}) {
+  const at = places(team);
+  const lines = links(team);
+  return (
+    <div className={`org ${small ? "small" : ""}`}>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        {lines.map(([a, b]) => <path key={a + b} className={moving.some(([x, y]) => (x === a && y === b) || (x === b && y === a)) ? "hot" : ""} d={`M${at[a]}L${at[b]}`} />)}
+      </svg>
+      {moving.filter(([a, b]) => at[a] && at[b]).map(([a, b]) => (
+        <i key={a + b} className="dot" style={{ background: a === "you" ? "var(--ink)" : colorOf(team.employees.find((e) => e.id === a)),
+          "--x1": `${at[a][0]}%`, "--y1": `${at[a][1]}%`, "--x2": `${at[b][0]}%`, "--y2": `${at[b][1]}%` } as React.CSSProperties} />
+      ))}
+      <button className="node" style={{ left: `${at.you[0]}%`, top: `${at.you[1]}%` }} onClick={onYou} disabled={!onYou} aria-label={needsYou ? `You. ${needsYou} waiting for you` : "You"}>
+        <span className="pic"><You size={small ? 44 : 64} />{needsYou > 0 && <em>{needsYou}</em>}</span>
+      </button>
+      {team.employees.map((e) => (
+        <button key={e.id} className="node" style={{ left: `${at[e.id][0]}%`, top: `${at[e.id][1]}%` }} aria-pressed={chosen === e.id} onClick={() => onChoose?.(e.id)} disabled={!onChoose}>
+          <span className="pic"><Face e={e} size={small ? 44 : 68} working={!!says[e.id]} /></span>
+          <b>{e.name}</b><small>{says[e.id] || e.role}</small>
+        </button>
+      ))}
+    </div>
+  );
+}

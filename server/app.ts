@@ -1,49 +1,108 @@
-// The web server: one address for the screen's data, one to start a job, and the screen itself.
-import { createServer } from "node:http";
+// The web server. It only answers this computer's own page.
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { createServer, type IncomingMessage } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
-import { readCompany, readRuns, spentToday } from "./company.ts";
-import { Refused, startJob, type Agent } from "./run.ts";
+import { readCompany, slug, type Draft } from "../shared/model.ts";
+import type { Brain } from "./agent.ts";
+import { Office, Refused } from "./office.ts";
+import { createCompany, suggestTeam } from "./onboarding.ts";
 
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2",
 };
+export type Options = {
+  companies: string; examples: string; screen: string; envFile: string; brain: Brain;
+  /** Practice mode uses made-up work, so it needs no key. */
+  practice: boolean;
+};
 
-export function createApp(dir: string, screen: string, agent?: Agent) {
-  return createServer(async (req, res) => {
-    const send = (status: number, body: unknown) => {
-      res.writeHead(status, { "content-type": "application/json" });
-      res.end(JSON.stringify(body));
+async function body(req: IncomingMessage) {
+  let text = "";
+  for await (const chunk of req) {
+    text += chunk;
+    if (text.length > 2_000_000) throw new Refused("This is too long.");
+  }
+  try { return JSON.parse(text || "{}"); } catch { throw new Refused("The app couldn't read this."); }
+}
+
+export function createApp(o: Options) {
+  if (!existsSync(o.companies) || !readdirSync(o.companies).length) {
+    mkdirSync(o.companies, { recursive: true });
+    if (existsSync(o.examples)) cpSync(o.examples, o.companies, { recursive: true });
+  }
+  const offices = new Map<string, Office>();
+  const ids = () => readdirSync(o.companies).filter((d) => slug(d) === d && existsSync(join(o.companies, d, "company.json")));
+  const office = (id: string) => {
+    if (!ids().includes(id)) throw new Refused("This company doesn't exist.");
+    if (!offices.has(id)) offices.set(id, new Office(join(o.companies, id), o.brain));
+    return offices.get(id)!;
+  };
+  // Routines and waiting work also move when nobody is looking at the screen.
+  const tick = () => {
+    for (const id of ids()) {
+      try { office(id).tick(); } catch (e) { console.error(`${id}: ${e instanceof Error ? e.message : e}`); }
+    }
+  };
+  const timer = setInterval(tick, 15000);
+
+  const server = createServer(async (req, res) => {
+    const send = (status: number, data: unknown) => {
+      res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+      res.end(JSON.stringify(data ?? {}));
     };
     try {
-      // Only this computer's own page may talk to the app. Other websites could otherwise spend your money.
+      // Other websites could otherwise read your company or spend your money.
       const host = req.headers.host ?? "";
       if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) return send(403, { error: "Open the app at localhost." });
-      const { pathname } = new URL(req.url ?? "/", `http://${host}`);
+      const url = new URL(req.url ?? "/", `http://${host}`);
+      const [, api, area, id, action] = url.pathname.split("/");
 
       if (req.method === "POST") {
         if (req.headers.origin !== `http://${host}`) return send(403, { error: "This request came from another website." });
-        const job = pathname.match(/^\/api\/jobs\/([\w-]+)\/run$/)?.[1];
-        if (!job) return send(404, { error: "Not found." });
-        const { run, finished } = startJob(dir, job, agent);
-        finished.catch((error) => console.error(error));
-        return send(202, run);
+        const data = await body(req);
+        if (area === "key") {
+          const key = String(data.key ?? "").trim();
+          if (!/^sk-ant-[\w-]{10,}$/.test(key)) throw new Refused("This doesn't look like an Anthropic key. It starts with sk-ant-.");
+          const other = existsSync(o.envFile) ? readFileSync(o.envFile, "utf8").split("\n").filter((l) => l.trim() && !l.startsWith("ANTHROPIC_API_KEY=")) : [];
+          writeFileSync(o.envFile, [...other, `ANTHROPIC_API_KEY=${key}`, ""].join("\n"), { mode: 0o600 });
+          process.env.ANTHROPIC_API_KEY = key;
+          return send(200, {});
+        }
+        if (area === "suggest") {
+          const about = String(data.about ?? "").slice(0, 5000);
+          if (about.trim().length < 10) throw new Refused("Say a little about the company first.");
+          return send(200, await suggestTeam(o.brain, { name: String(data.name ?? "").slice(0, 80), about, language: String(data.language ?? "English").slice(0, 60) }));
+        }
+        if (area === "companies" && !id) return send(201, { id: createCompany(o.companies, data as Draft) });
+        if (area === "companies" && action === "do") return send(200, { result: office(id).do(data) });
+        return send(404, { error: "Not found." });
       }
-      if (pathname === "/api/company") {
-        const company = readCompany(dir);
-        const runs = readRuns(dir);
-        return send(200, { ...company, runs, spentTodayUsd: spentToday(company, runs) });
+      if (api === "api") {
+        if (area === "companies" && !id) {
+          const companies = ids().map((id) => {
+            try { return { id, name: readCompany(office(id).folder.read()).name }; } catch { return { id, name: id }; }
+          });
+          return send(200, { companies, connected: o.practice || !!process.env.ANTHROPIC_API_KEY, practice: o.practice });
+        }
+        if (area === "companies" && action === undefined) {
+          const { folder } = office(id);
+          const version = folder.version();
+          if (url.searchParams.get("v") === version) return send(200, { same: true });
+          return send(200, { version, files: folder.read(), recording: folder.recording, recorded: folder.recorded });
+        }
+        return send(404, { error: "Not found." });
       }
-      const file = normalize(join(screen, pathname === "/" ? "index.html" : decodeURIComponent(pathname)));
-      if (!file.startsWith(screen + sep)) return send(404, { error: "Not found." });
-      const content = await readFile(file).catch(() => null);
+      const file = normalize(join(o.screen, url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname)));
+      const content = file.startsWith(o.screen + sep) ? await readFile(file).catch(() => null) : null;
       if (!content) return send(404, { error: "Not found." });
       res.writeHead(200, { "content-type": types[extname(file)] ?? "application/octet-stream" });
       res.end(content);
-    } catch (error) {
-      if (error instanceof Refused) return send(409, { error: error.message });
-      console.error(error);
-      send(500, { error: error instanceof Error ? error.message : "Something went wrong." });
+    } catch (e) {
+      if (!(e instanceof Refused)) console.error(e);
+      send(e instanceof Refused ? 409 : 500, { error: e instanceof Error ? e.message : "Something went wrong." });
     }
   });
+  server.on("close", () => clearInterval(timer));
+  return server;
 }

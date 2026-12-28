@@ -1,154 +1,91 @@
 import "@fontsource-variable/onest";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import type { Company, Employee, Run } from "../../server/company.ts";
+import { inbox, spentToday, type Company } from "../../shared/model.ts";
+import { call, OfficeContext, useCompany, useNow, type Home, type Office } from "./api.ts";
+import { Dialog, usd } from "./parts.tsx";
+import { Replay } from "./replay.tsx";
+import { RunView } from "./run.tsx";
+import { Board, Forum, Inbox, Rules, Settings, Team } from "./views.tsx";
+import { Welcome } from "./welcome.tsx";
 import "./style.css";
 
-type State = Company & { runs: Run[]; spentTodayUsd: number };
+// The address after # says where you are: company/view/item.
+function useAddress() {
+  const read = () => decodeURIComponent(location.hash.slice(1)).split("/");
+  const [a, set] = useState(read);
+  useEffect(() => { const f = () => set(read()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  return a;
+}
+const VIEWS = [["team", "Team"], ["board", "Board"], ["inbox", "Inbox"], ["rules", "Rules"], ["forum", "Forum"]];
 
-const usd = (n: number) => `US$${n.toFixed(2)}`;
-const site = (url: string) => {
-  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
-};
-
-function Face({ employee, working }: { employee: Employee; working?: boolean }) {
+/** The screens, for a live company or a recorded one. */
+export function Shell({ office, view, item, left, right, practice = false }: { office: Office; view: string; item?: string; left: React.ReactNode; right?: React.ReactNode; practice?: boolean }) {
+  const { c, open, now } = office;
+  // Opening a piece of work keeps the screen behind it.
+  const [behind, setBehind] = useState(view === "work" ? "board" : view);
+  useEffect(() => { if (view !== "work") setBehind(view); }, [view]);
+  const shown = view === "work" ? behind : view;
+  const run = view === "work" ? c.runs.find((r) => r.id === item) : undefined;
+  const waiting = inbox(c).length;
   return (
-    <svg className={`face ${employee.color} ${working ? "working" : ""}`} viewBox="0 0 64 64" aria-hidden="true">
-      <path className="body" d="M8 18 18 7h28l10 11v36a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4z" />
-      <path className="lid" d="M8 18h48" />
-      <g className="eyes"><circle cx="24" cy="34" r="4" /><circle cx="40" cy="34" r="4" /></g>
-    </svg>
+    <OfficeContext.Provider value={office}>
+      <header className="top">
+        {left}
+        <nav aria-label="Screens">{VIEWS.map(([id, name]) => <button key={id} aria-current={shown === id ? "page" : undefined} onClick={() => open(id)}>{name}{id === "inbox" && waiting > 0 && <em aria-label={`${waiting} waiting`}>{waiting}</em>}</button>)}</nav>
+        <div className="row"><span className="soft money">Today {usd(spentToday(c, now, false))} of {usd(c.dailyLimitUsd)}</span>{right}</div>
+      </header>
+      <main className={`view on-${shown}`}>
+        {shown === "board" ? <Board /> : shown === "inbox" ? <Inbox id={view === "inbox" ? item : undefined} /> : shown === "rules" ? <Rules number={view === "rules" && item ? +item : undefined} />
+          : shown === "forum" ? <Forum id={view === "forum" ? item : undefined} /> : shown === "settings" && office.live ? <Settings practice={practice} /> : <Team />}
+      </main>
+      {view === "work" && <Dialog title={run?.title ?? "This work isn’t here anymore"} wide onClose={() => open(behind)}>{run && <RunView key={run.id} run={run} onOpen={(id) => open(`work/${id}`)} />}</Dialog>}
+    </OfficeContext.Provider>
   );
 }
 
-function RunView({ run, employee }: { run: Run; employee: Employee }) {
-  const last = run.activity.at(-1);
-  const trail = (
-    <ol className="trail">
-      {run.activity.map((a, i) => (
-        <li key={i}>
-          <span>{a.kind === "search" ? "Searched for" : "Read"}</span>{" "}
-          {a.kind === "read" ? <a href={a.text} target="_blank" rel="noreferrer">{site(a.text)}</a> : a.text}
-        </li>
-      ))}
-    </ol>
-  );
-  if (run.status === "working") {
-    return (
-      <div className="paper busy">
-        <p className="now" aria-live="polite">
-          {!last ? `${employee.name} is getting started` : last.kind === "search" ? `Searching for “${last.text}”` : `Reading ${site(last.text)}`}
-        </p>
-        <p className="soft">This usually takes a few minutes. You can leave this page open.</p>
-        {trail}
-      </div>
-    );
-  }
-  return (
-    <article className="paper">
-      {run.status === "done" ? (
-        <div className="work">
-          <Markdown remarkPlugins={[remarkGfm]} components={{
-            a: ({ node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
-            img: () => null,
-            table: ({ node, ...props }) => <div className="scroll"><table {...props} /></div>,
-          }}>{run.result}</Markdown>
-        </div>
-      ) : (
-        <div className="problem"><h3>{employee.name} couldn’t finish</h3><p>{run.error}</p></div>
-      )}
-      <footer>
-        <span>Cost {usd(run.costUsd)}</span>
-        {run.activity.length > 0 && <details><summary>See what {employee.name} did, {run.activity.length} {run.activity.length === 1 ? "action" : "actions"}</summary>{trail}</details>}
-      </footer>
-    </article>
-  );
-}
-
-function App() {
-  const [state, setState] = useState<State>();
-  const [error, setError] = useState("");
-  const [offline, setOffline] = useState(false);
-  const [open, setOpen] = useState<string>();
-
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch("/api/company");
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error);
-      setState(body);
-      setOffline(false);
-    } catch { setOffline(true); }
-  }, []);
-  useEffect(() => { load(); const timer = setInterval(load, 1500); return () => clearInterval(timer); }, [load]);
-
-  if (!state) return <main className="empty">{offline ? "The app can’t read your company. Check the terminal where you started it." : ""}</main>;
-
-  const run = async (job: string) => {
-    setError("");
-    try {
-      const res = await fetch(`/api/jobs/${job}/run`, { method: "POST" });
-      const body = await res.json();
-      if (res.ok) setOpen(body.id); else setError(body.error);
-    } catch { setError("The app isn’t answering. Check the terminal where you started it."); }
-    load();
-  };
-  const time = (iso: string) =>
-    new Date(iso).toLocaleString("en-GB", { timeZone: state.timezone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-
-  const shown = state.runs.find((r) => r.id === open) ?? state.runs[0];
-  const worker = shown && state.employees.find((e) => e.id === shown.employee);
+function Live({ home, id, view, item, reload }: { home: Home; id: string; view: string; item?: string; reload: () => void }) {
+  const { company, recording, recorded, error, load } = useCompany(id);
+  const now = useNow();
+  const [problem, setProblem] = useState("");
+  const open = useCallback((v: string) => { location.hash = `${id}/${v}`; }, [id]);
+  const act: Office["act"] = useCallback(async (action) => {
+    try { const r = await call(`companies/${id}/do`, action); setProblem(""); await load(); return r; } catch (e) { setProblem((e as Error).message); }
+  }, [id, load]);
+  useEffect(() => { if (company) document.title = `${inbox(company).length ? `(${inbox(company).length}) ` : ""}${company.name}`; }, [company]);
+  const office = useMemo(() => company && ({ c: company, now, live: true, recording, recorded, act, open }), [company, now, recording, recorded, act, open]);
+  const message = problem || error;
+  const alert = message && <div className="toast" role="alert"><span>{message}</span>{problem && <button className="x" onClick={() => setProblem("")} aria-label="Dismiss">×</button>}</div>;
+  if (!office) return <main className="empty">{alert || <p className="soft">Opening</p>}{error && <button className="btn" onClick={() => { location.hash = ""; }}>See all companies</button>}</main>;
   return (
     <>
-      <header>
-        <h1>{state.name}</h1>
-        <p className="soft">Today {usd(state.spentTodayUsd)} of {usd(state.dailyLimitUsd)}</p>
-      </header>
-      {offline && <p className="banner" role="alert">The app stopped answering. Check the terminal where you started it.</p>}
-      <main>
-        <section className="team" aria-label="Employees">
-          {state.employees.map((employee) => {
-            const jobs = state.jobs.filter((j) => j.employee === employee.id);
-            const busy = state.runs.some((r) => r.employee === employee.id && r.status === "working");
-            return (
-              <div className="employee" key={employee.id}>
-                <Face employee={employee} working={busy} />
-                <h2>{employee.name}</h2>
-                <p className="soft">{employee.role}</p>
-                {jobs.map((job) => {
-                  const working = state.runs.some((r) => r.job === job.id && r.status === "working");
-                  return (
-                    <div className="job" key={job.id}>
-                      <h3>{job.title}</h3>
-                      <details><summary>{job.steps.length} steps</summary><ol>{job.steps.map((s) => <li key={s}>{s}</li>)}</ol></details>
-                      <button onClick={() => run(job.id)} disabled={working}>{working ? "Working on it" : "Run this job"}</button>
-                      <p className="soft">Stops at {usd(job.maxCostUsd)}</p>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
-          {error && <p className="banner" role="alert">{error}</p>}
-          {state.runs.length > 1 && (
-            <nav aria-label="Earlier work"><h3>Earlier work</h3>
-              {state.runs.map((r) => (
-                <button key={r.id} aria-current={r.id === shown?.id} onClick={() => setOpen(r.id)}>
-                  <span>{r.jobTitle}</span><small>{time(r.startedAt)}{r.status === "failed" ? ", didn’t finish" : r.status === "working" ? ", working" : ""}</small>
-                </button>
-              ))}
-            </nav>
-          )}
-        </section>
-        <section className="desk" aria-label="Work">
-          {shown && worker ? <><p className="soft when">{shown.jobTitle}, {time(shown.startedAt)}</p><RunView run={shown} employee={worker} /></>
-            : <div className="empty"><p>{state.employees[0]?.name ?? "Your team"} is ready. Run the first job and the work will appear here.</p></div>}
-        </section>
-      </main>
+      {home.practice && <p className="strip">Practice mode. The work is made up, and nothing costs money.</p>}
+      {!home.connected && <p className="strip">Your team can’t work yet. <button className="link" onClick={() => open("settings")}>Add your Anthropic key</button></p>}
+      <Shell office={office} view={view} item={item} practice={home.practice}
+        left={<select className="company" aria-label="Company" value={id} onChange={(e) => { location.hash = e.target.value === "+" ? "new" : e.target.value; reload(); }}>
+          {home.companies.map((x) => <option key={x.id} value={x.id}>{x.id === id ? company!.name : x.name}</option>)}<option value="+">Create a company</option></select>}
+        right={<button className="link" aria-current={view === "settings" ? "page" : undefined} onClick={() => open("settings")}>Settings</button>} />
+      <Dock>{alert}</Dock>
     </>
   );
 }
+/** Messages must sit above an open dialog, which the browser always draws on top. */
+function Dock({ children }: { children: React.ReactNode }) {
+  const ref = useCallback((el: HTMLDivElement | null) => { if (el) { el.hidePopover?.(); el.showPopover?.(); } }, [children]);
+  return children ? <div ref={ref} popover="manual" className="dock">{children}</div> : null;
+}
 
-createRoot(document.getElementById("root")!).render(<App />);
+function App() {
+  const [id, view = "team", ...rest] = useAddress();
+  const [home, setHome] = useState<Home>();
+  const [error, setError] = useState("");
+  const load = useCallback(() => call<Home>("companies").then((h) => { setHome(h); setError(""); }).catch((e) => setError(e.message)), []);
+  useEffect(() => { load(); }, [load, id]);
+  if (!home) return <main className="empty"><p>{error}</p></main>;
+  if (home.companies.some((x) => x.id === id)) return <Live key={id} home={home} id={id} view={view} item={rest.join("/") || undefined} reload={load} />;
+  return <Welcome home={home} onOpen={async (x) => { await load(); location.hash = x; }} onKey={load} />;
+}
+
+const demo = document.getElementById("recording");
+createRoot(document.getElementById("root")!).render(demo ? <Replay data={JSON.parse(demo.textContent!)} practice={demo.dataset.practice === "yes"} /> : <App />);
+export type { Company };

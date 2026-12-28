@@ -1,0 +1,53 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { readCompany, type Company, type Files } from "../../shared/model.ts";
+
+export type Home = { companies: { id: string; name: string }[]; connected: boolean; practice: boolean };
+/** One saved change to a file. A recorded day is a list of them. */
+export type Change = { at: string; path: string; text: string | null };
+
+export async function call<T = any>(path: string, data?: object): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/${path}`, data ? { method: "POST", body: JSON.stringify(data) } : undefined);
+  } catch { throw new Error("The app isn't answering. Check that its window is still open."); }
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error);
+  return body;
+}
+
+export type Office = {
+  c: Company; now: Date; live: boolean; recording: boolean; recorded: boolean;
+  /** Sends an action to the app. Errors appear at the top of the screen. Returns undefined when it fails. */
+  act: (action: { type: string; [k: string]: unknown }) => Promise<{ result: any } | undefined>;
+  open: (view: string) => void;
+};
+export const OfficeContext = createContext<Office>(null!);
+export const useOffice = () => useContext(OfficeContext);
+
+/** Follows a company's files. */
+export function useCompany(id: string | undefined) {
+  const [state, set] = useState<{ id: string; files: Files; recording: boolean; recorded: boolean }>();
+  const [error, setError] = useState("");
+  const version = useRef("");
+  const load = useCallback(async () => {
+    if (!id) return;
+    try {
+      const r = await call(`companies/${id}?v=${encodeURIComponent(version.current)}`);
+      if (!r.same) { version.current = r.version; set({ ...r, id }); }
+      setError("");
+    } catch (e) { setError((e as Error).message); }
+  }, [id]);
+  useEffect(() => { version.current = ""; load(); const t = setInterval(load, 1200); return () => clearInterval(t); }, [load]);
+  const current = state?.id === id ? state : undefined;
+  const parsed = useMemo(() => {
+    if (!current) return {};
+    try { return { company: readCompany(current.files) }; } catch (e) { return { broken: (e as Error).message }; }
+  }, [current]);
+  return { ...parsed, recording: !!current?.recording, recorded: !!current?.recorded, error: error || parsed.broken || "", load };
+}
+
+export function useNow(every = 5000) {
+  const [now, set] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => set(new Date()), every); return () => clearInterval(t); }, [every]);
+  return now;
+}

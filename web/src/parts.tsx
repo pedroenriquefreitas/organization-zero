@@ -1,0 +1,93 @@
+// Small pieces shared by every screen.
+import { useEffect, useRef, type ReactNode } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import type { Autonomy, Company, Employee, Run } from "../../shared/model.ts";
+
+const SHAPE: Record<string, string> = {
+  bubble: "M14 8h36a10 10 0 0 1 10 10v22a10 10 0 0 1-10 10H32L18 61V50h-4A10 10 0 0 1 4 40V18A10 10 0 0 1 14 8z",
+  round: "M32 5a27 27 0 1 1 0 54a27 27 0 1 1 0-54z",
+  star: "M32 3l8 11 13-3-1 14 11 7-11 7 1 14-13-3-8 11-8-11-13 3 1-14L1 32l11-7-1-14 13 3z",
+  box: "M8 18L18 7h28l10 11v36a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4z",
+  hex: "M32 3l25 14v30L32 61 7 47V17z",
+  heart: "M32 58C10 44 4 32 4 21A14 14 0 0 1 32 16 14 14 0 0 1 60 21C60 32 54 44 32 58z",
+};
+export const colorOf = (e?: { color: string }) => `var(--${/^(green|coral|blue|violet|yellow|pink)$/.test(e?.color ?? "") ? e!.color : "blue"})`;
+
+export function Face({ e, size = 40, working }: { e?: { color: string; shape: string }; size?: number; working?: boolean }) {
+  const shape = SHAPE[e?.shape ?? "box"] ? e?.shape ?? "box" : "box";
+  const y = shape === "box" ? 35 : 30;
+  return (
+    <svg className={`face ${working ? "working" : ""}`} width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+      <path d={SHAPE[shape]} fill={colorOf(e)} />
+      {shape === "box" && <path d="M8 18h48" stroke="#151517" strokeWidth="3" />}
+      <g fill="#151517" className="eyes"><circle cx="24" cy={y} r="4" /><circle cx="40" cy={y} r="4" /></g>
+    </svg>
+  );
+}
+export const You = ({ size = 40 }: { size?: number }) => <span className="you" style={{ width: size, height: size, fontSize: size * 0.28 }}>You</span>;
+export const Who = ({ c, id, size }: { c: Company; id: string; size?: number }) =>
+  id === "you" ? <You size={size} /> : <Face e={c.employees.find((e) => e.id === id)} size={size} />;
+
+export const nameOf = (c: Company, id?: string) => (id === "you" ? "You" : c.employees.find((e) => e.id === id)?.name ?? "A former employee");
+export const usd = (n: number) => (n > 0 && n < 0.01 ? "under US$0.01" : `US$${n.toFixed(2)}`);
+export const when = (c: Company, iso: string) =>
+  new Date(iso).toLocaleString("en-GB", { timeZone: c.timezone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+export const LEVELS: Record<Autonomy, [name: string, meaning: string]> = {
+  auto: ["Agent does it all", "It works alone. You can read the result whenever you want."],
+  review: ["You approve", "The agent does the work, then waits for your yes."],
+  prepare: ["Agent prepares, you finish", "The agent gathers what you need. You do the final part."],
+  human: ["Only you", "No agent works on it. It goes straight to your inbox."],
+};
+
+export function activityText(a: Run["activity"][number]) {
+  if (a.kind === "search") return `Searching “${a.text}”`;
+  if (a.kind === "read") return `Reading ${site(a.text)}`;
+  return a.text;
+}
+export const site = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
+/** Only real web addresses become links. */
+export const Link = ({ url }: { url: string }) => (/^https?:\/\//.test(url) ? <a href={url} target="_blank" rel="noreferrer">{site(url)}</a> : <>{url}</>);
+
+export const Text = ({ children }: { children: string }) => (
+  <div className="work">
+    <Markdown remarkPlugins={[remarkGfm]} components={{
+      a: ({ node, ...p }) => <a {...p} target="_blank" rel="noreferrer" />,
+      img: () => null, // An image in the work could tell its owner that you opened it.
+      table: ({ node, ...p }) => <div className="scroll"><table {...p} /></div>,
+    }}>{children}</Markdown>
+  </div>
+);
+
+export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return (
+    <dialog ref={ref} className={wide ? "wide" : ""} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onMouseDown={(e) => { if (e.target === ref.current && !ref.current?.querySelector("textarea,input")) onClose(); }}>
+      <div className="inside">
+        <header><h2>{title}</h2><button className="x" onClick={onClose} aria-label="Close">×</button></header>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+export function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: [T, string, string?][]; onChange: (v: T) => void }) {
+  return (
+    <fieldset className="choice"><legend>{label}</legend>
+      {options.map(([v, name, hint]) => (
+        <label key={v} className={v === value ? "on" : ""}>
+          <input type="radio" checked={v === value} onChange={() => onChange(v)} name={label} />
+          <span><b>{name}</b>{hint && <small>{hint}</small>}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+export const Field = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => (
+  <label className="field"><span>{label}</span>{hint && <small>{hint}</small>}{children}</label>
+);
+export const team = (c: { employees: Employee[] }, ids: "everyone" | string[]) =>
+  ids === "everyone" ? "Everyone" : ids.map((i) => c.employees.find((e) => e.id === i)?.name).filter(Boolean).join(", ") || "Nobody";

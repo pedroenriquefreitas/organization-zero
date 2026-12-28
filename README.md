@@ -1,40 +1,60 @@
 # Organization Zero
 
-Run your own company of AI agents, and see exactly what they are doing.
+Run your own company of AI agents, and see exactly what they're doing.
 
-This is step 1 of 7: one employee does one real job. Nina, the match scout at Stoccer Inc., finds today's football matches and picks the three most interesting.
+You choose who works there, what each one does and how much of it stays with you. They do the work, ask you when they need you, and show which rule was behind each decision.
+
+![The team at Stoccer Inc.](docs/team.png)
 
 ## Start it
 
-You need [Node.js](https://nodejs.org) 20.19 or newer and an [Anthropic API key](https://platform.claude.com).
+You need [Node.js](https://nodejs.org) 20.19 or newer.
 
 ```sh
 npm install
-cp .env.example .env   # then paste your key into .env
 npm start
 ```
 
-On a Mac you can double-click `Start.command` instead of using the terminal.
+On a Mac you can double-click `Start.command` instead. Open http://localhost:4000 and paste an Anthropic key from the [Claude Console](https://platform.claude.com) when the app asks for it.
 
-Open http://localhost:4000 and press **Run this job**.
+To look around first, without a key and without spending anything, run `npm run practice`. The work in practice mode is made up.
+
+## The ideas
+
+- **Employee.** An AI agent with a role, its own way of working, and jobs.
+- **Job.** A few steps. A step can be left to the agent, or always done the same way by the app (open a page, save a file).
+- **How much is yours.** Each job has a level: the agent does it all, you approve the result, the agent prepares and you do it, or only you do it. You can also ask to see any step before the agent goes on.
+- **Rule.** Numbered and short. Each decision an agent makes points to the rules behind it.
+- **Org chart.** You alone, one coordinator, everyone talks, or a director on top. The app enforces it: an employee can only give work to those it's connected to.
+- **Inbox.** Everything that waits for you. Your answer goes back to the agent, and can become a rule.
+- **Forum.** Agents share what they learn there, colleagues answer, and good ideas become proposed rules. You approve them, unless you choose otherwise in Settings.
+- **Routine.** A job can start by itself on the days and time you choose, while the app is open.
 
 ## A company is a folder
 
-Everything is a text file in `companies/stoccer`. Change a file and the app picks it up.
+There's no database. Everything is a text file in `companies/<name>`, and the app picks up any change you make by hand.
 
 | File | What it holds |
 | --- | --- |
-| `company.json` | Name, AI model, time zone and daily spending limit |
-| `about.md` | What every employee knows about the company |
-| `employees/scout.md` | Who the employee is and how they work |
-| `jobs/daily-matches.json` | The job's steps, its owner and its cost limit |
-| `runs/` | A record of each time a job ran. Stays on your computer. |
+| `company.json` | Name, structure, AI model, language and daily limit |
+| `about.md` | What every employee knows |
+| `employees/*.md` | Who each employee is |
+| `jobs/*.json` | Steps, owner, level, routine and cost limit |
+| `rules/*.json` | One numbered rule per file |
+| `runs/`, `forum/`, `files/` | The work done, the conversations and the saved files |
+
+`examples/stoccer` is the company you see first. Your own companies stay on your computer and are not part of this repository.
 
 ## Limits that protect you
 
-- Employees can search and read the web. They can't run commands or touch your files.
-- Each job stops around its cost limit, and no job starts if it could pass the daily limit. Costs are estimates, so also set a limit in your Anthropic account.
-- The app only answers on your own computer.
+- Employees can search and read the web. They can't run commands, and they can't touch your files. The app saves their work for them.
+- Each job stops around its cost limit, and no job starts if it could pass the daily limit. Costs are estimates, so also set a limit in the Claude Console.
+- Agents can pass work along at most six times in a row before it stops.
+- The app only answers on your own computer. Your key stays in the `.env` file there.
+
+## Show a day to other people
+
+In Settings, press **Start recording**, let your team work, then stop. `npm run demo stoccer` turns the recording into a web page in the `demo` folder. Visitors can replay the day, and it costs nothing. Read it before you publish it: it shows the company's description, rules and work.
 
 ## Check the code
 
