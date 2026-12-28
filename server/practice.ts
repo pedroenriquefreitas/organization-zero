@@ -15,6 +15,20 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     await wait(800);
     return { costUsd: 0, value: { title: titleFrom(prompt.split("\n\n")[1]), needs: "" } };
   }
+  if (system.startsWith("You plan the work")) {
+    await wait(3500);
+    const talk = prompt.includes("What you two said:"), now = prompt.match(/Your plan so far[^\n]*\n(.*)/)?.[1];
+    if (talk && now) {
+      const old = JSON.parse(now) as object[];
+      return { costUsd: 0, value: { reply: "Practice answer: I took the last part out and left the rest.", summary: "A practice week with less in it.", lines: old.length > 1 ? old.slice(0, -1) : old } };
+    }
+    const today = prompt.match(/\d{4}-\d\d-\d\d/)![0], later = new Date(Date.parse(today) + 3 * 86_400_000).toISOString().slice(0, 10);
+    const people = [...prompt.matchAll(/^(\S+) \(([\w-]+)\), (.*)$/gm)], jobs = [...prompt.matchAll(/^- ([\w-]+): "(.*?)", done by (\S+?)[.,\s]/gm)];
+    const first = jobs.slice(0, 3).map((j, i) => ({ id: `${i + 1}`, title: j[2], employee: j[3], job: j[1], brief: `Practice brief: do “${j[2]}” with new players in mind, in under 200 words. The reader has never played before.`, why: "Practice reason: new players leave most often in their first week.", repeats: false, days: [], day: i === 2 ? later : today, time: i === 2 ? "09:00" : "00:00", after: i === 1 ? "1" : "" }));
+    const [, , last] = people.at(-1) ?? [];
+    return { costUsd: 0, value: { reply: "Practice answer: I started from what the team already found, and left out what already runs as a routine.", summary: "New players understand the game in their first week, and you know why some leave. (Practice example)",
+      lines: [...first, ...(last ? [{ id: "4", title: "Sum up what new players ask", employee: last, job: "", brief: "Practice brief: list the five most common questions of the week, and what would answer each of them.", why: "Practice reason: it shows where people get stuck.", repeats: true, days: ["Mon", "Thu"], day: "", time: "09:00", after: "" }] : [])] } };
+  }
   if (prompt.includes("you take the last look")) {
     await wait(1600);
     const first = !/new version, after what was asked/.test(prompt);

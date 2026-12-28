@@ -5,6 +5,7 @@ import { useOffice } from "./api.ts";
 import { RuleEditor } from "./editors.tsx";
 import { Icon, nameOf, team, Text, when, Who } from "./parts.tsx";
 import { Paper, Take } from "./paper.tsx";
+import { PlanView } from "./plan.tsx";
 import { Answer, Checked, waitingFor } from "./run.tsx";
 
 type Handled = { id: string; did: string; what: string; run?: Run };
@@ -33,8 +34,8 @@ export function Inbox({ id }: { id?: string }) {
         <h3>Needs you <span>{waiting.length}</span></h3>
         {waiting.map((i) => (
           <button key={i.id} aria-current={i.id === shown} onClick={() => go(i.id)}>
-            <Who c={c} id={i.run?.employee ?? i.rule!.by} size={34} />
-            <span><b>{i.run ? headline(i.run) : i.rule!.text}</b><small>{i.run ? waitingFor(c, i.run) : `${nameOf(c, i.rule!.by)} suggests this rule`}</small></span>
+            <Who c={c} id={i.run?.employee ?? i.plan?.by ?? i.rule!.by} size={34} />
+            <span><b>{i.run ? headline(i.run) : i.plan ? i.plan.goal : i.rule!.text}</b><small>{i.run ? waitingFor(c, i.run) : i.plan ? `${nameOf(c, i.plan.by)}’s plan needs your yes` : `${nameOf(c, i.rule!.by)} suggests this rule`}</small></span>
           </button>
         ))}
         {!waiting.length && <p className="soft">Nothing waits for your answer.</p>}
@@ -49,6 +50,7 @@ export function Inbox({ id }: { id?: string }) {
       <section>
         {done ? <Done key={done.id} handled={done} left={waiting.filter((i) => i.id !== done.id).length} onNext={next && (() => go(next.id))} />
           : item ? item.run ? <NeedsYou key={item.id} run={item.run} onDone={(did) => setHandled({ id: item.id, did, what: headline(item.run!), run: item.run })} />
+            : item.plan ? <PlanView key={item.id} plan={item.plan} />
             : <Proposal key={item.id} rule={item.rule!} onDone={(did) => setHandled({ id: item.id, did, what: item.rule!.text })} />
             : report ? <Report key={report.id} run={report} />
               : <p className="soft">This item was already answered. Choose another one from the list.</p>}
@@ -93,7 +95,7 @@ function Asked({ run }: { run: Run }) {
   const { c } = useOffice();
   const mine = askedFor(c, run), { trigger, request, title } = mine;
   const name = nameOf(c, mine.employee);
-  return <div><dt>{trigger.by === "schedule" ? "Why now" : trigger.by === "you" ? `You asked ${name}` : `${nameOf(c, trigger.employee)} asked ${name}`}</dt>
+  return <div><dt>{trigger.by === "schedule" ? "Why now" : trigger.plan ? "From your plan" : trigger.by === "you" ? `You asked ${name}` : `${nameOf(c, trigger.employee)} asked ${name}`}</dt>
     <dd>{trigger.by === "schedule" ? `It’s the routine “${title}”.` : request && request !== title ? <Long text={request} /> : title}</dd></div>;
 }
 function Long({ text }: { text: string }) {

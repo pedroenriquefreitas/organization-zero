@@ -68,6 +68,8 @@ export type SendBack = { work: string; missing: string };
 export type Trigger = { by: "you" | "schedule" | "employee"; employee?: string; run?: string; slot?: string; /** The result goes back to who asked. Missing only in old work. */ reportBack?: boolean;
   /** Everyone who was asked has finished, and this run puts their results together. */
   wrapUp?: boolean;
+  /** The line of the approved plan it belongs to. */
+  plan?: string; line?: string;
   /** The earlier version this run improves, after the colleague who asked sent it back. */
   back?: string };
 export type Waiting = { kind: "question" | "check" | "review" | "prepare" | "human"; text: string; at: string };
@@ -97,6 +99,21 @@ export type Run = {
   decisions: Decision[]; rules: { number: number; text: string }[]; handoffs: Handoff[]; sendBack?: SendBack[];
   costs: { at: string; usd: number; searches?: number }[];
 };
+/** One thing somebody will do: once on a day, or again and again as a routine. */
+export type PlanLine = {
+  id: string; title: string; employee: string; /** Their job for this. Without one, the yes creates it. */ job?: string;
+  brief: string; why: string; repeats: boolean; /** For what repeats. */ days: number[]; /** For what happens once: 2026-01-31. */ day: string; time: string;
+  /** The line whose result this one builds on. It starts when that is done. */ after?: string;
+  /** The piece of work, once it started. */ run?: string;
+  /** Why it couldn't start. */ problem?: string; removed?: boolean;
+};
+export type Plan = {
+  id: string; at: string; by: string; goal: string; summary: string; lines: PlanLine[];
+  /** ready: it waits for the person's yes. */
+  status: "working" | "ready" | "approved" | "dropped";
+  talk: { by: "you" | "employee"; at: string; text: string }[]; costs: { at: string; usd: number }[];
+  error?: string; approvedAt?: string; /** A newer plan took its place. */ endedAt?: string;
+};
 export type Settings = {
   /** Work that reads the database always goes to Claude, whatever is chosen here. */
   ai: Ai;
@@ -109,7 +126,7 @@ export type Settings = {
 };
 /** The person, and how a report reaches them: from one of the connected inboxes, or in their own email app. */
 export type Me = { email: string; /** The id of an inbox, or "app". */ from: string };
-export type Company = Settings & { me?: Me; /** Routines the person deleted, newest first. */ oldRoutines: OldRoutine[]; about: string; database?: Database; connections: Connection[]; /** Saved instructions for connecting other tools. */ guides: Guide[]; employees: Employee[]; jobs: Job[]; rules: Rule[]; posts: Post[]; runs: Run[] };
+export type Company = Settings & { me?: Me; /** Routines the person deleted, newest first. */ oldRoutines: OldRoutine[]; about: string; database?: Database; connections: Connection[]; /** Saved instructions for connecting other tools. */ guides: Guide[]; employees: Employee[]; jobs: Job[]; rules: Rule[]; posts: Post[]; runs: Run[]; /** Newest first. */ plans: Plan[] };
 
 export const COLORS = ["green", "coral", "blue", "violet", "yellow", "pink"];
 export const SHAPES = ["box", "bubble", "round", "star", "hex", "heart"];
@@ -179,6 +196,7 @@ export function readCompany(files: Files): Company {
     jobs: all("jobs", ".json", (t, id) => ({ autonomy: "review" as const, maxCostUsd: 0.75, ...fromSteps(JSON.parse(t)), id } as Job)),
     rules: all("rules", ".json", (t) => JSON.parse(t) as Rule).sort((a, b) => a.number - b.number),
     posts: all("forum", ".json", (t, id) => toMessages({ ...JSON.parse(t), id })).flat().sort((a, b) => b.at.localeCompare(a.at)),
+    plans: all("plans", ".json", (t) => JSON.parse(t) as Plan).sort((a, b) => b.at.localeCompare(a.at)),
     runs: all("runs", ".json", (t) => fromSteps(JSON.parse(t)) as Run).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
   };
 }
@@ -326,13 +344,15 @@ export function turns(c: Company, now: Date, days = 7): Turn[] {
   return all.sort((a, b) => +a.at - +b.at);
 }
 
+/** The most one round of planning can cost, in US$. */
+export const PLAN_COST = 0.2;
 export const costOf = (run: Run) => run.costs.reduce((sum, c) => sum + c.usd, 0);
 /** With `reserve`, work in progress counts as its full limit, so the day can never be overspent. */
 export function spentToday(c: Company, now = new Date(), reserve = true) {
   const today = clock(c.timezone, now).day;
-  return c.runs.reduce((sum, r) =>
-    sum + (reserve && r.status === "working" ? r.maxCostUsd : 0) +
-    r.costs.reduce((s, x) => s + (clock(c.timezone, new Date(x.at)).day === today ? x.usd : 0), 0), 0);
+  const spent = (costs: { at: string; usd: number }[]) => costs.reduce((s, x) => s + (clock(c.timezone, new Date(x.at)).day === today ? x.usd : 0), 0);
+  return c.runs.reduce((sum, r) => sum + (reserve && r.status === "working" ? r.maxCostUsd : 0) + spent(r.costs), 0)
+    + c.plans.reduce((sum, p) => sum + (reserve && p.status === "working" ? PLAN_COST : 0) + spent(p.costs), 0);
 }
 export const overLimit = (c: Company, run: Pick<Run, "maxCostUsd">, now = new Date()) =>
   spentToday(c, now) + run.maxCostUsd > c.dailyLimitUsd + 1e-9;
@@ -340,16 +360,20 @@ export const overLimit = (c: Company, run: Pick<Run, "maxCostUsd">, now = new Da
 /** Everything that needs the person, oldest first. */
 export function inbox(c: Company) {
   return [
-    ...c.runs.filter((r) => r.status === "waiting").map((run) => ({ at: run.waiting!.at, id: run.id, run, rule: undefined })),
-    ...c.rules.filter((r) => r.status === "proposed").map((rule) => ({ at: rule.at, id: `rule-${rule.number}`, rule, run: undefined })),
+    ...c.runs.filter((r) => r.status === "waiting").map((run) => ({ at: run.waiting!.at, id: run.id, run, rule: undefined, plan: undefined })),
+    ...c.plans.filter((p) => p.status === "ready").map((plan) => ({ at: plan.talk.at(-1)?.at ?? plan.at, id: `plan-${plan.id}`, plan, run: undefined, rule: undefined })),
+    ...c.rules.filter((r) => r.status === "proposed").map((rule) => ({ at: rule.at, id: `rule-${rule.number}`, rule, run: undefined, plan: undefined })),
   ].sort((a, b) => a.at.localeCompare(b.at));
 }
 
 /** Finished work the person hasn't opened yet, newest first. */
 export const toRead = (c: Company) => c.runs.filter((r) => r.unread && isResult(c, r));
 
-/** Who asked was a colleague, so the result goes to them and not to the person. */
-export const forColleague = (c: Company, run: Run) => { const t = askedFor(c, run).trigger; return t.by === "employee" && !!t.reportBack; };
+/** Who asked was a colleague, or another line of the plan builds on it. So the result goes there, and not to the person. */
+export const forColleague = (c: Company, run: Run) => {
+  const t = askedFor(c, run).trigger;
+  return (t.by === "employee" && !!t.reportBack) || (!!t.line && !!c.plans.find((p) => p.id === t.plan)?.lines.some((l) => l.after === t.line && !l.removed));
+};
 const ended = (r: Run) => !["next", "working", "waiting"].includes(r.status);
 /** One request gives one result: the last version. Plans, parts and earlier versions are on the board, and under "See how it was done". */
 export function isResult(c: Company, run: Run): boolean {

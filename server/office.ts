@@ -3,11 +3,13 @@ import { isPrivate, missing, toolName, type Connection, type Trouble } from "../
 import type { Kit } from "./connections.ts";
 import type { Desk } from "./database.ts";
 import {
-  aiFor, AIS, askedFor, canMove, coordinatorOf, canTalk, clock, forColleague, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, outcome, overLimit, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, tidy, titleFrom, writeCard,
-  type Ai, type Company, type Database, type Employee, type Group, type Job, type OldRoutine, type Post, type Rule, type Run, type Settings, type Trigger,
+  aiFor, AIS, askedFor, below, canMove, coordinatorOf, canTalk, clock, forColleague, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, outcome, overLimit, PLAN_COST, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, tidy, titleFrom, writeCard,
+  type Ai, type Company, type Database, type Employee, type Group, type Job, type OldRoutine, type Plan, type PlanLine, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { AgentError, answerSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type LastLook } from "./agent.ts";
 import { Folder } from "./folder.ts";
+import { cleanLines, planPrompt, planSchema } from "./plan.ts";
+import { isDue, linesOf, lineState } from "../shared/plan.ts";
 
 /** A problem the person can understand and fix. */
 export class Refused extends Error {
@@ -44,6 +46,7 @@ export class Office {
       run.costs.push({ at: now(), usd: run.maxCostUsd }); // The real cost is unknown, so count the most it could be.
       this.save(run);
     }
+    for (const p of this.company().plans.filter((p) => p.status === "working")) this.savePlan({ ...p, status: "ready", error: "The app was closed before the plan was ready.", costs: [...p.costs, { at: now(), usd: PLAN_COST }] });
     // Employees used to answer each other in the forum. Answers still in line from then are dropped.
     for (const run of this.company().runs.filter((r) => r.kind === "discuss" && r.status === "next")) this.save({ ...run, status: "stopped", finishedAt: now() });
   }
@@ -97,6 +100,9 @@ export class Office {
       this.start(job.id, { by: "schedule", slot });
       c = this.company();
     }
+    for (const plan of c.plans.filter((p) => p.status === "approved" && !p.endedAt)) for (const line of linesOf(plan)) {
+      if (isDue(c, plan, line, date)) { this.startLine(plan.id, line.id); c = this.company(); }
+    }
     for (const e of c.employees) {
       c = this.company();
       if (c.runs.some((r) => r.employee === e.id && r.status === "working")) continue;
@@ -109,6 +115,83 @@ export class Office {
         // For example when the company's folder was deleted by hand. The other companies keep going.
         .catch((e) => console.error(`${next.title}: ${e instanceof Error ? e.message : e}`)));
     }
+  }
+
+  // ---- Planning. Until the person says yes, a plan is only a text.
+
+  private savePlan(plan: Plan) { this.folder.write(`plans/${plan.id}.json`, plan); }
+  private plan(id: unknown, status: Plan["status"] = "ready"): Plan {
+    const plan = need(this.company().plans.find((p) => p.id === id), "This plan doesn't exist anymore.");
+    need(plan.status === status, plan.status === "working" ? "The plan is being written. Wait a moment." : status === "ready" ? "This plan was already decided." : "This plan isn't running.");
+    return plan;
+  }
+  /** One round of planning: the first version, or the next one after the person said something. */
+  private async writePlan(plan: Plan) {
+    const c = this.company();
+    const stop = new AbortController();
+    this.busy.set(plan.id, stop);
+    this.savePlan({ ...plan, status: "working", error: undefined });
+    const { system, prompt, ai } = planPrompt(c, plan);
+    try {
+      const { value, costUsd } = await this.brain({ ai: ready(ai), effort: "medium", maxCostUsd: PLAN_COST, schema: planSchema, system, prompt, signal: stop.signal, onCost: (usd) => { if (!stop.signal.aborted) this.spent.set(plan.id, usd); } });
+      if (stop.signal.aborted) return;
+      const lines = cleanLines(this.company(), plan.by, value.lines);
+      const reply = str(value.reply, 2000);
+      // An answer without lines is a question, so what was there stays.
+      this.savePlan({ ...plan, status: "ready", error: undefined, summary: str(value.summary, 400) || plan.summary, lines: lines.length ? [...lines, ...plan.lines.filter((l) => l.removed && !lines.some((x) => x.id === l.id))] : plan.lines,
+        talk: [...plan.talk, ...(reply ? [{ by: "employee" as const, at: now(), text: reply }] : [])], costs: [...plan.costs, { at: now(), usd: costUsd }] });
+    } catch (e) {
+      if (stop.signal.aborted) return;
+      this.savePlan({ ...plan, status: "ready", error: e instanceof Error ? e.message : String(e), costs: [...plan.costs, ...(e instanceof AgentError ? [{ at: now(), usd: e.costUsd }] : [])] });
+    } finally { this.busy.delete(plan.id); this.spent.delete(plan.id); }
+  }
+  private planning(plan: Plan) {
+    const c = this.company();
+    need(spentToday(c) + PLAN_COST <= c.dailyLimitUsd + 1e-9, "Today's money is used up. You can raise the daily limit in Settings.");
+    this.jobsDone.push(this.writePlan(plan));
+  }
+  private stopPlan(plan: Plan) {
+    this.busy.get(plan.id)?.abort();
+    this.savePlan({ ...plan, status: plan.lines.length ? "ready" : "dropped", costs: [...plan.costs, { at: now(), usd: this.spent.get(plan.id) ?? PLAN_COST }] });
+  }
+  /** After the yes: what repeats becomes a routine, and what happens once starts in its time. */
+  private approvePlan(plan: Plan) {
+    let c = this.company();
+    const chosen = linesOf(plan);
+    need(chosen.length, "There is nothing in this plan yet.");
+    need(chosen.every((l) => c.employees.some((e) => e.id === l.employee)), "Someone in this plan left the team. Change that line first.");
+    for (const line of chosen) {
+      c = this.company();
+      let job = c.jobs.find((j) => j.id === line.job && j.employee === line.employee);
+      if (!job) {
+        const id = slug(line.title, ["forum", ...c.jobs.map((j) => j.id)]);
+        this.folder.write(`jobs/${id}.json`, cleanJob({ title: line.title, instructions: line.brief, employee: line.employee, autonomy: "review" }, c.employees));
+        line.job = id;
+        job = this.company().jobs.find((j) => j.id === id)!;
+      }
+      if (line.repeats) {
+        const { id, ...rest } = job;
+        this.folder.write(`jobs/${id}.json`, dated(cleanJob({ ...rest, schedule: { on: true, days: line.days, time: line.time } }, c.employees), rest));
+      }
+    }
+    for (const old of c.plans.filter((p) => p.status === "approved" && !p.endedAt)) this.savePlan({ ...old, endedAt: now() });
+    this.savePlan({ ...plan, status: "approved", approvedAt: now(), error: undefined });
+    this.tick();
+  }
+  private startLine(planId: string, lineId: string) {
+    const c = this.company();
+    const plan = this.plan(planId, "approved");
+    const line = need(linesOf(plan).find((l) => l.id === lineId && !l.repeats), "This line isn't in the plan anymore.");
+    const before = linesOf(plan).find((l) => l.id === line.after);
+    const got = before && lineState(c, plan, before);
+    const found = got?.is === "done" && got.run?.result ? `\n\nWhat ${c.employees.find((e) => e.id === before!.employee)?.name ?? "a colleague"} brought for this, “${before!.title}”:\n${got.run.result.slice(0, 8000)}${got.run.sources?.length ? `\nSources: ${got.run.sources.slice(0, 10).map((s) => `${s.title} ${s.url}`).join(" | ")}` : ""}` : "";
+    const save = (x: Partial<PlanLine>) => { const p = this.plan(planId, "approved"); this.savePlan({ ...p, lines: p.lines.map((l) => (l.id === lineId ? { ...l, problem: undefined, ...x } : l)) }); };
+    try {
+      need(line.job, "This line has no job.");
+      // Marked before it starts, so it can never start twice.
+      save({ run: "starting" });
+      save({ run: this.start(line.job!, { by: "you", plan: planId, line: lineId }, `${line.brief}${found}`, 0, { title: line.title }) });
+    } catch (e) { save({ run: undefined, problem: e instanceof Error ? e.message : String(e) }); }
   }
 
   // ---- Doing the work
@@ -166,7 +249,7 @@ export class Office {
     const c = this.company();
     const lead = coordinatorOf(c);
     const more = !isPrivate(run) && this.nextUp(c, { ...run, handoffs: answer.handoffs }).some((x) => x.begin); // Then the last look comes when those results are in.
-    return !!lead && answer.status === "done" && !run.review && !more && askedFor(c, run).trigger.by === "you" && !leaders(c).includes(run.employee);
+    return !!lead && answer.status === "done" && !run.review && !more && !forColleague(c, run) && askedFor(c, run).trigger.by === "you" && !leaders(c).includes(run.employee);
   }
   private async look(run: Run, answer: Answer, signal: AbortSignal): Promise<Answer> {
     const c = this.company();
@@ -428,6 +511,7 @@ export class Office {
   /** Everything that runs or stands in line. Nobody starts anything because of it, not even to put the results so far together. What waits for the person stays. */
   private stopAll() {
     const c = this.company();
+    for (const p of c.plans.filter((p) => p.status === "working")) this.stopPlan(p);
     for (const status of ["next", "working"]) for (const run of c.runs.filter((r) => r.status === status)) this.end(run);
   }
 
@@ -505,7 +589,43 @@ export class Office {
     const c = this.company();
     switch (a?.type) {
       case "run": return this.start(str(a.job), { by: "you" }, str(a.request));
-      case "again": { const r = this.run(a.run); return this.start(r.job, { by: "you" }, r.request); }
+      case "again": {
+        const r = this.run(a.run), { plan, line } = r.trigger;
+        return this.start(r.job, { by: "you", ...(plan ? { plan, line } : {}) }, r.request, 0, plan ? { title: r.title } : {});
+      }
+      case "plan": {
+        const by = need(leaders(c).find((id) => id === a.by) ?? coordinatorOf(c), "Someone has to lead the team to make a plan. Choose a coordinator on the Team page.");
+        need(below(c, by).length, "There is nobody on this team yet.");
+        need(!c.plans.some((p) => p.status === "working" || p.status === "ready"), "There is already a plan waiting for you. Decide about that one first.");
+        const plan: Plan = { id: stamp(), at: now(), by, goal: need(str(a.goal, 4000), "Say what the plan is for."), summary: "", lines: [], status: "working", talk: [], costs: [] };
+        this.planning(plan);
+        return plan.id;
+      }
+      case "planTalk": { const p = this.plan(a.plan); return this.planning({ ...p, talk: [...p.talk, { by: "you", at: now(), text: need(str(a.text, 4000), "Write what should change.") }] }); }
+      case "planAgain": return this.planning(this.plan(a.plan));
+      case "planStop": return this.stopPlan(this.plan(a.plan, "working"));
+      case "planDrop": return this.savePlan({ ...this.plan(a.plan), status: "dropped" });
+      case "planApprove": return this.approvePlan(this.plan(a.plan));
+      case "planLine": {
+        const p = this.plan(a.plan);
+        const old = need(p.lines.find((l) => l.id === a.line?.id), "This line isn't in the plan anymore.");
+        // A job belongs to one person, so a line that goes to somebody else needs another one. A routine does its job the way it's written, so other words need another one too.
+        const same = !a.line.employee || a.line.employee === old.employee, reworded = !!a.line.repeats && str(a.line.brief) !== old.brief;
+        const [line] = cleanLines(c, p.by, [{ ...old, ...a.line, after: "", job: same && !reworded ? old.job : undefined }]);
+        need(line, a.line.repeats && leaders(c).includes(a.line.employee) ? "A manager's work can't repeat by itself. Choose an employee, or let it happen once." : "Say what should be done, and by whom.");
+        return this.savePlan({ ...p, lines: p.lines.map((l) => (l === old ? { ...line, id: old.id, ...(old.after && !line.repeats ? { after: old.after } : {}) } : line.repeats && l.after === old.id ? { ...l, after: undefined } : l)) });
+      }
+      // While the plan runs, only what hasn't started can still go.
+      case "planRemove": {
+        const p = need(c.plans.find((x) => x.id === a.plan && (x.status === "ready" || x.status === "approved")), "This plan doesn't exist anymore.");
+        const line = need(p.lines.find((l) => l.id === a.line), "This line isn't in the plan anymore.");
+        need(p.status === "ready" || (!line.run && !line.repeats) || a.back, "This already started. Stop it on the board, or change the routine on the Routines page.");
+        this.savePlan({ ...p, lines: p.lines.map((l) => (l === line ? { ...l, removed: a.back ? undefined : true } : l)) });
+        return this.tick();
+      }
+      // What already runs goes on, and so do the routines.
+      case "planEnd": return this.savePlan({ ...this.plan(a.plan, "approved"), endedAt: now() });
+      case "planStart": { const s = this.plan(a.plan, "approved"); const l = need(s.lines.find((x) => x.id === a.line), "This line isn't in the plan anymore."); need(["later", "blocked", "problem", "failed", "stopped"].includes(lineState(c, s, l).is), "This is already running."); return this.startLine(s.id, l.id); }
       case "respond": return this.respond(a);
       case "stop": return a.run === "all" ? this.stopAll() : this.stop(str(a.run));
       case "read": {

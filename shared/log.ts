@@ -19,7 +19,8 @@ export function logOf(c: Company, max = 200): Line[] {
   for (const r of c.runs) {
     const add = (at: string | undefined, text: string, tone?: Line["tone"], who = r.employee) => at && lines.push({ at, who, text: brief(text), tone, open: `work/${r.id}` });
     if (r.kind === "job") {
-      if (r.trigger.by === "you") add(r.createdAt, `Asked ${name(r.employee)}: ${r.title}`, "you", "you");
+      if (r.trigger.plan && !r.trigger.run) add(r.createdAt, `From the plan: ${r.title}`);
+      else if (r.trigger.by === "you") add(r.createdAt, `Asked ${name(r.employee)}: ${r.title}`, "you", "you");
       if (r.trigger.wrapUp) add(r.createdAt, "Checking everyone's results");
       else if (r.trigger.back) add(r.createdAt, `Sent it back to ${name(r.employee)}: ${r.request.split("this is missing: ").at(-1)}`, undefined, r.trigger.employee);
       else if (r.trigger.by === "employee") add(r.createdAt, r.trigger.reportBack === undefined ? `Gave the result to ${name(r.employee)}` : `Asked ${name(r.employee)}: ${r.title}`, undefined, r.trigger.employee);
@@ -34,6 +35,12 @@ export function logOf(c: Company, max = 200): Line[] {
     }
     if (r.status === "failed") add(r.finishedAt, `Couldn't finish: ${r.error}`, "bad");
     if (r.status === "stopped") add(r.finishedAt, `Stopped by you: ${r.title}`, "bad");
+  }
+  for (const p of c.plans) {
+    const say = (at: string, who: string, text: string, tone?: Line["tone"]) => lines.push({ at, who, text: brief(text), tone, open: "board" });
+    say(p.at, "you", `Asked ${name(p.by)} for a plan: ${p.goal}`, "you");
+    for (const t of p.talk) say(t.at, t.by === "you" ? "you" : p.by, t.by === "you" ? `About the plan: ${t.text}` : p.status === "ready" && t === p.talk.at(-1) && p.lines.length ? "The plan needs your yes" : `About the plan: ${t.text}`, "you");
+    if (p.approvedAt) say(p.approvedAt, "you", "Said yes to the plan", "good");
   }
   for (const p of c.posts) lines.push({ at: p.at, who: p.by, text: brief(`Told everyone: ${p.text}`), open: `forum/${p.id}` });
   for (const r of c.rules) if (r.by !== "you") lines.push({ at: r.at, who: r.by, text: brief(`${r.status === "proposed" ? "Suggests" : r.status === "active" && r.post ? "Has a message that became" : "Suggested"} rule ${r.number}: ${r.text}`), tone: r.status === "proposed" ? "you" : undefined, open: r.status === "proposed" ? `inbox/rule-${r.number}` : `rules/${r.number}` });

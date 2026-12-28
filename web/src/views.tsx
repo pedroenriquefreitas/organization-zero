@@ -13,6 +13,7 @@ import { RoutinesOf } from "./routines.tsx";
 import { YourEmail } from "./email.tsx";
 import { Write } from "./voice.tsx";
 import { BuildTeam } from "./wants.tsx";
+import { Plans } from "./plan.tsx";
 import { startedBy, statusOf, waitingFor } from "./run.tsx";
 
 /** Starts a job, and first asks for what it needs. */
@@ -23,6 +24,8 @@ export function StartButton({ job, small }: { job: Job; small?: boolean }) {
   const [sent, setSent] = useState(false);
   useEffect(() => { if (sent) { const t = setTimeout(() => setSent(false), 2500); return () => clearTimeout(t); } }, [sent]);
   if (!live) return null;
+  // A leader starts with a plan, and nobody works before the person said yes to it.
+  if (leaders(c).includes(job.employee) && planOf(c, job.employee)?.id === job.id) return <button className="btn main" onClick={() => open(`board/plan-${job.employee}`)}>Make a plan</button>;
   const [waits] = missing(c, job);
   if (waits) return <button className="btn" onClick={() => open(`connections/${waits}`)}>Connect</button>;
   const go = async (request = "") => { const r = await act({ type: "run", job: job.id, request }); if (r) { setAsking(false); setText(""); setSent(true); } };
@@ -57,7 +60,7 @@ function Manages({ e, onPlan }: { e: Employee; onPlan: (job: Job) => void }) {
         <div className="tools"><button className="btn main">Ask {e.name}</button>{sent && <small role="status">Sent. You can follow it on the board.</small>}</div>
       </form>}
       <div className="job">
-        <div><b>{plan.title}</b><small>Decides what the team does next{usualCost(c, plan) !== undefined && `. Usually ${usd(usualCost(c, plan)!)}`}</small></div>
+        <div><b>Plan the work</b><small>Nobody starts before your yes</small></div>
         <div className="row">{live && <button className="link" onClick={() => onPlan(plan)}>Edit</button>}<StartButton job={plan} /></div>
       </div>
     </>
@@ -69,7 +72,7 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
   const about = useAbout();
   const [chosen, choose] = useState(links(c)[0]?.[1]);
   const [edit, setEdit] = useState<{ employee?: Employee; job?: Job; structure?: boolean; build?: boolean }>({});
-  const working = c.runs.filter((r) => r.status === "working").map(atWork);
+  const working = [...c.runs.filter((r) => r.status === "working").map(atWork), ...c.plans.filter((p) => p.status === "working").map((p) => p.by)];
   // Whoever finished something keeps a tick until the person reads it.
   const ready = [...new Set(toRead(c).map((r) => r.employee))];
   const recent = (iso?: string) => !!iso && +now - +new Date(iso) < 12000 && +now >= +new Date(iso);
@@ -102,7 +105,7 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
         <OrgChart team={c} chosen={e?.id} onChoose={choose} onMove={live ? move : undefined} onYou={() => open("inbox")} needsYou={waiting} news={toRead(c).length} working={working} moving={moving} ready={ready} arriving={arrived.map((r) => [r.id, r.employee])} />
         {live && c.employees.length > 1 && <p className="soft tip">Drag someone onto a colleague to change who they report to.</p>}
         {live && stuck.length > 0 && <div className="first"><span><b>{waitingJobs === 1 ? "One job waits" : `${waitingJobs} jobs wait`} for a connection.</b> {new Intl.ListFormat("en").format(stuck.map((w) => toolName(c, w.id)))}.</span><button className="btn main" onClick={() => open("connections")}>Connect</button></div>}
-        {live && !c.runs.length && first && !stuck.length && <div className="first"><span><b>Your team is ready.</b> Start with {nameOf(c, first.employee)}: {first.title.toLowerCase()}.</span><StartButton job={first} /></div>}
+        {live && !c.runs.length && first && !stuck.length && <div className="first"><span><b>Your team is ready.</b> {leaders(c).includes(first.employee) ? `${nameOf(c, first.employee)} can plan the first week with you.` : `Start with ${nameOf(c, first.employee)}: ${first.title.toLowerCase()}.`}</span><StartButton job={first} /></div>}
       </section>
       {e && <aside aria-label={e.name}>
         <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2><Kind key={e.id} team={c} id={e.id} size={20} />{e.name}</h2><p className="soft">{e.role}{e.leads && !/manager/i.test(e.role) ? ", manager" : ""}</p></div>
@@ -183,10 +186,11 @@ export function StructurePicker({ employees, value, onChange, onMove }: { employ
   );
 }
 
-export function Board() {
+export function Board({ item }: { item?: string }) {
   const { c, open, now } = useOffice();
   const columns: [string, Run["status"][]][] = [["Up next", ["next"]], ["Working", ["working"]], ["Needs you", ["waiting"]], ["Done", ["done", "failed", "stopped"]]];
   return (
+    <><Plans by={item?.startsWith("plan-") ? item.slice(5) : undefined} />
     <div className="board">
       {columns.map(([name, statuses]) => {
         const runs = c.runs.filter((r) => statuses.includes(r.status)).slice(0, name === "Done" ? 25 : 100);
@@ -212,7 +216,7 @@ export function Board() {
           </section>
         );
       })}
-    </div>
+    </div></>
   );
 }
 

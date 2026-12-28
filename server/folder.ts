@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renam
 import { dirname, join } from "node:path";
 import type { Files } from "../shared/model.ts";
 
-const FOLDERS = ["employees", "jobs", "rules", "forum", "runs"];
+const FOLDERS = ["employees", "jobs", "rules", "forum", "runs", "plans"];
 const KEEP_RUNS = 200;
 /** They say who the person is and what they have connected, so a recording leaves them out. */
 const PRIVATE = ["database.json", "connections.json", "guides.json", "you.json", "routines.json"];
@@ -45,7 +45,7 @@ export class Folder {
   record(on: boolean) {
     if (!on) return rmSync(this.flag, { force: true });
     // A recording starts from the team as it is, without older work.
-    const files = Object.entries(this.read()).filter(([p]) => !p.startsWith("runs/") && !PRIVATE.includes(p));
+    const files = Object.entries(this.read()).filter(([p]) => !/^(runs|plans)\//.test(p) && !PRIVATE.includes(p));
     writeFileSync(this.log_, files.map(([path, text]) => JSON.stringify({ at: new Date().toISOString(), path, text })).join("\n") + "\n");
     writeFileSync(this.flag, "");
   }

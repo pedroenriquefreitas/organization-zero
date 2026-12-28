@@ -44,7 +44,7 @@ export function Shell({ office, view, item, left, right, practice = false, unrea
         <div className="row"><span className="soft money">Today {usd(spentToday(c, now, false))} of {usd(c.dailyLimitUsd)}</span>{right}</div>
       </header>
       <main className={`view on-${shown}`}>
-        {shown === "board" ? <Board /> : shown === "inbox" ? <Inbox id={view === "inbox" ? item : undefined} /> : shown === "rules" ? <Rules number={view === "rules" && item ? +item : undefined} />
+        {shown === "board" ? <Board item={view === "board" ? item : undefined} /> : shown === "inbox" ? <Inbox id={view === "inbox" ? item : undefined} /> : shown === "rules" ? <Rules number={view === "rules" && item ? +item : undefined} />
           : shown === "routines" ? <Routines /> : shown === "forum" ? <Forum id={view === "forum" ? item : undefined} /> : shown === "connections" && office.live ? <Connections id={id} item={view === "connections" ? item : undefined} /> : shown === "settings" && office.live ? <Settings practice={practice} onKey={onKey} /> : <Team arrived={arrived} />}
       </main>
       <Arrivals runs={arrived} />

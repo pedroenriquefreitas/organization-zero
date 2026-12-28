@@ -10,6 +10,7 @@ import { Write } from "./voice.tsx";
 export function startedBy(c: ReturnType<typeof useOffice>["c"], run: Run) {
   if (run.kind === "discuss") return "From the forum";
   if (run.trigger.by === "schedule") return "Routine";
+  if (run.trigger.plan) return "From the plan";
   if (run.trigger.wrapUp) return "Checking the team’s results";
   if (run.trigger.back) return `Sent back by ${nameOf(c, run.trigger.employee)}`;
   return run.trigger.by === "you" ? "Asked by you" : `Asked by ${nameOf(c, run.trigger.employee)}`;

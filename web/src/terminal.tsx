@@ -11,7 +11,8 @@ function Stop() {
   const [shown, show] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const runs = [...c.runs.filter((r) => r.status === "working"), ...c.runs.filter((r) => r.status === "next")];
-  const many = runs.length > 1;
+  const planning = c.plans.find((p) => p.status === "working");
+  const many = runs.length + (planning ? 1 : 0) > 1;
   useEffect(() => { if (!many) show(false); }, [many]);
   useEffect(() => {
     if (!shown) return;
@@ -19,13 +20,13 @@ function Stop() {
     addEventListener("pointerdown", out); addEventListener("keydown", key);
     return () => { removeEventListener("pointerdown", out); removeEventListener("keydown", key); };
   }, [shown]);
-  if (!live || !runs.length) return null;
+  if (!live || (!runs.length && !planning)) return null;
   const minutes = (iso: string) => Math.max(1, Math.round((+now - +new Date(iso)) / 60_000));
   return (
     <div className="stopper" ref={box}>
-      <button className="btn iconed" aria-expanded={many ? shown : undefined} title={many ? "Choose what to stop" : `Stop “${runs[0].title}”`} onClick={() => (many ? show(!shown) : act({ type: "stop", run: runs[0].id }))}><Icon name="stop" size={14} /> Stop{many && ` (${runs.length})`}</button>
+      <button className="btn iconed" aria-expanded={many ? shown : undefined} title={many ? "Choose what to stop" : planning ? "Stop writing the plan" : `Stop “${runs[0].title}”`} onClick={() => (many ? show(!shown) : planning ? act({ type: "planStop", plan: planning.id }) : act({ type: "stop", run: runs[0].id }))}><Icon name="stop" size={14} /> Stop{many && ` (${runs.length + (planning ? 1 : 0)})`}</button>
       {shown && <div className="stoplist" role="group" aria-label="Choose what to stop">
-        <ul>{runs.map((r) => (
+        <ul>{planning && <li><Face e={c.employees.find((e) => e.id === planning.by)} size={30} /><span><b>Writing the plan</b><small>{nameOf(c, planning.by)}</small></span><button className="btn" aria-label="Stop writing the plan" onClick={() => act({ type: "planStop", plan: planning.id })}>Stop</button></li>}{runs.map((r) => (
           <li key={r.id}><Face e={c.employees.find((e) => e.id === atWork(r))} size={30} /><span><b>{r.title}</b><small>{nameOf(c, atWork(r))}, {r.status === "next" ? "waiting in line" : `working for ${minutes(r.startedAt ?? r.createdAt)} min`}</small></span>
             <button className="btn" aria-label={`Stop ${r.title}, ${nameOf(c, atWork(r))}`} onClick={() => act({ type: "stop", run: r.id })}>Stop</button></li>
         ))}</ul>
@@ -39,7 +40,8 @@ export function Terminal() {
   const { c, open, now } = useOffice();
   const lines = useMemo(() => logOf(c), [c]);
   const working = c.runs.filter((r) => r.status === "working");
-  const busy = working.length > 0;
+  const planning = c.plans.find((p) => p.status === "working");
+  const busy = working.length > 0 || !!planning;
   const [shown, setShown] = useState(busy);
   const [following, setFollowing] = useState(true);
   const box = useRef<HTMLDivElement>(null);
@@ -57,7 +59,7 @@ export function Terminal() {
     <section className={`terminal ${shown ? "" : "closed"}`} aria-label="What everyone is doing">
       <div className="barline"><button className={`bar ${!busy && news.length ? "finished" : ""}`} aria-expanded={shown} onClick={() => { setShown(!shown); setFollowing(true); }}>
         {!busy && news.length ? <Icon name="check" size={16} /> : <i className={busy ? "on" : ""} />}
-        <span>{busy ? `${working.map((r) => nameOf(c, atWork(r))).filter((n, i, all) => all.indexOf(n) === i).join(", ")} working` : news.length ? `Finished. ${news.length === 1 ? headline(news[0]) : `${news.length} results`} in your inbox` : "Everyone is free"}</span>
+        <span>{busy ? `${[...(planning ? [nameOf(c, planning.by)] : []), ...working.map((r) => nameOf(c, atWork(r)))].filter((n, i, all) => all.indexOf(n) === i).join(", ")} working` : news.length ? `Finished. ${news.length === 1 ? headline(news[0]) : `${news.length} results`} in your inbox` : "Everyone is free"}</span>
         {!shown && <span className="lastline">{tag(last.who)} {last.text}</span>}
         <span className="toggle">{shown ? "Hide" : "Show"}</span>
       </button><Stop /></div>
