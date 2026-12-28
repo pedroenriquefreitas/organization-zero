@@ -34,7 +34,7 @@ test("only the app's own page can change things", { timeout: 5000 }, async (t) =
 
 test("onboarding: suggest a team, change it, create it", async (t) => {
   const { url, post } = await open(t);
-  const lines = (await (await post("/api/suggest", { name: "Lume", about: "We sell lamps online", language: "English" })).text()).trim().split("\n").map((l) => JSON.parse(l));
+  const lines = (await (await post("/api/suggest", { name: "Lume", wants: "We sell lamps online", language: "English" })).text()).trim().split("\n").map((l) => JSON.parse(l));
   assert.ok(lines.some((l) => l.soFar?.employees.length === 1), "people appear one by one");
   assert.equal(lines.at(-2).soFar.jobs.length, 2);
   const { team } = lines.at(-1);

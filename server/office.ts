@@ -255,6 +255,38 @@ export class Office {
     for (const j of jobs) if (!before.jobs.includes(j)) { const { id, ...job } = j; this.folder.write(`jobs/${id}.json`, job); }
   }
 
+  /** Saves a proposal the person said yes to. It brings only what changed, and names who leaves, so nothing else is touched. */
+  private applyTeam(a: any) {
+    const c = this.company();
+    const some = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+    const put = <T extends { id: string }>(old: T[], changed: T[], gone: unknown[]) =>
+      [...old.filter((x) => !gone.includes(x.id)).map((x) => changed.find((y) => y.id === x.id) ?? x), ...changed.filter((x) => !old.some((y) => y.id === x.id))];
+    const all = put(c.employees, some(a.employees), some(a.leaving));
+    const ids = all.map((e) => e.id);
+    const changed = some(a.employees).map((e): Employee => {
+      need(typeof e?.id === "string" && slug(e.id) === e.id, "This employee's file name isn't valid.");
+      return { id: e.id, name: need(str(e.name, 60), "Every employee needs a name."), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), ...(e.leads ? { leads: true } : {}), ...(ids.includes(e.manager) && e.manager !== e.id ? { manager: e.manager } : {}) };
+    });
+    const employees = put(c.employees, changed, some(a.leaving));
+    need(employees.length, "A company needs at least one employee.");
+    const settings = cleanSettings({ ...c, coordinator: undefined, director: undefined, ...a.shape }, employees);
+    const ready = some(a.jobs).map((j): Job => {
+      need(typeof j?.id === "string" && slug(j.id) === j.id && j.id !== "forum", "This job's file name isn't valid.");
+      return { ...cleanJob(j, employees), id: j.id };
+    });
+    const jobs = put(c.jobs, ready, some(a.endingJobs)).filter((j) => employees.some((e) => e.id === j.employee));
+    const rules = some(a.rules).map((r) => ({ text: str(r?.text, 1000), appliesTo: r?.appliesTo === "everyone" ? "everyone" as const : some(r?.appliesTo).filter((i) => employees.some((e) => e.id === i)) })).filter((r) => r.text && r.appliesTo.length);
+    // Everything was checked. From here on it's saved.
+    this.folder.write("company.json", settings);
+    this.arrange(c, { ...settings, employees, jobs });
+    for (const e of c.employees) if (!employees.some((x) => x.id === e.id)) {
+      c.runs.filter((r) => r.employee === e.id).forEach((r) => this.stop(r.id));
+      this.folder.remove(`employees/${e.id}.md`);
+    }
+    for (const r of rules) this.addRule({ ...r, by: "you", status: "active" });
+    this.tick();
+  }
+
   // ---- The person's answers
 
   private respond(a: any) {
@@ -404,6 +436,7 @@ export class Office {
         need(canMove(c, a.id, a.boss), "They can't report to this person.");
         return this.arrange(c, moveUnder(c, a.id, a.boss), a.takes);
       }
+      case "applyTeam": return this.applyTeam(a);
       case "removeEmployee": {
         const e = need(c.employees.find((x) => x.id === a.id), "This employee doesn't exist.");
         need(c.employees.length > 1, "A company needs at least one employee.");

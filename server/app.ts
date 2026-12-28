@@ -7,7 +7,8 @@ import { readCompany, slug, type Draft } from "../shared/model.ts";
 import type { Brain } from "./agent.ts";
 import { Addresses, cleanDatabase, type DataSource } from "./database.ts";
 import { Office, Refused } from "./office.ts";
-import { createCompany, suggestTeam, teamSoFar } from "./onboarding.ts";
+import { createCompany } from "./onboarding.ts";
+import { promptForOwnAi, readAnswer, suggestTeam, teamSoFar, type Now } from "./team.ts";
 
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2",
@@ -20,6 +21,7 @@ export type Options = {
   addresses: string; data: DataSource;
 };
 
+const str = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
 async function body(req: IncomingMessage) {
   let text = "";
   for await (const chunk of req) {
@@ -80,9 +82,13 @@ export function createApp(o: Options) {
           process.env[name] = key;
           return send(200, {});
         }
+        const now: Now = { structure: "direct", employees: [], jobs: [], rules: [], ...data.team };
+        const wish = { name: str(data.name, 80), about: str(data.about, 5000), language: str(data.language, 60) || "English", wants: str(data.wants, 20000) };
+        // The same proposal can come from the person's own AI, for free: a text to copy, and an answer to paste.
+        if (area === "prompt") return send(200, { prompt: promptForOwnAi(now, wish) });
+        if (area === "paste") return send(200, { team: readAnswer(str(data.text, 200_000), now) });
         if (area === "suggest") {
-          const about = String(data.about ?? "").slice(0, 5000);
-          if (about.trim().length < 10) throw new Refused("Say a little about the company first.");
+          if (wish.wants.length < 10) throw new Refused("Say a little more about what you want.");
           // The answer is sent line by line, so the screen can show the team while it's being put together.
           const stop = new AbortController();
           res.on("close", () => stop.abort());
@@ -90,10 +96,7 @@ export function createApp(o: Options) {
           const line = (x: object) => { if (!res.writableEnded) res.write(`${JSON.stringify(x)}\n`); };
           let last = "";
           try {
-            line({ team: await suggestTeam(o.brain, {
-              name: String(data.name ?? "").slice(0, 80), about, language: String(data.language ?? "English").slice(0, 60),
-              change: String(data.change ?? "").slice(0, 1000), team: JSON.stringify(data.team ?? "").slice(0, 20000),
-            }, { signal: stop.signal, onPartial: (json) => {
+            line({ team: await suggestTeam(o.brain, now, wish, { signal: stop.signal, onPartial: (json) => {
               const soFar = teamSoFar(json);
               const now = JSON.stringify(soFar);
               if (now !== last) { last = now; line({ soFar }); }

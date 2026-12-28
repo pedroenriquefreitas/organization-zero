@@ -59,8 +59,8 @@ function places(t: Team): Record<string, [number, number]> {
   return { you: [50, 17], ...spread(ids, 68, 34) };
 }
 
-export function OrgChart({ team, chosen, onChoose, onMove, onYou, needsYou = 0, working = [], moving = [], small }: {
-  team: Team; chosen?: string; onChoose?: (id: string) => void; /** Someone was dragged onto someone else, and reports to them from now on. */ onMove?: (id: string, boss: string) => void; onYou?: () => void; needsYou?: number;
+export function OrgChart({ team, chosen, onChoose, onMove, onYou, marks = {}, needsYou = 0, working = [], moving = [], small }: {
+  team: Team; chosen?: string; onChoose?: (id: string) => void; /** Someone was dragged onto someone else, and reports to them from now on. */ onMove?: (id: string, boss: string) => void; onYou?: () => void; /** What a proposal does with each person. */ marks?: Record<string, string>; needsYou?: number;
   /** Who is busy right now. */
   working?: string[];
   moving?: [from: string, to: string][]; small?: boolean;
@@ -109,7 +109,7 @@ export function OrgChart({ team, chosen, onChoose, onMove, onYou, needsYou = 0, 
         <button key={e.id} data-who={e.id} onPointerDown={grab(e.id)}
           className={`node ${working.includes(e.id) ? "busy" : ""} ${free(e.id) ? "free" : ""} ${drag?.id === e.id ? "held" : ""} ${drag?.over === e.id ? "target" : ""}`}
           style={{ left: `${at[e.id][0]}%`, top: `${at[e.id][1]}%`, ...(drag?.id === e.id ? { translate: `${drag.x}px ${drag.y}px` } : {}) }} aria-pressed={chosen === e.id} onClick={() => { if (!moved.current) onChoose?.(e.id); }} disabled={!onChoose && !onMove}>
-          <span className="pic"><Face e={e} size={small ? 44 : 68} working={working.includes(e.id)} /></span>
+          <span className="pic"><Face e={e} size={small ? 44 : 68} working={working.includes(e.id)} />{["new", "changed"].includes(marks[e.id]) && <em className="mark">{marks[e.id] === "new" ? "New" : "Changes"}</em>}</span>
           <b>{e.name}</b><small>{e.role}</small>
         </button>
       ))}

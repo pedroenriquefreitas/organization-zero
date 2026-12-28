@@ -98,3 +98,5 @@ export const Field = ({ label, hint, children }: { label: string; hint?: string;
 );
 export const team = (c: { employees: Employee[] }, ids: "everyone" | string[]) =>
   ids === "everyone" ? "Everyone" : ids.map((i) => c.employees.find((e) => e.id === i)?.name).filter(Boolean).join(", ") || "Nobody";
+
+export const DAY_NAMES = Array.from({ length: 7 }, (_, n) => new Date(Date.UTC(2023, 0, 1 + n)).toLocaleDateString("en", { weekday: "long", timeZone: "UTC" }));

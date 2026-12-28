@@ -1,14 +1,15 @@
 // The first steps: from an empty page to a team that is ready to work.
-import { useRef, useState } from "react";
-import { COLORS, handOver, leaders, moveUnder, planOf, reports, settle, SHAPES, slug, titleFrom, type Draft, type Employee, type Group, type Job } from "../../shared/model.ts";
-import { call, stream, type Home } from "./api.ts";
+import { useState } from "react";
+import { COLORS, handOver, moveUnder, settle, SHAPES, slug, type Draft, type Employee, type Group, type Job } from "../../shared/model.ts";
+import { call, type Home } from "./api.ts";
 import { OrgChart } from "./chart.tsx";
-import { NewManager, NobodyToManage, type Takes } from "./managers.tsx";
-import { EmployeeForm, JobForm, newEmployee, newJob, RuleFields } from "./editors.tsx";
-import { Choice, Face, Field, Icon, LEVELS } from "./parts.tsx";
-import { Write } from "./voice.tsx";
-import { Proposing, type SoFar } from "./proposing.tsx";
+import { Crew } from "./draft.tsx";
+import { RuleFields } from "./editors.tsx";
+import { NewManager, type Takes } from "./managers.tsx";
+import { Choice, Face, Field, Icon } from "./parts.tsx";
 import { KeyForm, StructurePicker } from "./views.tsx";
+import { Write } from "./voice.tsx";
+import { OwnAi, useProposal, Wants, type Proposal } from "./wants.tsx";
 
 type Kit = Pick<Draft, "employees" | "jobs" | "rules" | "structure" | "coordinator">;
 type Person = [name: string, role: string, about: string, jobs: [title: string, autonomy: Job["autonomy"], instructions: string, ask?: string][]];
@@ -48,29 +49,21 @@ const guess = () => ({ pt: "Brazilian Portuguese", es: "Spanish", fr: "French", 
 export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: string) => void; onKey: () => void }) {
   const [step, setStep] = useState(-1);
   const [d, set] = useState<Draft>({ name: "", about: "", language: guess(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, dailyLimitUsd: 3, approveRules: true, structure: "direct", employees: [], jobs: [], rules: [] });
-  const [edit, setEdit] = useState<{ employee?: Employee; job?: Job; was?: string }>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const change = (x: Partial<Draft>) => set((old) => ({ ...old, ...x }));
   const go = (n: number) => { setError(""); setStep(n); window.scrollTo(0, 0); };
-  const [proposing, setProposing] = useState<{ soFar: SoFar; changing?: string }>();
+  const [wants, setWants] = useState("");
   const [wish, setWish] = useState("");
-  const asking = useRef<AbortController>(null);
-  const suggest = async (changing?: string) => {
-    const stop = asking.current = new AbortController();
-    setError("");
-    setProposing({ changing, soFar: { employees: [], jobs: [], rules: [] } });
-    window.scrollTo(0, 0);
-    try {
-      const { name, about, language, employees, jobs, rules } = d;
-      for await (const x of stream("suggest", { name, about, language, ...(changing ? { change: changing, team: { employees, jobs, rules } } : {}) }, stop.signal)) {
-        if (x.error) throw new Error(x.error);
-        if (x.soFar) setProposing({ changing, soFar: x.soFar });
-        if (x.team) { change(x.team); setWish(""); }
-      }
-    } catch (e) { if (!stop.signal.aborted) setError((e as Error).message); }
-    setProposing(undefined);
+  const [why, setWhy] = useState("");
+  const [own, setOwn] = useState(false);
+  const got = (t: Proposal) => {
+    const { about, why, ...team } = t;
+    // The AI makes a short text about the company out of everything that was said. Every employee reads it, so long texts cost money each time.
+    change({ ...team, about: about || (d.employees.length ? d.about : wants) }); setWhy((old) => why || old); setWish(""); go(1);
   };
+  const setting = { name: d.name, about: d.employees.length ? d.about : "", language: d.language, team: { structure: d.structure, coordinator: d.coordinator, director: d.director, employees: d.employees, jobs: d.jobs, rules: d.rules } };
+  const { ask, busy: proposing, error: problem } = useProposal(setting, got);
   const attempt = async (what: () => Promise<void>) => { setBusy(true); setError(""); try { await what(); } catch (e) { setError((e as Error).message); } setBusy(false); };
 
   const [next, setNext] = useState<{ after: Group; who: string[] }>();
@@ -86,59 +79,42 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
 
   /** Changes who leads whom. A new manager with jobs first needs someone to take them. */
   const arrange = (after: Group, takes?: Takes) => { change(settle(d, after, takes)); setNext(undefined); };
-  const propose = (after: Group) => { const was = leaders(d); const who = leaders(after).filter((id) => !was.includes(id)); if (who.length && (handOver(d, after).length || after.structure === d.structure)) setNext({ after, who }); else arrange(after); };
-  const plans = (j: Job) => leaders(d).includes(j.employee) && planOf(d, j.employee)?.id === j.id;
-  const removeEmployee = (id: string) => {
-    const gone = d.employees.find((e) => e.id === id);
-    const employees = d.employees.filter((e) => e.id !== id).map((e) => (e.manager === id ? { ...e, manager: gone?.manager } : e));
-    change({ employees, jobs: d.jobs.filter((j) => j.employee !== id), rules: d.rules.map((r) => (r.appliesTo === "everyone" ? r : { ...r, appliesTo: r.appliesTo.filter((x) => x !== id) })).map((r) => (r.appliesTo.length ? r : { ...r, appliesTo: "everyone" as const })),
-      ...(d.coordinator === id || d.director === id ? { structure: "direct" as const, coordinator: undefined, director: undefined } : {}) });
-  };
+  const propose = (after: Group) => { const who = handOver(d, after).map((x) => x.id); if (who.length) setNext({ after, who }); else arrange(after); };
   return (
     <main className="setup">
       <ol className="progress" aria-label="Steps">{STEPS.map((s, i) => <li key={s} aria-current={i === step ? "step" : undefined} className={i <= step ? "on" : ""}><button disabled={i >= step} onClick={() => go(i)}>{s}</button></li>)}</ol>
-      {error && <p className="banner" role="alert">{error}</p>}
+      {(error || problem) && <p className="banner" role="alert">{error || problem}</p>}
 
-      {step === 0 && <form onSubmit={(e) => { e.preventDefault(); go(1); }}>
-        <h1>What’s your company?</h1>
-        <Field label="Name"><input autoFocus required maxLength={80} value={d.name} onChange={(e) => change({ name: e.target.value })} /></Field>
-        <Field label="What does it do, and what do you need help with?" hint="Write it like you’d tell a new colleague. Every employee will read this.">
-          <Write required minLength={10} rows={6} value={d.about} placeholder="We sell handmade lamps online to people in small apartments. I need help writing articles and answering customers." onText={(text) => change({ about: text })} /></Field>
-        <Field label="Language the team writes in"><select value={d.language} onChange={(e) => change({ language: e.target.value })}>{languages.map((l) => <option key={l}>{l}</option>)}</select></Field>
-        <div className="row"><button className="btn main big">Next</button><button type="button" className="btn big" onClick={() => go(-1)}>Back</button></div>
+      {step < 2 && proposing}
+      {step === 0 && !proposing && <form onSubmit={(e) => { e.preventDefault(); if (home.connected) ask(wants); else setOwn(true); }}>
+        <h1>What do you want done?</h1>
+        <div className="two"><Field label="Name of the company"><input autoFocus required maxLength={80} value={d.name} onChange={(e) => change({ name: e.target.value })} /></Field>
+          <Field label="Language the team writes in"><select value={d.language} onChange={(e) => change({ language: e.target.value })}>{languages.map((l) => <option key={l}>{l}</option>)}</select></Field></div>
+        <Wants value={wants} onText={setWants} connected={home.connected} onAsk={() => ask(wants)} onOwn={() => setOwn(true)} label="What does the company do, and what results do you want?"
+          placeholder="For example: We sell handmade lamps online to people in small apartments. I want an article every week that brings people from Google, quick and kind answers for customers, and someone telling me what our competitors do.">
+          {!home.connected && <div className="keybox"><h3>To get a proposal here, connect Claude</h3><p className="soft">Create a key in the <a href="https://platform.claude.com" target="_blank" rel="noreferrer">Claude Console</a> and paste it in the next box. It stays on this computer.</p></div>}
+        </Wants>
+        <div className="row"><button type="button" className="btn big" onClick={(e) => { if (e.currentTarget.form!.reportValidity()) { change({ about: wants, employees: [], jobs: [], rules: [], structure: "direct", coordinator: undefined, director: undefined }); go(1); } }}>Pick a ready-made team</button><button type="button" className="btn big" onClick={() => go(-1)}>Back</button></div>
       </form>}
-
-      {step === 1 && proposing && <Proposing company={d.name} about={d.about} {...proposing} onCancel={() => asking.current?.abort()} />}
+      {step === 0 && !proposing && !home.connected && <KeyForm onSaved={onKey} />}
+      {own && <OwnAi setting={setting} wants={wants} onTeam={got} onClose={() => setOwn(false)} />}
 
       {step === 1 && !proposing && !d.employees.length && <>
-        <h1>Who works at {d.name}?</h1>
+        <h1>Pick a team for {d.name}</h1>
         <div className="kits">
-          <button className="kit ai" disabled={busy || !home.connected} onClick={() => suggest()}>
-            <span className="faces">{[0, 1, 2].map((i) => <Face key={i} e={{ color: COLORS[i + 1], shape: SHAPES[i + 1] }} size={44} />)}</span>
-            <b>Suggest a team for me</b><small>Claude reads what you wrote and proposes people, jobs and rules. Costs a few cents.</small></button>
           {KITS.map(([name, hint, make]) => { const k = make(); return (
-            <button key={name} className="kit" disabled={busy} onClick={() => change(k)}><span className="faces">{k.employees.map((e) => <Face key={e.id} e={e} size={44} />)}</span><b>{name}</b><small>{hint}</small></button>); })}
+            <button key={name} className="kit" disabled={busy} onClick={() => { setWhy(""); change(k); }}><span className="faces">{k.employees.map((e) => <Face key={e.id} e={e} size={44} />)}</span><b>{name}</b><small>{hint}</small></button>); })}
         </div>
-        {!home.connected && <div className="keybox"><h3>To get a suggestion, connect Claude</h3><p className="soft">Create a key in the <a href="https://platform.claude.com" target="_blank" rel="noreferrer">Claude Console</a> and paste it here. It stays on this computer. You can also pick a ready-made team and do this later.</p><KeyForm onSaved={onKey} /></div>}
         <button className="btn big" onClick={() => go(0)}>Back</button>
       </>}
       {step === 1 && !proposing && d.employees.length > 0 && <>
         <h1>Meet your team</h1>
-        <p className="lead">Change anything you like. You can also do it later.</p>
-        <div className="crew">{d.employees.map((e) => (
-          <section key={e.id}>
-            <div className="person"><Face e={e} size={56} /><div><h2>{e.name}</h2><p className="soft">{e.role}</p></div><button className="link" onClick={() => setEdit({ employee: e, was: e.id })}>Edit</button></div>
-            <p className="bio">{e.instructions}</p>
-            {leaders(d).includes(e.id) && <p className="soft">Leads {new Intl.ListFormat("en").format(reports(d, e.id).map((id) => d.employees.find((x) => x.id === id)!.name)) || "the team"}. Plans, gives out the work and checks it.</p>}
-            {d.jobs.filter((j) => j.employee === e.id && !plans(j)).map((j) => <button key={j.id} className="job" onClick={() => setEdit({ job: j, was: j.id })}><span><b>{j.title}</b><small>{LEVELS[j.autonomy][0]}</small></span></button>)}
-            {!leaders(d).includes(e.id) && <button className="link" onClick={() => setEdit({ job: newJob(e.id) })}>Add a job</button>}
-          </section>))}
-          {d.employees.length < 12 && <button className="add" onClick={() => setEdit({ employee: newEmployee(d.employees.length) })}>Add an employee</button>}
-        </div>
-        {home.connected && <form className="wish" onSubmit={(e) => { e.preventDefault(); suggest(wish.trim()); }}>
-          <Write single required aria-label="What should be different?" placeholder="Want something different? For example, add someone for Instagram" maxLength={1000} value={wish} onText={setWish} />
+        <p className="lead">{why || "Change anything you like. You can also do it later."}</p>
+        <Crew d={d} about={{ name: d.name, text: d.about, onSave: (about) => { change({ about }); return Promise.resolve(true); } }} onChange={change} />
+        {home.connected && <form className="wish" onSubmit={(e) => { e.preventDefault(); ask(wish.trim()); }}>
+          <Write single required minLength={10} aria-label="What should be different?" placeholder="Want something different? For example, add someone for Instagram" maxLength={2000} value={wish} onText={setWish} />
           <button className="btn">Change the team</button></form>}
-        <div className="row"><button className="btn main big" onClick={() => go(2)}>Next</button><button className="btn big" onClick={() => change({ employees: [], jobs: [], rules: [], structure: "direct", coordinator: undefined, director: undefined })}>Choose another team</button></div>
+        <div className="row"><button className="btn main big" onClick={() => go(2)}>Next</button><button className="btn big" onClick={() => { change({ employees: [], jobs: [], rules: [], structure: "direct", coordinator: undefined, director: undefined }); go(0); }}>Start over</button></div>
       </>}
 
       {step === 2 && <>
@@ -161,18 +137,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
         <div className="row"><button className="btn main big" disabled={busy}>Open {d.name}</button><button type="button" className="btn big" onClick={() => go(2)}>Back</button></div>
       </form>}
 
-      {edit.employee && <EmployeeForm value={edit.employee} about={{ name: d.name, text: d.about, onSave: (about) => { change({ about }); return Promise.resolve(true); } }} chart={d} onClose={() => setEdit({})} onRemove={edit.was && d.employees.length > 1 ? () => { removeEmployee(edit.was!); setEdit({}); } : undefined}
-        onSave={(e, team, takes) => {
-          const id = edit.was ?? slug(e.name, d.employees.map((x) => x.id));
-          const employees = (edit.was ? d.employees.map((x) => (x.id === id ? { ...e, id } : x)) : [...d.employees, { ...e, id }])
-            .map((x) => (x.id === id || (x.manager === id) === team.includes(x.id) ? x : { ...x, manager: team.includes(x.id) ? id : undefined }));
-          arrange({ ...d, employees }, takes);
-          setEdit({});
-        }} />}
       {next && <NewManager before={d} after={next.after} who={next.who} onClose={() => setNext(undefined)} onConfirm={(takes) => arrange(next.after, takes)} />}
-      <NobodyToManage key={String(!d.employees.length)} team={d} onEmployee={(id) => arrange({ ...d, employees: d.employees.map((e) => (e.id === id ? { ...e, leads: undefined } : e)) })} />
-      {edit.job && <JobForm value={edit.job} employees={d.employees.filter((e) => !leaders(d).includes(e.id))} onClose={() => setEdit({})} onRemove={edit.was ? () => { change({ jobs: d.jobs.filter((j) => j.id !== edit.was) }); setEdit({}); } : undefined}
-        onSave={(j) => { change({ jobs: edit.was ? d.jobs.map((x) => (x.id === edit.was ? { ...j, title: j.title.trim() || titleFrom(j.instructions), id: x.id } : x)) : [...d.jobs, { ...j, title: j.title.trim() || titleFrom(j.instructions), id: slug(j.title.trim() || titleFrom(j.instructions), ["forum", ...d.jobs.map((x) => x.id)]) }] }); setEdit({}); }} />}
     </main>
   );
 }

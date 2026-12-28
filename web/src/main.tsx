@@ -58,7 +58,7 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
     try { const r = await call(`companies/${id}/do`, action); setProblem(""); await load(); return r; } catch (e) { setProblem((e as Error).message); }
   }, [id, load]);
   useEffect(() => { if (company) document.title = `${inbox(company).length ? `(${inbox(company).length}) ` : ""}${company.name}`; }, [company]);
-  const office = useMemo(() => company && ({ c: company, now, live: true, recording, recorded, act, open }), [company, now, recording, recorded, act, open]);
+  const office = useMemo(() => company && ({ c: company, now, live: true, connected: home.connected, recording, recorded, act, open }), [company, now, home.connected, recording, recorded, act, open]);
   // New forum messages are counted until you open the forum on this computer.
   const latest = company?.posts.filter((x) => x.by !== "you").map((x) => x.at).sort() ?? [];
   const [seen, setSeen] = useState(() => localStorage.getItem(`forum-${id}`) ?? "");

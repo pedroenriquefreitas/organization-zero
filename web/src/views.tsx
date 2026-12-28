@@ -9,6 +9,7 @@ import { NewManager, NobodyToManage, type Takes } from "./managers.tsx";
 import { activityText } from "../../shared/log.ts";
 import { Choice, colorOf, Dialog, Face, Field, Icon, LEVELS, nameOf, team, Text, usd, when, Who } from "./parts.tsx";
 import { Write } from "./voice.tsx";
+import { BuildTeam } from "./wants.tsx";
 import { startedBy, statusOf, waitingFor } from "./run.tsx";
 
 /** Starts a job, and first asks for what it needs. */
@@ -59,10 +60,10 @@ function Manages({ e, onPlan }: { e: Employee; onPlan: (job: Job) => void }) {
 }
 
 export function Team() {
-  const { c, act, live, open, now } = useOffice();
+  const { c, act, live, open, now, connected = false } = useOffice();
   const about = useAbout();
   const [chosen, choose] = useState(links(c)[0]?.[1]);
-  const [edit, setEdit] = useState<{ employee?: Employee; job?: Job; structure?: boolean }>({});
+  const [edit, setEdit] = useState<{ employee?: Employee; job?: Job; structure?: boolean; build?: boolean }>({});
   const working = c.runs.filter((r) => r.status === "working").map((r) => r.employee);
   const recent = (iso?: string) => !!iso && +now - +new Date(iso) < 12000 && +now >= +new Date(iso);
   const moving = [
@@ -87,7 +88,7 @@ export function Team() {
       <section className="stage" aria-label="Org chart">
         {live && <div className="stagebar">
           <button className="icon plain" title={`How the team works together: ${STRUCTURES.find(([s]) => s === c.structure)?.[1]}`} aria-label="Change how the team works together" onClick={() => setEdit({ structure: true })}><Icon name="chart" /></button>
-          <button className="icon plain" title="Add an employee" aria-label="Add an employee" onClick={() => setEdit({ employee: newEmployee(c.employees.length) })}><Icon name="person" /></button>
+          <button className="btn small" onClick={() => setEdit({ build: true })}><Icon name="person" /> Grow the team</button>
         </div>}
         <OrgChart team={c} chosen={e?.id} onChoose={choose} onMove={live ? move : undefined} onYou={() => open("inbox")} needsYou={waiting} working={working} moving={moving} />
         {live && c.employees.length > 1 && <p className="soft tip">Drag someone onto a colleague to change who they report to.</p>}
@@ -126,6 +127,7 @@ export function Team() {
       {put && <NewManager before={c} after={moveUnder(c, put.id, put.boss)} who={[put.boss]} onClose={() => setPut(undefined)}
         onConfirm={async (takes) => { const r = await act({ type: "move", ...put, takes }); if (r) { setPut(undefined); choose(put.boss); } }} />}
       {live && <NobodyToManage team={c} onEmployee={(id) => act({ type: "saveEmployee", employee: { ...c.employees.find((x) => x.id === id)!, leads: false } })} />}
+      {edit.build && <BuildTeam connected={connected} onClose={() => setEdit({})} onManual={() => setEdit({ employee: newEmployee(c.employees.length) })} />}
       {edit.structure && <StructureDialog onClose={() => setEdit({})} />}
     </div>
   );

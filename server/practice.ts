@@ -14,7 +14,22 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
   }
   if (!system.includes("Your name is")) {
     await wait(1500);
-    const value = {
+    // Someone who already has a team gets a manager and two people. Everything else stays.
+    const value = prompt.includes("The team now:") ? {
+      about: "", why: "Clara turns your goal into weekly work for Ivo and Zoe, and brings you one result. (Practice example)",
+      employees: [
+        { name: "Clara", role: "Marketing manager", instructions: "You are Clara. You turn goals into clear work for your people. (Practice example)", manager: true, reportsTo: "" },
+        { name: "Ivo", role: "Social media", instructions: "You are Ivo. You write short posts people want to share. (Practice example)", manager: false, reportsTo: "Clara" },
+        { name: "Zoe", role: "SEO", instructions: "You are Zoe. You find what people search for. (Practice example)", manager: false, reportsTo: "Clara" },
+      ],
+      coordinator: "",
+      jobs: [
+        { title: "Write three posts", employee: "Ivo", autonomy: "review", needsFromPerson: "", instructions: "Pick the best idea of the week. Write three short posts about it.", readsDatabase: false, routineDays: ["Mon"], routineTime: "09:00" },
+        { title: "Find search ideas", employee: "Zoe", autonomy: "auto", needsFromPerson: "", instructions: "Find five things people search for about our subject. Say why each one is worth an article.", readsDatabase: false, routineDays: [], routineTime: "" },
+      ],
+      rules: [{ text: "Never copy a sentence from a competitor.", employees: ["Ivo", "Zoe"] }], leaving: [], endingJobs: [],
+    } : {
+      about: "", why: "Rosa turns what you want into work for Leo and Mia, and brings you the result. (Practice example)",
       employees: [
         { name: "Rosa", role: "Coordinator", instructions: "You are Rosa. You plan the work and keep it moving. (Practice example)" },
         { name: "Leo", role: "Researcher", instructions: "You are Leo. You find facts and always say where they came from. (Practice example)" },

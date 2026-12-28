@@ -33,7 +33,7 @@ export async function* stream<T = any>(path: string, data: object, signal: Abort
 }
 
 export type Office = {
-  c: Company; now: Date; live: boolean; recording: boolean; recorded: boolean;
+  c: Company; now: Date; live: boolean; /** Has a key for Claude. */ connected?: boolean; recording: boolean; recorded: boolean;
   /** Sends an action to the app. Errors appear at the top of the screen. Returns undefined when it fails. */
   act: (action: { type: string; [k: string]: unknown }) => Promise<{ result: any } | undefined>;
   open: (view: string) => void;

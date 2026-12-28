@@ -5,12 +5,12 @@ import { Face } from "./parts.tsx";
 
 export type SoFar = { employees: { name: string; role: string }[]; jobs: { title: string; employee: string }[]; rules: string[] };
 
-export function Proposing({ company, about, changing, soFar, onCancel }: { company: string; about: string; changing?: string; soFar: SoFar; onCancel: () => void }) {
+export function Proposing({ company, about, changing, soFar, onCancel }: { company: string; about: string; /** There is already a team. */ changing?: boolean; soFar: SoFar; onCancel: () => void }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => { const t = setInterval(() => setSeconds((s) => s + 1), 1000); return () => clearInterval(t); }, []);
   const { employees, jobs, rules } = soFar;
   const lines = [
-    changing ? `Reading what you want to change: ${changing}` : `Reading what you wrote: ${about}`,
+    `Reading what you want: ${about.length > 140 ? `${about.slice(0, 140)}…` : about}`,
     ...(seconds >= 3 || employees.length ? [`Thinking about who ${company} needs`] : []),
     ...employees.map((e) => `Found a place for ${e.name}, ${e.role}`),
     ...jobs.map((j) => `Gave ${j.employee} a job: ${j.title}`),
@@ -20,7 +20,7 @@ export function Proposing({ company, about, changing, soFar, onCancel }: { compa
   useEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [lines.length]);
   const step = rules.length ? 3 : jobs.length ? 2 : employees.length ? 1 : 0;
   // Empty places keep the page still while people arrive.
-  const places = Math.max(4, employees.length);
+  const places = Math.max(changing ? 2 : 4, employees.length);
   return (
     <div className="proposing">
       <h1>{["Getting to know", "Choosing people for", "Giving out the work at", "Writing the rules of"][step]} {company}</h1>
