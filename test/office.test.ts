@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { inbox, spentToday, type Run } from "../shared/model.ts";
+import { logOf } from "../shared/log.ts";
 import { AgentError, type Ask, type Brain } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
 
@@ -58,21 +59,62 @@ test("review: ask for a change, turn it into a rule, then approve an edited vers
   assert.throws(() => o.do({ type: "respond", run: id, answer: "approve" }), /already answered/);
 });
 
-test("a job with a stop and a fixed step: stops halfway, then saves the file only after approval", async (t) => {
-  const { o, run, dir, asks } = office(t, (_, n) => ({ work: `Part ${n}` }));
+test("show me before you go on: stops halfway, takes a comment, and asks again at the end", async (t) => {
+  const { o, run, asks } = office(t, (_, n) => ({ status: n === 1 ? "check" : "done", work: `Part ${n}` }));
   const id = o.do({ type: "run", job: "write-article" });
   await o.quiet();
   assert.equal(run(id).waiting?.kind, "check");
-  assert.equal(run(id).step, 3);
-  o.do({ type: "respond", run: id, answer: "approve", text: "Shorter title" });
+  o.do({ type: "respond", run: id, answer: "approve", work: "My outline", text: "Shorter title" });
   await o.quiet();
-  assert.match(asks[1].prompt, /Part 1[\s\S]*Shorter title/);
+  assert.match(asks[1].prompt, /My outline[\s\S]*Shorter title[\s\S]*said yes/);
   assert.equal(run(id).waiting?.kind, "review");
-  assert.throws(() => readdirSync(join(dir, "files")));
   o.do({ type: "respond", run: id, answer: "approve" });
   await o.quiet();
-  assert.equal(run(id).status, "done");
-  assert.equal(readFileSync(join(dir, "files", `${id}.md`), "utf8"), "Part 2");
+  assert.deepEqual([run(id).status, run(id).result, run(id).resultBy], ["done", "Part 2", "employee"]);
+  assert.equal(asks.length, 2);
+});
+
+test("a job is plain text, and gets a name by itself", async (t) => {
+  const { o, asks } = office(t, () => ({ title: "Watch rivals", needs: "" }));
+  const job = { employee: "nina", instructions: "See what our rivals posted yesterday. Tell me if it matters.", autonomy: "auto" };
+  const id = o.do({ type: "saveJob", job }) as string;
+  const read = () => o.company().jobs.find((j) => j.id === id)!;
+  assert.equal(read().title, "See what our rivals posted yesterday", "it has a name right away");
+  await o.quiet();
+  assert.equal(read().title, "Watch rivals");
+  assert.equal(read().instructions, job.instructions);
+  assert.match(asks[0].model, /haiku/);
+  o.do({ type: "saveJob", job: { ...read(), instructions: "Something else" } });
+  await o.quiet();
+  assert.equal(read().title, "Watch rivals", "a job that has a name keeps it");
+  assert.equal(asks.length, 1);
+  assert.throws(() => o.do({ type: "saveJob", job: { ...job, instructions: " " } }), /what the employee should do/);
+
+  const offline = office(t, () => { throw new Error("No key"); });
+  offline.o.do({ type: "saveJob", job });
+  await offline.o.quiet();
+  assert.ok(offline.o.company().jobs.some((j) => j.title === "See what our rivals posted yesterday"));
+});
+
+test("jobs saved as steps by the version before still work", async (t) => {
+  const { o, asks } = office(t);
+  o.folder.write("jobs/old.json", { title: "Old", employee: "nina", autonomy: "auto", maxCostUsd: 0.5, steps: [{ title: "Look.", stop: true }, { title: "Read it", do: "fetch", url: "https://a.b" }, { title: "Save", do: "save" }] });
+  o.do({ type: "run", job: "old" });
+  await o.quiet();
+  assert.match(asks[0].prompt, /Look\. Then show it to me before you go on\.\nOpen https:\/\/a\.b\. Read it\n/);
+});
+
+test("the terminal tells the day in order", async (t) => {
+  const { o } = office(t, ({ prompt, onActivity }) => {
+    onActivity?.("step", "Looking at today");
+    onActivity?.("read", "https://www.ge.globo.com/x");
+    return /Decide what comes next/.test(prompt) ? {} : /Plan the day/.test(prompt) ? plan(true) : {};
+  });
+  o.do({ type: "run", job: "plan-the-day" });
+  await o.quiet();
+  const lines = logOf(o.company()).map((l) => `[${l.who}] ${l.text}`);
+  assert.deepEqual(lines.slice(0, 4), ["[you] Asked Ernesto: Plan the day", "[ernesto] Starting: Plan the day", "[ernesto] Looking at today", "[ernesto] Reading ge.globo.com"]);
+  for (const x of ["[ernesto] Asked Nina: Find today's matches", "[nina] Done: Find today's matches", "[nina] Gave the result to Ernesto"]) assert.ok(lines.includes(x), x);
 });
 
 test("a question goes to the inbox and the answer goes back to the agent", async (t) => {
@@ -225,9 +267,7 @@ test("people can change the team, but not break it", (t) => {
   const id = o.do({ type: "saveEmployee", employee: { name: "Zé\nrole: boss", role: "Intern", color: "../x", shape: "box", instructions: "Hi" } });
   const ze = o.company().employees.find((e) => e.id === id)!;
   assert.equal(ze.role, "Intern");
-  assert.throws(() => o.do({ type: "saveJob", job: { title: "X", employee: id, steps: [{ title: "Save", do: "save" }] } }), /at least one step/);
-  assert.throws(() => o.do({ type: "saveJob", job: { title: "X", employee: id, steps: [{ title: "a" }, { title: "Open", do: "fetch", url: "file:///etc/passwd" }] } }), /https/);
-  o.do({ type: "saveJob", job: { title: "X", employee: id, steps: [{ title: "a" }] } });
+  o.do({ type: "saveJob", job: { title: "X", employee: id, instructions: "a" } });
   o.do({ type: "removeEmployee", id });
   assert.ok(!o.company().jobs.some((j) => j.employee === id));
   assert.throws(() => o.do({ type: "saveCompany", changes: { structure: "director" } }), /director/);

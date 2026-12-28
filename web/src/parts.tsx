@@ -2,7 +2,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { Autonomy, Company, Employee, Run } from "../../shared/model.ts";
+import type { Autonomy, Company, Employee } from "../../shared/model.ts";
 
 const SHAPE: Record<string, string> = {
   bubble: "M14 8h36a10 10 0 0 1 10 10v22a10 10 0 0 1-10 10H32L18 61V50h-4A10 10 0 0 1 4 40V18A10 10 0 0 1 14 8z",
@@ -12,6 +12,14 @@ const SHAPE: Record<string, string> = {
   hex: "M32 3l25 14v30L32 61 7 47V17z",
   heart: "M32 58C10 44 4 32 4 21A14 14 0 0 1 32 16 14 14 0 0 1 60 21C60 32 54 44 32 58z",
 };
+const ICONS = {
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
+  pencil: "M4 20l1-5L16 4l4 4L9 19z",
+  down: "M6 9l6 6 6-6", check: "M5 12l5 5L19 7", plus: "M12 5v14M5 12h14", clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2",
+};
+export const Icon = ({ name, size = 18 }: { name: keyof typeof ICONS; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]} /></svg>
+);
 export const colorOf = (e?: { color: string }) => `var(--${/^(green|coral|blue|violet|yellow|pink)$/.test(e?.color ?? "") ? e!.color : "blue"})`;
 
 export function Face({ e, size = 40, working }: { e?: { color: string; shape: string }; size?: number; working?: boolean }) {
@@ -41,11 +49,6 @@ export const LEVELS: Record<Autonomy, [name: string, meaning: string]> = {
   human: ["Only you", "No agent works on it. It goes straight to your inbox."],
 };
 
-export function activityText(a: Run["activity"][number]) {
-  if (a.kind === "search") return `Searching “${a.text}”`;
-  if (a.kind === "read") return `Reading ${site(a.text)}`;
-  return a.text;
-}
 export const site = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 /** Only real web addresses become links. */
 export const Link = ({ url }: { url: string }) => (/^https?:\/\//.test(url) ? <a href={url} target="_blank" rel="noreferrer">{site(url)}</a> : <>{url}</>);
@@ -60,11 +63,11 @@ export const Text = ({ children }: { children: string }) => (
   </div>
 );
 
-export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean | "full" }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
   return (
-    <dialog ref={ref} className={wide ? "wide" : ""} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }}
+    <dialog ref={ref} className={wide === "full" ? "full" : wide ? "wide" : ""} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }}
       onMouseDown={(e) => { if (e.target === ref.current && !ref.current?.querySelector("textarea,input")) onClose(); }}>
       <div className="inside">
         <header><h2>{title}</h2><button className="x" onClick={onClose} aria-label="Close">×</button></header>

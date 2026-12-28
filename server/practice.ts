@@ -1,4 +1,5 @@
 // Practice mode: made-up answers instead of the AI. It's free, needs no key, and lets you try every screen.
+import { titleFrom } from "../shared/model.ts";
 import type { Brain } from "./agent.ts";
 
 const pause = (ms: number, signal?: AbortSignal) =>
@@ -6,6 +7,10 @@ const pause = (ms: number, signal?: AbortSignal) =>
 
 export const practice = (speed = 1): Brain => async ({ prompt, system, web, signal, onActivity }) => {
   const wait = (ms: number) => pause(ms * speed, signal);
+  if (system.startsWith("You name jobs")) {
+    await wait(800);
+    return { costUsd: 0, value: { title: titleFrom(prompt.split("\n\n")[1]), needs: "" } };
+  }
   if (!system.includes("Your name is")) {
     await wait(1500);
     return { costUsd: 0, value: {
@@ -16,9 +21,9 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, sign
         { name: "Mia", role: "Writer", instructions: "You are Mia. You write short, friendly texts. (Practice example)" },
       ],
       jobs: [
-        { title: "Plan the day", employee: "Rosa", autonomy: "auto", needsFromPerson: "", steps: ["Decide what matters most today", "Give work to colleagues"] },
-        { title: "Research a topic", employee: "Leo", autonomy: "auto", needsFromPerson: "What should Leo research?", steps: ["Search for good sources", "Write a one-page summary"] },
-        { title: "Write a post", employee: "Mia", autonomy: "review", needsFromPerson: "", steps: ["Pick an idea", "Write the post"] },
+        { title: "Plan the day", employee: "Rosa", autonomy: "auto", needsFromPerson: "", instructions: "Decide what matters most today. Give work to colleagues." },
+        { title: "Research a topic", employee: "Leo", autonomy: "auto", needsFromPerson: "What should Leo research?", instructions: "Search for good sources. Write a one-page summary." },
+        { title: "Write a post", employee: "Mia", autonomy: "review", needsFromPerson: "", instructions: "Pick an idea. Write the post." },
       ],
       rules: [{ text: "Say where every number came from.", employees: [] }, { text: "Never promise a delivery date.", employees: ["Mia"] }],
     } };
@@ -32,9 +37,12 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, sign
     return { costUsd: 0, value: { ...empty, reply: "Practice answer: I've seen this too, and I agree we should do something about it.",
       rules: last ? [{ text: `Practice rule: check the date of a page before using it (${Date.now() % 1000}).`, everyone: true }] : [] } };
   }
-  await wait(1500);
-  if (web) { onActivity?.("search", `${title.toLowerCase()} examples`); await wait(2500); onActivity?.("read", "https://example.com/practice"); }
-  await wait(3000);
+  await wait(800);
+  for (const [kind, text] of [
+    ["step", "Practice step: understanding what you asked"],
+    ...(web ? [["search", `${title.toLowerCase()} examples`], ["step", "Practice step: comparing two pages"], ["read", "https://example.com/practice"], ["read", "https://example.org/practice"]] : []),
+    ["step", "Practice step: writing the result"],
+  ] as const) { onActivity?.(kind as "step", text); await wait(1500); }
   const jobs = [...system.matchAll(/^- ([\w-]+): "(.*)", done by (.*)$/gm)];
   const back = prompt.includes("Decide what comes next");
   const plans = /plan/i.test(title);

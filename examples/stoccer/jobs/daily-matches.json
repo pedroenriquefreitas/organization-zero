@@ -1,20 +1,7 @@
 {
   "title": "Find today's matches",
   "employee": "nina",
+  "instructions": "Find the professional football matches played today, across different continents. Confirm the kickoff time of the ones that matter, in Brasília time.\n\nPick the three most interesting for Stoccer players, each with one sentence saying why. Then add a table with up to ten other matches you confirmed: kickoff, match, competition. End with links to the pages you used.",
   "autonomy": "auto",
-  "maxCostUsd": 0.75,
-  "steps": [
-    {
-      "title": "Search for the professional football matches played today, across different continents."
-    },
-    {
-      "title": "Confirm the kickoff time of the ones that matter, in Brasília time."
-    },
-    {
-      "title": "Pick the three most interesting for Stoccer players."
-    },
-    {
-      "title": "Write the list. Start with the three picks, each with one sentence saying why. Then a table with the other matches you confirmed, up to ten: kickoff, match, competition. End with links to the pages you used."
-    }
-  ]
+  "maxCostUsd": 0.75
 }

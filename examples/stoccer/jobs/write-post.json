@@ -1,17 +1,7 @@
 {
   "title": "Write a post about a match",
   "employee": "bia",
+  "instructions": "Choose the match: the one you were asked about, or the most interesting one today that you can confirm. Find one surprising and true fact about it.\n\nWrite the post in at most 280 characters, followed by the links that confirm the facts.",
   "autonomy": "review",
-  "maxCostUsd": 0.75,
-  "steps": [
-    {
-      "title": "Choose the match: the one you were asked about, or the most interesting one today that you can confirm."
-    },
-    {
-      "title": "Find one surprising and true fact about it."
-    },
-    {
-      "title": "Write the post in at most 280 characters, followed by the links that confirm the facts."
-    }
-  ]
+  "maxCostUsd": 0.75
 }

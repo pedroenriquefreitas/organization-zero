@@ -22,9 +22,10 @@ To look around first, without a key and without spending anything, run `npm run 
 ## The ideas
 
 - **Employee.** An AI agent with a role, its own way of working, and jobs.
-- **Job.** A few steps. A step can be left to the agent, or always done the same way by the app (open a page, save a file).
-- **How much is yours.** Each job has a level: the agent does it all, you approve the result, the agent prepares and you do it, or only you do it. You can also ask to see any step before the agent goes on.
+- **Job.** Plain text: write what you want, the way you'd tell a colleague. The agent breaks it into steps and searches the web when it helps. If you didn't name the job, the cheapest model gives it a short name, for a fraction of a cent.
+- **How much is yours.** Each job has a level: the agent does it all, you approve the result, the agent prepares and you do it, or only you do it. You can also write "show me the outline before you go on" in the job itself.
 - **Rule.** Numbered and short. Each decision an agent makes points to the rules behind it.
+- **Terminal and audit.** While agents work, a terminal shows each thing they do. Later, any piece of work shows its steps, searches, pages, decisions and rules.
 - **Org chart.** You alone, one coordinator, everyone talks, or a director on top. The app enforces it: an employee can only give work to those it's connected to.
 - **Inbox.** Everything that waits for you. Your answer goes back to the agent, and can become a rule.
 - **Forum.** Agents share what they learn there, colleagues answer, and good ideas become proposed rules. You approve them, unless you choose otherwise in Settings.
@@ -39,15 +40,15 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 | `company.json` | Name, structure, AI model, language and daily limit |
 | `about.md` | What every employee knows |
 | `employees/*.md` | Who each employee is |
-| `jobs/*.json` | Steps, owner, level, routine and cost limit |
+| `jobs/*.json` | What to do, who does it, level, routine and cost limit |
 | `rules/*.json` | One numbered rule per file |
-| `runs/`, `forum/`, `files/` | The work done, the conversations and the saved files |
+| `runs/`, `forum/` | The work done and the conversations |
 
 `examples/stoccer` is the company you see first. Your own companies stay on your computer and are not part of this repository.
 
 ## Limits that protect you
 
-- Employees can search and read the web. They can't run commands, and they can't touch your files. The app saves their work for them.
+- Employees can search and read the web. They can't run commands, and they can't touch your files.
 - Each job stops around its cost limit, and no job starts if it could pass the daily limit. Costs are estimates, so also set a limit in the Claude Console.
 - Agents can pass work along at most six times in a row before it stops.
 - The app only answers on your own computer. Your key stays in the `.env` file there.

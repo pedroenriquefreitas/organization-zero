@@ -2,16 +2,18 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { query } from "@anthropic-ai/claude-agent-sdk";
+import { createSdkMcpServer, query, tool } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
 import { canTalk, clock, rulesFor, type Company, type Decision, type Handoff, type Run } from "../shared/model.ts";
 
 export type Answer = {
-  status: "done" | "question"; question: string; work: string; decisions: Decision[]; handoffs: Handoff[];
+  status: "done" | "check" | "question"; question: string; work: string; decisions: Decision[]; handoffs: Handoff[];
   posts: { title: string; text: string }[]; reply: string; rules: { text: string; everyone: boolean }[];
 };
 export type Ask = {
   model: string; system: string; prompt: string; schema: object; web: boolean; maxCostUsd: number;
-  signal?: AbortSignal; onActivity?: (kind: "search" | "read", text: string) => void;
+  signal?: AbortSignal; /** Called for each search and page, and for each step the employee announces. */
+  onActivity?: (kind: "step" | "search" | "read", text: string) => void;
 };
 /** Answers a question. Tests and practice mode swap in one that doesn't use the AI. */
 export type Brain = (ask: Ask) => Promise<{ value: any; costUsd: number }>;
@@ -26,7 +28,7 @@ const object = (properties: Record<string, object>) =>
   ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
 const list = (items: object) => ({ type: "array", items });
 export const answerSchema = object({
-  status: { type: "string", enum: ["done", "question"] },
+  status: { type: "string", enum: ["done", "check", "question"], description: "check: only when the instructions ask you to show something before going on, and you got to that point." },
   question: { ...text, description: "Only when status is question: what you need the person to answer. Otherwise empty." },
   work: { ...text, description: "The work itself, in Markdown." },
   decisions: { ...list(object({
@@ -66,7 +68,7 @@ export function systemFor(c: Company, run: Run) {
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n[cut here]` : s);
 
-export function promptFor(c: Company, run: Run, from: number, to: number, now = new Date()) {
+export function promptFor(c: Company, run: Run, now = new Date()) {
   const { day, time } = clock(c.timezone, now);
   const name = (id?: string) => c.employees.find((e) => e.id === id)?.name ?? "A colleague";
   const parts = [`It is ${day}, ${time} (${c.timezone}).`];
@@ -85,7 +87,7 @@ export function promptFor(c: Company, run: Run, from: number, to: number, now = 
     if (waiting.length) parts.push(`Rules already proposed, don't repeat them:\n${waiting.join("\n")}`);
     return parts.join("\n\n");
   }
-  parts.push(`Your job: ${run.title}`);
+  parts.push(`Your job: ${run.title}`, `What the person wrote about this job:\n${run.instructions || run.title}`);
   if (run.request) {
     parts.push(`${run.trigger.by === "employee" ? `${name(run.trigger.employee)} asked you` : "The person asked you"}:\n${run.request}`);
   }
@@ -95,14 +97,12 @@ export function promptFor(c: Company, run: Run, from: number, to: number, now = 
   }
   const posts = c.posts.slice(0, 5).map((p) => thread(p.id));
   if (posts.length) parts.push(`Recent forum posts:\n${posts.join("\n")}`);
-  if (run.material.length) parts.push(`Collected for you:\n${run.material.join("\n\n")}`);
-  if (from > 0 && !run.redo) parts.push(`Already done: ${run.steps.slice(0, from).map((s) => s.title).join(" ")}`);
   if (run.draft) parts.push(`${run.redo ? "Your last version" : "The work so far"}:\n${run.draft}`);
   if (run.talk.length) parts.push(`What you and the person said about it:\n${run.talk.map((t) => `${t.by === "you" ? "Person" : "You"}: ${t.text}`).join("\n")}`);
-  const steps = run.steps.slice(from, to).map((s, i) => `${i + 1}. ${s.title}`).join("\n");
-  parts.push(run.redo
-    ? `Deliver a new version that does what the person last asked. It must still cover these steps:\n${steps}`
-    : `Do these steps now:\n${steps}`);
+  parts.push(run.redo ? `Deliver a new version that does what the person last asked.`
+    : run.checked ? `The person looked at the work so far and said yes. Go on from there and finish the job.`
+      : `Break the job into the few steps it really needs, then do them. Search the web only if it helps.`);
+  parts.push(`The person follows you live. Each time you begin a step, call the "progress" tool with one short, concrete sentence, such as "Comparing the kickoff times on two sites". Call it together with the first search or page of that step, so it costs no extra time. No more than eight in total.`);
   if (run.autonomy === "prepare") parts.push(`The person will do the final work themselves. Prepare everything they need to do it well.`);
   parts.push(`Put the complete work in "work". It is what the person sees, so no comments about how you made it.`);
   return parts.join("\n\n");
@@ -128,12 +128,15 @@ export const claude: Brain = async ({ model, system, prompt, schema, web, maxCos
   let outcome: { value?: any; error?: string } | undefined;
   try {
     const tools = web ? ["WebSearch", "WebFetch"] : [];
+    const progress = tool("progress", "Tells the person which step you are starting.", { step: z.string().describe("One short sentence, in the language you write in.") },
+      async ({ step }) => { onActivity?.("step", step.trim().slice(0, 200)); return { content: [{ type: "text", text: "Go on." }] }; }, { alwaysLoad: true });
     for await (const m of query({
       prompt,
       options: {
-        model, systemPrompt: system, tools, allowedTools: tools, permissionMode: "dontAsk",
+        model, systemPrompt: system, tools, allowedTools: [...tools, "mcp__desk__progress"], permissionMode: "dontAsk",
         outputFormat: { type: "json_schema", schema: schema as Record<string, unknown> },
-        settingSources: [], strictMcpConfig: true, persistSession: false, maxTurns: 40, maxBudgetUsd: maxCostUsd,
+        ...(web ? { mcpServers: { desk: createSdkMcpServer({ name: "desk", tools: [progress] }) } } : {}),
+        settingSources: [], strictMcpConfig: true, persistSession: false, maxTurns: 60, maxBudgetUsd: maxCostUsd,
         cwd: desk, abortController,
       },
     })) {

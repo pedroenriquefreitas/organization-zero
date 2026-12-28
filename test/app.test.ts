@@ -20,14 +20,15 @@ async function open(t: TestContext) {
   return { dir, url, post };
 }
 
-test("only the app's own page can change things", async (t) => {
+test("only the app's own page can change things", { timeout: 5000 }, async (t) => {
   const { url, post } = await open(t);
   assert.equal((await post("/api/companies/stoccer/do", { type: "run", job: "daily-matches" }, "https://evil.example")).status, 403);
   assert.equal((await fetch(`${url}/..%2f..%2fetc%2fpasswd`)).status, 404);
   assert.equal((await fetch(`${url}/api/companies/..%2f..`)).status, 409);
   assert.equal((await post("/api/companies/stoccer/do", { type: "run", job: "daily-matches" })).status, 200);
-  const data = await (await fetch(`${url}/api/companies/stoccer`)).json();
-  assert.equal(readCompany(data.files).runs.length, 1);
+  const runs = async () => readCompany((await (await fetch(`${url}/api/companies/stoccer`)).json()).files).runs;
+  while ((await runs()).some((r) => r.status !== "done")) await new Promise((ok) => setTimeout(ok, 10));
+  assert.equal((await runs()).length, 1);
   assert.equal((await post("/api/companies/stoccer/do", { type: "run", job: "nope" })).status, 409);
 });
 
@@ -60,7 +61,7 @@ test("files edited by hand: Windows line endings work, and a broken file is name
 });
 
 /** Runs the real Agent SDK against a pretend Claude, to check the connection without spending money. */
-test("the Agent SDK gives back a structured answer, with only web tools", { timeout: 60000 }, async (t) => {
+test("the Agent SDK gives back a structured answer, with only web tools and a way to say what it is doing", { timeout: 60000 }, async (t) => {
   const seen: any[] = [];
   const work = { status: "done", question: "", work: "Real plumbing", decisions: [], handoffs: [], posts: [], reply: "", rules: [] };
   const api = createServer(async (req, res) => {
@@ -70,8 +71,11 @@ test("the Agent SDK gives back a structured answer, with only web tools", { time
     if (!req.url?.startsWith("/v1/messages") || req.url.includes("count_tokens")) { res.writeHead(404); return res.end("{}"); }
     seen.push(body);
     const tool = body.tools?.find((x: any) => x.name === "StructuredOutput");
-    const answered = JSON.stringify(body.messages).includes("tool_result");
-    const block = tool && !answered
+    const progress = body.tools?.find((x: any) => x.name === "mcp__desk__progress");
+    const said = JSON.stringify(body.messages);
+    const block = progress && !said.includes("tool_result")
+      ? { start: { type: "tool_use", id: "toolu_0", name: progress.name, input: {} }, delta: { type: "input_json_delta", partial_json: '{"step":"Looking at two sites"}' }, stop: "tool_use" }
+      : tool && !said.includes("toolu_1")
       ? { start: { type: "tool_use", id: "toolu_1", name: tool.name, input: {} }, delta: { type: "input_json_delta", partial_json: JSON.stringify(work) }, stop: "tool_use" }
       : { start: { type: "text", text: "" }, delta: { type: "text_delta", text: "ok" }, stop: "end_turn" };
     const events = [
@@ -90,11 +94,13 @@ test("the Agent SDK gives back a structured answer, with only web tools", { time
   t.after(() => { process.env = before; api.closeAllConnections(); api.close(); });
   for (const k of Object.keys(process.env)) if (/^(CLAUDE|ANTHROPIC)/.test(k)) delete process.env[k];
   Object.assign(process.env, { ANTHROPIC_BASE_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`, ANTHROPIC_API_KEY: "sk-ant-pretend", NO_PROXY: "127.0.0.1", CLAUDE_CONFIG_DIR: mkdtempSync(join(tmpdir(), "oz-config-")) });
-  const { value, costUsd } = await claude({ model: "claude-sonnet-5-6", system: "You are Nina.", prompt: "Go", schema: answerSchema, web: true, maxCostUsd: 1 });
+  const steps: string[] = [];
+  const { value, costUsd } = await claude({ onActivity: (kind, text) => steps.push(`${kind}: ${text}`), model: "claude-sonnet-5-6", system: "You are Nina.", prompt: "Go", schema: answerSchema, web: true, maxCostUsd: 1 });
   assert.deepEqual(value, work);
+  assert.deepEqual(steps, ["step: Looking at two sites"]);
   assert.ok(costUsd > 0 && costUsd < 0.1, `cost was ${costUsd}`);
   const main = seen.find((b) => b.tools?.length);
   // The placeholder does nothing. The SDK adds it by itself.
-  assert.deepEqual(main.tools.map((x: any) => x.name).filter((n: string) => n !== "DeferredToolPlaceholder").sort(), ["StructuredOutput", "WebFetch", "WebSearch"]);
+  assert.deepEqual(main.tools.map((x: any) => x.name).filter((n: string) => n !== "DeferredToolPlaceholder").sort(), ["StructuredOutput", "WebFetch", "WebSearch", "mcp__desk__progress"]);
   assert.match(JSON.stringify(main.system), /You are Nina/);
 });

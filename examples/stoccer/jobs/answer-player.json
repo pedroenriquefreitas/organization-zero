@@ -1,15 +1,8 @@
 {
   "title": "Answer a player",
   "employee": "teo",
+  "instructions": "Understand what the player really wants to know, then write the answer in at most 100 words.",
   "autonomy": "review",
   "maxCostUsd": 0.3,
-  "steps": [
-    {
-      "title": "Understand what the player really wants to know."
-    },
-    {
-      "title": "Write the answer, in at most 100 words."
-    }
-  ],
   "ask": "Paste the player's question"
 }

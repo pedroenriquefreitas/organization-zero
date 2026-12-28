@@ -16,7 +16,7 @@ const schema = object({
     title: text, employee: { ...text, description: "Name of the employee who owns it." },
     autonomy: { type: "string", enum: ["auto", "review", "prepare", "human"] },
     needsFromPerson: { ...text, description: "What the person must type to start it, as a short request. Empty if nothing." },
-    steps: list(text),
+    instructions: { ...text, description: "What to do, in two to four plain sentences, as a person would tell a colleague." },
   })),
   rules: list(object({ text, employees: { ...list(text), description: "Names of who follows it. Empty for everyone." } })),
 });
@@ -29,7 +29,7 @@ export async function suggestTeam(brain: Brain, a: { name: string; about: string
     prompt: [
       `Company: ${a.name}\nWhat it does and needs help with:\n${a.about}`,
       `Suggest three or four employees, one of them a coordinator. Give each a short human name, a role in one to three words, and two or three sentences of instructions written to them ("You are ...").`,
-      `Give each one or two jobs of two to five short steps. The employees can only search the web, read web pages and write text. They can't send messages, publish, pay or open files, so never suggest a job that needs that.`,
+      `Give each one or two jobs. The employees can only search the web, read web pages and write text. They can't send messages, publish, pay or open files, so never suggest a job that needs that.`,
       `Autonomy: "auto" if a mistake is harmless, "review" for anything customers or the public will see, "prepare" when the person should do the final part, "human" when only a person can do it.`,
       `The coordinator needs one job that plans the day: decide what matters, give work to colleagues, and decide the next step when a colleague reports back.`,
       `Write three or four rules that prevent real mistakes in this company, each one short and easy to check.`,
@@ -47,7 +47,7 @@ export async function suggestTeam(brain: Brain, a: { name: string; about: string
     const employee = ids.get(j.employee);
     if (employee) jobs.push({
       id: slug(j.title, ["forum", ...jobs.map((x) => x.id)]), title: j.title, employee, autonomy: j.autonomy, maxCostUsd: 0.75,
-      steps: j.steps.map((title: string) => ({ title })), ...(j.needsFromPerson ? { ask: j.needsFromPerson } : {}),
+      instructions: j.instructions, ...(j.needsFromPerson ? { ask: j.needsFromPerson } : {}),
     });
   }
   const coordinator = ids.get(value.coordinator);

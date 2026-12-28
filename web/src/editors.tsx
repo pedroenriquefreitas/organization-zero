@@ -1,12 +1,12 @@
 // Forms to change an employee, a job or a rule. Also used while creating a company.
 import { useState, type FormEvent } from "react";
-import { COLORS, DAYS, SHAPES, type Autonomy, type Employee, type Job, type Rule, type Step } from "../../shared/model.ts";
-import { Choice, Dialog, Face, Field, LEVELS } from "./parts.tsx";
+import { COLORS, DAYS, SHAPES, type Autonomy, type Employee, type Job, type Rule } from "../../shared/model.ts";
+import { Dialog, Face, Field, Icon, LEVELS } from "./parts.tsx";
 
 const submit = (go: () => void) => (e: FormEvent) => { e.preventDefault(); go(); };
 
 export const newEmployee = (n: number): Employee => ({ id: "", name: "", role: "", instructions: "", color: COLORS[n % 6], shape: SHAPES[n % 6] });
-export const newJob = (employee: string): Job => ({ id: "", title: "", employee, autonomy: "review", maxCostUsd: 0.75, steps: [{ title: "" }] });
+export const newJob = (employee: string): Job => ({ id: "", title: "", employee, autonomy: "review", maxCostUsd: 0.75, instructions: "" });
 
 export function EmployeeForm({ value, onSave, onClose, onRemove }: { value: Employee; onSave: (e: Employee) => void; onClose: () => void; onRemove?: () => void }) {
   const [e, set] = useState(value);
@@ -32,90 +32,71 @@ export function EmployeeForm({ value, onSave, onClose, onRemove }: { value: Empl
   );
 }
 
+/** A job is written the way you would ask a colleague. The employee works out the steps. */
 export function JobForm({ value, employees, onSave, onClose, onRemove }: { value: Job; employees: Employee[]; onSave: (j: Job) => void; onClose: () => void; onRemove?: () => void }) {
   const [j, set] = useState(value);
   const [sure, setSure] = useState(false);
-  const step = (i: number, s: Step) => set({ ...j, steps: j.steps.map((x, n) => (n === i ? s : x)) });
-  const move = (i: number, d: number) => { const steps = [...j.steps]; [steps[i], steps[i + d]] = [steps[i + d], steps[i]]; set({ ...j, steps }); };
-  const levels = Object.keys(LEVELS) as Autonomy[];
   const s = j.schedule ?? { on: false, days: [1, 2, 3, 4, 5], time: "09:00" };
+  const routine = (x: Partial<typeof s>) => set({ ...j, schedule: { ...s, ...x } });
+  const name = employees.find((e) => e.id === j.employee)?.name ?? "your employee";
   return (
-    <Dialog title={value.id ? "Edit job" : "New job"} onClose={onClose} wide>
+    <Dialog title={value.id ? value.title : `New job for ${name}`} onClose={onClose} wide>
       <form onSubmit={submit(() => onSave(j))}>
-        <div className="two">
-          <Field label="Job"><input required maxLength={120} value={j.title} placeholder="Write a search article" onChange={(e) => set({ ...j, title: e.target.value })} /></Field>
-          <Field label="Who does it"><select value={j.employee} onChange={(e) => set({ ...j, employee: e.target.value })}>{employees.map((e) => <option key={e.id} value={e.id}>{e.name}, {e.role}</option>)}</select></Field>
+        <div className="composer">
+          <textarea autoFocus required rows={8} value={j.instructions} aria-label={`What should ${name} do?`}
+            placeholder={`What should ${name} do? Write it like you’d tell a colleague.\n\nFor example: Every morning, see what our three competitors posted yesterday and tell me if anything matters for us. Keep it under 150 words, with links.`}
+            onChange={(e) => set({ ...j, instructions: e.target.value })} />
+          <div className="tools">
+            <button type="button" className="chip" aria-pressed={s.on} disabled={!!j.ask} onClick={() => routine({ on: !s.on })}><Icon name="clock" /> Routine</button>
+            <select className="chip" aria-label="When it’s ready" value={j.autonomy} onChange={(e) => set({ ...j, autonomy: e.target.value as Autonomy })}>
+              {(Object.keys(LEVELS) as Autonomy[]).map((l) => <option key={l} value={l}>{LEVELS[l][0]}</option>)}</select>
+            <small>{LEVELS[j.autonomy][1]}</small>
+          </div>
         </div>
-        <div className="level">
-          <label htmlFor="level">How much of it is yours</label>
-          <output>{LEVELS[j.autonomy][0]}</output>
-          <input id="level" type="range" min={0} max={3} value={levels.indexOf(j.autonomy)} aria-valuetext={LEVELS[j.autonomy][0]} onChange={(e) => set({ ...j, autonomy: levels[+e.target.value] })} />
-          <small>{LEVELS[j.autonomy][1]}</small>
-        </div>
-        <fieldset className="steps"><legend>Steps</legend>
-          {j.steps.map((x, i) => (
-            <div key={i} className="step">
-              <b>{i + 1}</b>
-              <div>
-                <textarea required rows={2} value={x.title} aria-label={`Step ${i + 1}`} placeholder={x.do === "fetch" ? "Open our price list" : "Search for what people ask about lamps"} onChange={(e) => step(i, { ...x, title: e.target.value })} />
-                {x.do === "fetch" && <input required type="url" value={x.url ?? ""} aria-label="Web address" placeholder="https://" onChange={(e) => step(i, { ...x, url: e.target.value })} />}
-                <div className="row">
-                  <select aria-label="Who does this step" value={x.do ?? "agent"} onChange={(e) => step(i, { title: x.title, ...(e.target.value === "agent" ? {} : { do: e.target.value as "fetch" | "save" }) })}>
-                    <option value="agent">The agent decides how</option>
-                    <option value="fetch">Always the same: open a web page</option>
-                    <option value="save">Always the same: save the work as a file</option>
-                  </select>
-                  {!x.do && j.autonomy !== "human" && j.steps.slice(i + 1).some((y) => !y.do) && <label className="tick"><input type="checkbox" checked={!!x.stop} onChange={(e) => step(i, { title: x.title, ...(e.target.checked ? { stop: true } : {}) })} />Show me before going on</label>}
-                </div>
-              </div>
-              <div className="stepmoves">
-                <button type="button" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move step ${i + 1} up`}>↑</button>
-                <button type="button" disabled={i === j.steps.length - 1} onClick={() => move(i, 1)} aria-label={`Move step ${i + 1} down`}>↓</button>
-                <button type="button" disabled={j.steps.length === 1} onClick={() => set({ ...j, steps: j.steps.filter((_, n) => n !== i) })} aria-label={`Remove step ${i + 1}`}>×</button>
-              </div>
-            </div>
-          ))}
-          <button type="button" className="btn" onClick={() => set({ ...j, steps: [...j.steps, { title: "" }] })}>Add a step</button>
-        </fieldset>
-        <Field label="What do you need to give it each time?" hint="For example, “Paste the customer’s message”. Leave empty if it can start alone.">
-          <input maxLength={300} value={j.ask ?? ""} onChange={(e) => set({ ...j, ask: e.target.value })} /></Field>
-        {!j.ask && <fieldset className="routine"><legend>Routine</legend>
-          <label className="tick"><input type="checkbox" checked={s.on} onChange={(e) => set({ ...j, schedule: { ...s, on: e.target.checked } })} />Start by itself on these days, while the app is open</label>
-          {s.on && <div className="row">
-            {DAYS.map((d, n) => <button type="button" key={d} className="day" aria-pressed={s.days.includes(n)} onClick={() => set({ ...j, schedule: { ...s, days: s.days.includes(n) ? s.days.filter((x) => x !== n) : [...s.days, n].sort() } })}>{d}</button>)}
-            <input type="time" required aria-label="Time" value={s.time} onChange={(e) => set({ ...j, schedule: { ...s, time: e.target.value } })} />
-          </div>}
-        </fieldset>}
-        <Field label="Stop when it costs about (US$)"><input type="number" min={0.05} max={100} step={0.05} required value={j.maxCostUsd} onChange={(e) => set({ ...j, maxCostUsd: +e.target.value })} /></Field>
-        <div className="row"><button className="btn main">Save</button>
-          {onRemove && <button type="button" className="btn quiet" onClick={() => (sure ? onRemove() : setSure(true))}>{sure ? "Yes, remove this job" : "Remove job"}</button>}</div>
+        {s.on && !j.ask && <fieldset className="routine"><legend>Start by itself on these days, while the app is open</legend><div className="row">
+          {DAYS.map((d, n) => <button type="button" key={d} className="chip" aria-pressed={s.days.includes(n)} onClick={() => routine({ days: s.days.includes(n) ? s.days.filter((x) => x !== n) : [...s.days, n].sort() })}>{d}</button>)}
+          <input type="time" required aria-label="Time" value={s.time} onChange={(e) => routine({ time: e.target.value })} />
+        </div></fieldset>}
+        <p className="soft">{name} breaks this into steps and searches the web when it helps. You can also write things like “show me the outline before you go on”.</p>
+        <details className="more"><summary>More settings</summary><div>
+          <div className="two">
+            <Field label="Name of the job"><input maxLength={120} value={j.title} placeholder="Chosen for you" onChange={(e) => set({ ...j, title: e.target.value })} /></Field>
+            <Field label="Who does it"><select value={j.employee} onChange={(e) => set({ ...j, employee: e.target.value })}>{employees.map((e) => <option key={e.id} value={e.id}>{e.name}, {e.role}</option>)}</select></Field>
+          </div>
+          <Field label="Ask me for this each time" hint={s.on ? "A routine starts alone, so it can’t ask you for anything first." : "For example, “Paste the customer’s message”."}>
+            <input maxLength={300} disabled={s.on} value={j.ask ?? ""} onChange={(e) => set({ ...j, ask: e.target.value })} /></Field>
+          <Field label="Stop when it costs about (US$)"><input type="number" min={0.05} max={100} step={0.05} required value={j.maxCostUsd} onChange={(e) => set({ ...j, maxCostUsd: +e.target.value })} /></Field>
+        </div></details>
+        <div className="row"><button className="btn main">{value.id ? "Save" : "Create job"}</button>
+          {onRemove && <button type="button" className="btn quiet" onClick={() => (sure ? onRemove() : setSure(true))}><Icon name="trash" /> {sure ? "Yes, remove this job" : "Remove job"}</button>}</div>
       </form>
     </Dialog>
   );
 }
 
 export type RuleValue = Pick<Rule, "text" | "appliesTo">;
-export function RuleFields({ value, employees, onChange }: { value: RuleValue; employees: Employee[]; onChange: (r: RuleValue) => void }) {
+export function RuleFields({ value, employees, onChange, autoFocus }: { value: RuleValue; employees: Employee[]; onChange: (r: RuleValue) => void; autoFocus?: boolean }) {
   const some = value.appliesTo === "everyone" ? [] : value.appliesTo;
   return (
-    <>
-      <Field label="The rule" hint="Short and easy to check. One idea for each rule."><textarea required rows={3} maxLength={1000} value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} /></Field>
-      <fieldset className="who"><legend>Who follows it</legend><div className="row">
-        <button type="button" className="btn" aria-pressed={value.appliesTo === "everyone"} onClick={() => onChange({ ...value, appliesTo: "everyone" })}>Everyone</button>
-        {employees.map((e) => <button type="button" key={e.id} className="btn" aria-pressed={some.includes(e.id)} onClick={() => {
+    <div className="rulefields">
+      <textarea required autoFocus={autoFocus} rows={2} maxLength={1000} aria-label="The rule" placeholder="Short and easy to check. One idea for each rule." value={value.text} onChange={(e) => onChange({ ...value, text: e.target.value })} />
+      <div className="row" role="group" aria-label="Who follows it">
+        <button type="button" className="chip" aria-pressed={value.appliesTo === "everyone"} onClick={() => onChange({ ...value, appliesTo: "everyone" })}>Everyone</button>
+        {employees.map((e) => <button type="button" key={e.id} className="chip" aria-pressed={some.includes(e.id)} onClick={() => {
           const next = some.includes(e.id) ? some.filter((x) => x !== e.id) : [...some, e.id];
           onChange({ ...value, appliesTo: next.length ? next : "everyone" });
-        }}>{e.name}</button>)}
-      </div></fieldset>
-    </>
+        }}><Face e={e} size={20} /> {e.name}</button>)}
+      </div>
+    </div>
   );
 }
-export function RuleForm({ rule, employees, onSave, onClose, extra }: { rule?: Rule; employees: Employee[]; onSave: (r: RuleValue) => void; onClose: () => void; extra?: React.ReactNode }) {
+/** Edits a rule in its own place in the list. */
+export function RuleEditor({ rule, employees, onSave, onClose }: { rule?: Rule; employees: Employee[]; onSave: (r: RuleValue) => void; onClose: () => void }) {
   const [r, set] = useState<RuleValue>(rule ?? { text: "", appliesTo: "everyone" });
   return (
-    <Dialog title={rule ? `Rule ${rule.number}` : "New rule"} onClose={onClose}>
-      <form onSubmit={submit(() => onSave(r))}><RuleFields value={r} employees={employees} onChange={set} /><div className="row"><button className="btn main">Save</button>{extra}</div></form>
-    </Dialog>
+    <form onSubmit={submit(() => onSave(r))} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+      <RuleFields autoFocus value={r} employees={employees} onChange={set} />
+      <div className="row"><button className="btn main">Save</button><button type="button" className="btn quiet" onClick={onClose}>Cancel</button></div>
+    </form>
   );
 }
-export { Choice };

@@ -3,10 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { inbox, spentToday, type Company } from "../../shared/model.ts";
 import { call, OfficeContext, useCompany, useNow, type Home, type Office } from "./api.ts";
+import { Picker } from "./picker.tsx";
 import { Dialog, usd } from "./parts.tsx";
 import { Replay } from "./replay.tsx";
 import { RunView } from "./run.tsx";
 import { Board, Forum, Inbox, Rules, Settings, Team } from "./views.tsx";
+import { Terminal } from "./terminal.tsx";
 import { Welcome } from "./welcome.tsx";
 import "./style.css";
 
@@ -20,7 +22,7 @@ function useAddress() {
 const VIEWS = [["team", "Team"], ["board", "Board"], ["inbox", "Inbox"], ["rules", "Rules"], ["forum", "Forum"]];
 
 /** The screens, for a live company or a recorded one. */
-export function Shell({ office, view, item, left, right, practice = false }: { office: Office; view: string; item?: string; left: React.ReactNode; right?: React.ReactNode; practice?: boolean }) {
+export function Shell({ office, view, item, left, right, practice = false, unread = 0 }: { office: Office; view: string; item?: string; left: React.ReactNode; right?: React.ReactNode; practice?: boolean; unread?: number }) {
   const { c, open, now } = office;
   // Opening a piece of work keeps the screen behind it.
   const [behind, setBehind] = useState(view === "work" ? "board" : view);
@@ -32,14 +34,15 @@ export function Shell({ office, view, item, left, right, practice = false }: { o
     <OfficeContext.Provider value={office}>
       <header className="top">
         {left}
-        <nav aria-label="Screens">{VIEWS.map(([id, name]) => <button key={id} aria-current={shown === id ? "page" : undefined} onClick={() => open(id)}>{name}{id === "inbox" && waiting > 0 && <em aria-label={`${waiting} waiting`}>{waiting}</em>}</button>)}</nav>
+        <nav aria-label="Screens">{VIEWS.map(([id, name]) => <button key={id} aria-current={shown === id ? "page" : undefined} onClick={() => open(id)}>{name}{id === "inbox" && waiting > 0 && <em aria-label={`${waiting} waiting`}>{waiting}</em>}{id === "forum" && unread > 0 && <em className="new" aria-label={`${unread} new`}>{unread}</em>}</button>)}</nav>
         <div className="row"><span className="soft money">Today {usd(spentToday(c, now, false))} of {usd(c.dailyLimitUsd)}</span>{right}</div>
       </header>
       <main className={`view on-${shown}`}>
         {shown === "board" ? <Board /> : shown === "inbox" ? <Inbox id={view === "inbox" ? item : undefined} /> : shown === "rules" ? <Rules number={view === "rules" && item ? +item : undefined} />
           : shown === "forum" ? <Forum id={view === "forum" ? item : undefined} /> : shown === "settings" && office.live ? <Settings practice={practice} /> : <Team />}
       </main>
-      {view === "work" && <Dialog title={run?.title ?? "This work isn’t here anymore"} wide onClose={() => open(behind)}>{run && <RunView key={run.id} run={run} onOpen={(id) => open(`work/${id}`)} />}</Dialog>}
+      <Terminal />
+      {view === "work" && <Dialog title={run?.title ?? "This work isn’t here anymore"} wide="full" onClose={() => open(behind)}>{run && <RunView key={run.id} run={run} onOpen={(id) => open(`work/${id}`)} />}</Dialog>}
     </OfficeContext.Provider>
   );
 }
@@ -54,6 +57,12 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
   }, [id, load]);
   useEffect(() => { if (company) document.title = `${inbox(company).length ? `(${inbox(company).length}) ` : ""}${company.name}`; }, [company]);
   const office = useMemo(() => company && ({ c: company, now, live: true, recording, recorded, act, open }), [company, now, recording, recorded, act, open]);
+  // New forum messages are counted until you open the forum on this computer.
+  const latest = company?.posts.flatMap((p) => [p, ...p.replies]).filter((x) => x.by !== "you").map((x) => x.at).sort() ?? [];
+  const [seen, setSeen] = useState(() => localStorage.getItem(`forum-${id}`) ?? "");
+  const newest = latest.at(-1) ?? "";
+  useEffect(() => { if (view === "forum" && newest > seen) { localStorage.setItem(`forum-${id}`, newest); setSeen(newest); } }, [view, newest, seen, id]);
+  const unread = latest.filter((at) => at > seen).length;
   const message = problem || error;
   const alert = message && <div className="toast" role="alert"><span>{message}</span>{problem && <button className="x" onClick={() => setProblem("")} aria-label="Dismiss">×</button>}</div>;
   if (!office) return <main className="empty">{alert || <p className="soft">Opening</p>}{error && <button className="btn" onClick={() => { location.hash = ""; }}>See all companies</button>}</main>;
@@ -62,8 +71,7 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
       {home.practice && <p className="strip">Practice mode. The work is made up, and nothing costs money.</p>}
       {!home.connected && <p className="strip">Your team can’t work yet. <button className="link" onClick={() => open("settings")}>Add your Anthropic key</button></p>}
       <Shell office={office} view={view} item={item} practice={home.practice}
-        left={<select className="company" aria-label="Company" value={id} onChange={(e) => { location.hash = e.target.value === "+" ? "new" : e.target.value; reload(); }}>
-          {home.companies.map((x) => <option key={x.id} value={x.id}>{x.id === id ? company!.name : x.name}</option>)}<option value="+">Create a company</option></select>}
+        left={<Picker home={home} id={id} name={company!.name} onPick={(x) => { location.hash = x; reload(); }} />} unread={unread}
         right={<button className="link" aria-current={view === "settings" ? "page" : undefined} onClick={() => open("settings")}>Settings</button>} />
       <Dock>{alert}</Dock>
     </>

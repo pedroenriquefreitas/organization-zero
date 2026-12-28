@@ -1,41 +1,41 @@
 // The first steps: from an empty page to a team that is ready to work.
 import { useState } from "react";
-import { COLORS, SHAPES, slug, type Draft, type Employee, type Job } from "../../shared/model.ts";
+import { COLORS, SHAPES, slug, titleFrom, type Draft, type Employee, type Job } from "../../shared/model.ts";
 import { call, type Home } from "./api.ts";
 import { OrgChart } from "./chart.tsx";
 import { EmployeeForm, JobForm, newEmployee, newJob, RuleFields } from "./editors.tsx";
-import { Choice, Face, Field, LEVELS } from "./parts.tsx";
+import { Choice, Face, Field, Icon, LEVELS } from "./parts.tsx";
 import { KeyForm, StructurePicker } from "./views.tsx";
 
 type Kit = Pick<Draft, "employees" | "jobs" | "rules" | "structure" | "coordinator">;
-type Person = [name: string, role: string, about: string, jobs: [title: string, autonomy: Job["autonomy"], steps: string[], ask?: string][]];
+type Person = [name: string, role: string, about: string, jobs: [title: string, autonomy: Job["autonomy"], instructions: string, ask?: string][]];
 
-const PLAN: Person[3][number] = ["Plan the day", "auto", ["Decide what matters most today, using what you know about the company and what is already done.", "If a colleague just reported back, use their result to decide the next step.", "Give work to the right colleagues and write what you decided, in a few lines."]];
+const PLAN: Person[3][number] = ["Plan the day", "auto", "Decide what matters most today, using what you know about the company and what is already done. If a colleague just reported back, use their result to decide the next step. Give work to the right colleagues and write what you decided, in a few lines."];
 const RESEARCH: Person = ["Leo", "Researcher", "You are Leo, the researcher. You are curious and exact. You always say where a fact came from, and you say so when you can't find something.", [
-  ["Research a topic", "auto", ["Search for good and recent sources.", "Compare what they say.", "Write a one-page summary with links to the sources."], "What should Leo research?"],
-  ["Watch the competition", "auto", ["Find what similar companies did or announced in the last two weeks.", "Write the three things that matter most for us, with links."]]]];
+  ["Research a topic", "auto", "Search for good and recent sources. Compare what they say. Write a one-page summary with links to the sources.", "What should Leo research?"],
+  ["Watch the competition", "auto", "Find what similar companies did or announced in the last two weeks. Write the three things that matter most for us, with links."]]];
 function kit(people: Person[], rules: string[]): Kit {
   const employees = people.map(([name, role, instructions], i): Employee => ({ id: slug(name), name, role, instructions, color: COLORS[(i + 4) % 6], shape: SHAPES[(i + 4) % 6] }));
-  const jobs = people.flatMap(([name, , , list]) => list.map(([title, autonomy, steps, ask]): Job => ({
-    id: slug(title), title, employee: slug(name), autonomy, maxCostUsd: 0.75, steps: steps.map((t) => ({ title: t })), ...(ask ? { ask } : {}) })));
+  const jobs = people.flatMap(([name, , , list]) => list.map(([title, autonomy, instructions, ask]): Job => ({
+    id: slug(title), title, employee: slug(name), autonomy, maxCostUsd: 0.75, instructions, ...(ask ? { ask } : {}) })));
   return { employees, jobs, rules: rules.map((text) => ({ text, appliesTo: "everyone" })), structure: "coordinator", coordinator: employees[0].id };
 }
 const KITS: [string, string, () => Kit][] = [
   ["Content team", "Finds ideas and writes posts and articles", () => kit([
     ["Rosa", "Coordinator", "You are Rosa, the coordinator. You are organized and brief. You don't do the work yourself, you give it to the right colleague with everything they need.", [PLAN]], RESEARCH,
     ["Mia", "Writer", "You are Mia, the writer. You write short, warm and clear texts, without clichés.", [
-      ["Write a post", "review", ["Pick one idea that helps our customers today.", "Write the post in at most 100 words."]],
-      ["Write an article", "review", ["Search for what people ask about our subject.", "Pick the best topic and say which ones you dropped.", "Write the article in 500 to 700 words."]]]],
+      ["Write a post", "review", "Pick one idea that helps our customers today. Write the post in at most 100 words."],
+      ["Write an article", "review", "Search for what people ask about our subject. Pick the best topic and say which ones you dropped. Write the article in 500 to 700 words."]]],
   ], ["Say where every number came from.", "Never promise something the company didn't say it does."])],
   ["Customer support", "Prepares answers and spots repeated problems", () => kit([
     ["Rosa", "Coordinator", "You are Rosa, the coordinator. You keep the team calm and make sure no customer is forgotten.", [PLAN]],
     ["Theo", "Support", "You are Theo, from support. You are patient. You answer the question first, then say what the customer can do next.", [
-      ["Answer a customer", "review", ["Understand what the customer really needs.", "Write a kind answer in at most 100 words."], "Paste the customer's message"],
-      ["Prepare a difficult call", "prepare", ["Summarize the problem.", "List the options, with the good and bad side of each.", "Suggest how to start the conversation."], "What happened with this customer?"]]],
+      ["Answer a customer", "review", "Understand what the customer really needs. Write a kind answer in at most 100 words.", "Paste the customer's message"],
+      ["Prepare a difficult call", "prepare", "Summarize the problem. List the options, with the good and bad side of each. Suggest how to start the conversation.", "What happened with this customer?"]]],
     ["Ana", "Quality", "You are Ana, from quality. You look for the cause behind a complaint.", [
-      ["Find the pattern in complaints", "auto", ["Group the messages by cause.", "Write the three most common causes and one idea to fix each."], "Paste the messages"]]],
+      ["Find the pattern in complaints", "auto", "Group the messages by cause. Write the three most common causes and one idea to fix each.", "Paste the messages"]]],
   ], ["Never promise a refund, a discount or a date. Ask the person first.", "If the company's information doesn't answer the question, ask the person. Never guess."])],
-  ["Start from zero", "One employee, and you build the rest", () => ({ ...kit([["Sam", "Assistant", "You are Sam, a helpful assistant. You are clear and brief.", [["Help with a task", "review", ["Understand the task.", "Do it, and say what you weren't sure about."], "What do you need?"]]]], []), structure: "direct", coordinator: undefined })],
+  ["Start from zero", "One employee, and you build the rest", () => ({ ...kit([["Sam", "Assistant", "You are Sam, a helpful assistant. You are clear and brief.", [["Help with a task", "review", "Understand the task. Do it, and say what you weren't sure about.", "What do you need?"]]]], []), structure: "direct", coordinator: undefined })],
 ];
 
 const STEPS = ["Company", "Team", "Structure", "Rules"];
@@ -120,7 +120,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
         <p className="lead">Rules are numbered. When you ask why an employee did something, it points to the rule behind it.</p>
         <ol className="rules edit">{d.rules.map((r, i) => (
           <li key={i}><b>{i + 1}</b><div><RuleFields value={r} employees={d.employees} onChange={(v) => change({ rules: d.rules.map((x, n) => (n === i ? v : x)) })} /></div>
-            <button type="button" className="x" aria-label={`Remove rule ${i + 1}`} onClick={() => change({ rules: d.rules.filter((_, n) => n !== i) })}>×</button></li>))}</ol>
+            <button type="button" className="icon" title="Delete this rule" aria-label={`Delete rule ${i + 1}`} onClick={() => change({ rules: d.rules.filter((_, n) => n !== i) })}><Icon name="trash" /></button></li>))}</ol>
         <button type="button" className="btn" onClick={() => change({ rules: [...d.rules, { text: "", appliesTo: "everyone" }] })}>Add a rule</button>
         <Choice label="When employees propose a new rule" value={d.approveRules ? "ask" : "auto"} onChange={(v) => change({ approveRules: v === "ask" })} options={[["ask", "Ask me first", "Recommended while you get to know them."], ["auto", "Use it right away", "Faster, but a bad rule can spread before you see it."]]} />
         <Field label="Most to spend in a day (US$)" hint="No work starts if it could pass this limit."><input type="number" min={0.1} max={100} step={0.1} required value={d.dailyLimitUsd} onChange={(e) => change({ dailyLimitUsd: +e.target.value })} /></Field>
@@ -130,7 +130,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
       {edit.employee && <EmployeeForm value={edit.employee} onClose={() => setEdit({})} onRemove={edit.was && d.employees.length > 1 ? () => { removeEmployee(edit.was!); setEdit({}); } : undefined}
         onSave={(e) => { change({ employees: edit.was ? d.employees.map((x) => (x.id === edit.was ? { ...e, id: x.id } : x)) : [...d.employees, { ...e, id: slug(e.name, d.employees.map((x) => x.id)) }] }); setEdit({}); }} />}
       {edit.job && <JobForm value={edit.job} employees={d.employees} onClose={() => setEdit({})} onRemove={edit.was ? () => { change({ jobs: d.jobs.filter((j) => j.id !== edit.was) }); setEdit({}); } : undefined}
-        onSave={(j) => { change({ jobs: edit.was ? d.jobs.map((x) => (x.id === edit.was ? { ...j, id: x.id } : x)) : [...d.jobs, { ...j, id: slug(j.title, ["forum", ...d.jobs.map((x) => x.id)]) }] }); setEdit({}); }} />}
+        onSave={(j) => { change({ jobs: edit.was ? d.jobs.map((x) => (x.id === edit.was ? { ...j, title: j.title.trim() || titleFrom(j.instructions), id: x.id } : x)) : [...d.jobs, { ...j, title: j.title.trim() || titleFrom(j.instructions), id: slug(j.title.trim() || titleFrom(j.instructions), ["forum", ...d.jobs.map((x) => x.id)]) }] }); setEdit({}); }} />}
     </main>
   );
 }

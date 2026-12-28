@@ -1,30 +1,12 @@
 {
   "title": "Plan the day",
   "employee": "ernesto",
+  "instructions": "If nobody reported back yet and today's matches aren't known, ask for them and ask to have the result back.\n\nOnce the matches are known, ask for one post about the best match and send the match details with their sources. After that, there is nothing more to ask for.\n\nEnd with what you decided and why, in a few lines.",
   "autonomy": "auto",
   "maxCostUsd": 0.5,
-  "steps": [
-    {
-      "title": "If a colleague just reported back, use their result to decide the next step. After today's matches are known, ask for one post about the best match and send the match details with sources. After that, there is nothing more to ask for."
-    },
-    {
-      "title": "If nobody reported back and today's matches aren't known yet, ask for them and ask to have the result back."
-    },
-    {
-      "title": "Write what you decided and why, in a few lines."
-    }
-  ],
   "schedule": {
     "on": false,
-    "days": [
-      0,
-      1,
-      2,
-      3,
-      4,
-      5,
-      6
-    ],
+    "days": [0, 1, 2, 3, 4, 5, 6],
     "time": "08:00"
   }
 }

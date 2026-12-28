@@ -1,0 +1,34 @@
+// What happened in the company, as short lines in order. The terminal shows them, live or from a recorded day.
+import type { Company, Run } from "./model.ts";
+
+export type Line = { at: string; who: string; text: string; open: string; tone?: "step" | "good" | "bad" | "you" };
+
+const site = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
+export function activityText(a: Run["activity"][number]) {
+  if (a.kind === "search") return `Searching the web for “${a.text}”`;
+  if (a.kind === "read") return `Reading ${site(a.text)}`;
+  return a.text;
+}
+const brief = (s: string) => { const one = s.replace(/\s+/g, " ").trim(); return one.length > 140 ? `${one.slice(0, 139)}…` : one; };
+
+export function logOf(c: Company, max = 200): Line[] {
+  const name = (id?: string) => c.employees.find((e) => e.id === id)?.name ?? "a colleague";
+  const lines: Line[] = [];
+  for (const r of c.runs) {
+    const add = (at: string | undefined, text: string, tone?: Line["tone"], who = r.employee) => at && lines.push({ at, who, text: brief(text), tone, open: `work/${r.id}` });
+    if (r.kind === "job") {
+      if (r.trigger.by === "you") add(r.createdAt, `Asked ${name(r.employee)}: ${r.title}`, "you", "you");
+      if (r.trigger.by === "employee") add(r.createdAt, r.trigger.reportBack === undefined ? `Gave the result to ${name(r.employee)}` : `Asked ${name(r.employee)}: ${r.title}`, undefined, r.trigger.employee);
+    }
+    add(r.startedAt, r.kind === "discuss" ? "Reading the forum" : `Starting: ${r.title}`);
+    for (const a of r.activity) add(a.at, activityText(a), a.kind === "step" ? "step" : undefined);
+    if (r.waiting) add(r.waiting.at, { question: `Has a question for you: ${r.waiting.text}`, check: "Wants you to look before going on", review: "Finished and needs your yes", prepare: "Prepared everything. Your turn", human: `Only you can do this: ${r.title}` }[r.waiting.kind], "you");
+    if (r.status === "done") add(r.finishedAt, r.kind === "discuss" ? "Answered in the forum" : `Done: ${r.title}`, "good");
+    if (r.status === "failed") add(r.finishedAt, `Couldn't finish: ${r.error}`, "bad");
+    if (r.status === "stopped") add(r.finishedAt, `Cancelled: ${r.title}`, "bad");
+  }
+  for (const p of c.posts) lines.push({ at: p.at, who: p.by, text: brief(`Posted in the forum: ${p.title}`), open: `forum/${p.id}` });
+  for (const r of c.rules) if (r.by !== "you") lines.push({ at: r.at, who: r.by, text: brief(`${r.status === "proposed" ? "Suggests" : "Suggested"} rule ${r.number}: ${r.text}`), tone: r.status === "proposed" ? "you" : undefined, open: r.status === "proposed" ? `inbox/rule-${r.number}` : `rules/${r.number}` });
+  // Things that happened in the same instant keep the order they were added in.
+  return lines.sort((a, b) => a.at.localeCompare(b.at)).slice(-max);
+}

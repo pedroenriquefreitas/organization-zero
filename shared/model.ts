@@ -9,11 +9,11 @@ export type Autonomy = "auto" | "review" | "prepare" | "human";
 export type Structure = "direct" | "open" | "coordinator" | "director";
 
 export type Employee = { id: string; name: string; role: string; color: string; shape: string; instructions: string };
-/** A step is done by the agent, unless `do` says the app does it, always the same way. */
-export type Step = { title: string; stop?: boolean; do?: "fetch" | "save"; url?: string };
 export type Schedule = { on: boolean; days: number[]; time: string };
 export type Job = {
-  id: string; title: string; employee: string; autonomy: Autonomy; maxCostUsd: number; steps: Step[];
+  id: string; title: string; employee: string; autonomy: Autonomy; maxCostUsd: number;
+  /** What the person wrote, in their own words. The employee breaks it into steps while working. */
+  instructions: string;
   /** What the person must provide before this job can start. */
   ask?: string;
   schedule?: Schedule;
@@ -32,12 +32,12 @@ export type Waiting = { kind: "question" | "check" | "review" | "prepare" | "hum
 export type Run = {
   id: string; kind: "job" | "discuss"; job: string; title: string; employee: string;
   status: "next" | "working" | "waiting" | "done" | "failed" | "stopped";
-  trigger: Trigger; request: string; depth: number; autonomy: Autonomy; steps: Step[]; maxCostUsd: number;
-  createdAt: string; finishedAt?: string;
-  /** The next step to do, and the last group of steps the agent did together. */
-  step: number; last?: [number, number]; redo?: boolean; approved?: boolean;
-  activity: { at: string; kind: "search" | "read" | "app"; text: string }[];
-  material: string[]; draft: string; talk: { by: "you" | "employee"; at: string; text: string }[];
+  trigger: Trigger; request: string; depth: number; autonomy: Autonomy; instructions: string; maxCostUsd: number;
+  createdAt: string; startedAt?: string; finishedAt?: string;
+  /** redo: the person asked for a change. checked: the person said yes halfway, so the employee goes on. */
+  redo?: boolean; checked?: boolean;
+  activity: { at: string; kind: "step" | "search" | "read" | "app"; text: string }[];
+  draft: string; talk: { by: "you" | "employee"; at: string; text: string }[];
   waiting?: Waiting; result?: string; resultBy?: "you" | "employee"; error?: string;
   decisions: Decision[]; rules: { number: number; text: string }[]; handoffs: Handoff[];
   costs: { at: string; usd: number }[];
@@ -77,6 +77,20 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 export const writeCard = (e: Omit<Employee, "id">) =>
   `---\nname: ${oneLine(e.name)}\nrole: ${oneLine(e.role)}\ncolor: ${e.color}\nshape: ${e.shape}\n---\n${e.instructions.trim()}\n`;
 
+/** Version 0.2 kept a job as a list of steps. This reads those files as plain instructions. */
+function fromSteps(x: any) {
+  if (typeof x.instructions === "string" || !Array.isArray(x.steps)) return x;
+  const { steps, ...rest } = x;
+  const lines = steps.filter((s: any) => s.do !== "save").map((s: any) => (s.do === "fetch" ? `Open ${s.url}. ${s.title}` : s.title) + (s.stop ? " Then show it to me before you go on." : ""));
+  return { ...rest, instructions: lines.join("\n") };
+}
+/** A name for a job nobody named: the start of its instructions. */
+export function titleFrom(instructions: string) {
+  const first = instructions.trim().split(/\n|(?<=[.!?])\s/)[0].replace(/[.:;,!?\s]+$/, "");
+  if (first.length <= 48) return first;
+  return `${first.slice(0, 48).replace(/\s+\S*$/, "")}…`;
+}
+
 export function readCompany(files: Files): Company {
   const read = <T>(path: string, how: (text: string) => T): T => {
     try { return how(files[path]); } catch (e) {
@@ -96,10 +110,10 @@ export function readCompany(files: Files): Company {
       const { fields: f, body } = parseCard(t);
       return { id, name: f.name || id, role: f.role ?? "", color: f.color || "blue", shape: f.shape || "box", instructions: body };
     }),
-    jobs: all("jobs", ".json", (t, id) => ({ autonomy: "review" as const, maxCostUsd: 0.75, ...JSON.parse(t), id } as Job)),
+    jobs: all("jobs", ".json", (t, id) => ({ autonomy: "review" as const, maxCostUsd: 0.75, ...fromSteps(JSON.parse(t)), id } as Job)),
     rules: all("rules", ".json", (t) => JSON.parse(t) as Rule).sort((a, b) => a.number - b.number),
     posts: all("forum", ".json", (t, id) => ({ ...JSON.parse(t), id } as Post)).sort((a, b) => b.at.localeCompare(a.at)),
-    runs: all("runs", ".json", (t) => JSON.parse(t) as Run).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    runs: all("runs", ".json", (t) => fromSteps(JSON.parse(t)) as Run).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
   };
 }
 
@@ -131,7 +145,6 @@ export function clock(timezone: string, date: Date) {
 }
 
 export const costOf = (run: Run) => run.costs.reduce((sum, c) => sum + c.usd, 0);
-/** Money used today. A job still working also counts its full limit, so two jobs can't overspend together. */
 /** With `reserve`, work in progress counts as its full limit, so the day can never be overspent. */
 export function spentToday(c: Company, now = new Date(), reserve = true) {
   const today = clock(c.timezone, now).day;

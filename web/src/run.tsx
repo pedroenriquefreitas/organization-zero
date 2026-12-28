@@ -2,7 +2,8 @@
 import { useEffect, useState } from "react";
 import { costOf, type Run } from "../../shared/model.ts";
 import { useOffice } from "./api.ts";
-import { activityText, Face, LEVELS, Link, nameOf, Text, usd, when } from "./parts.tsx";
+import { activityText } from "../../shared/log.ts";
+import { Face, LEVELS, Link, nameOf, Text, usd, when } from "./parts.tsx";
 
 export function startedBy(c: ReturnType<typeof useOffice>["c"], run: Run) {
   if (run.kind === "discuss") return "From the forum";
@@ -103,6 +104,44 @@ export const waitingFor = (c: ReturnType<typeof useOffice>["c"], run: Run) => {
     prepare: `${name} prepared everything. Your turn`, human: "Only you can do this one" }[run.waiting!.kind];
 };
 
+const STATUS = { next: "Waiting in line", working: "Working", waiting: "Needs you", done: "Done", failed: "Couldn’t finish", stopped: "Cancelled" };
+export const statusOf = (r: Run) => STATUS[r.status];
+
+/** The steps in order, each with the searches and pages that belong to it. */
+function Steps({ run }: { run: Run }) {
+  const { c } = useOffice();
+  const groups: { at: string; title: string; inside: Run["activity"] }[] = [];
+  for (const a of run.activity) {
+    if (a.kind === "step") groups.push({ at: a.at, title: a.text, inside: [] });
+    else {
+      if (!groups.length) groups.push({ at: run.startedAt ?? run.createdAt, title: "Got started", inside: [] });
+      groups.at(-1)!.inside.push(a);
+    }
+  }
+  if (!groups.length) return <p className="soft">{run.autonomy === "human" ? "You did this one yourself." : run.status === "next" ? "It hasn’t started yet." : "It did this in one go, without searching the web."}</p>;
+  const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { timeZone: c.timezone });
+  return (
+    <ol className="timeline">
+      {groups.map((g, i) => (
+        <li key={i} className={run.status === "working" && i === groups.length - 1 ? "now" : ""}>
+          <time>{time(g.at)}</time><b>{g.title}</b>
+          {g.inside.length > 0 && <ul>{g.inside.map((a, n) => <li key={n}>{a.kind === "read" ? <>Read <Link url={a.text} /></> : a.kind === "search" ? `Searched “${a.text}”` : a.text}</li>)}</ul>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function RulesGiven({ run }: { run: Run }) {
+  const { open } = useOffice();
+  const used = new Set(run.decisions.flatMap((d) => d.rules));
+  if (!run.rules.length) return <p className="soft">It had no rules to follow.</p>;
+  return <ul className="given">{run.rules.map((r) => (
+    <li key={r.number} className={used.has(r.number) ? "used" : ""}><button onClick={() => open(`rules/${r.number}`)}><b>{r.number}</b><span>{r.text}<small>{used.has(r.number) ? "Changed a decision" : "Read, and didn’t change a decision"}</small></span></button></li>
+  ))}</ul>;
+}
+
+/** The result on one side, and everything that led to it on the other. */
 export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => void }) {
   const { c, act, live } = useOffice();
   const e = c.employees.find((x) => x.id === run.employee);
@@ -110,39 +149,44 @@ export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => voi
   const from = c.runs.find((r) => r.id === run.trigger.run);
   const passed = c.runs.filter((r) => r.trigger.run === run.id && r.kind === "job");
   const again = async () => { const r = await act({ type: "again", run: run.id }); if (r) onOpen(r.result); };
+  const last = run.activity.at(-1);
+  const minutes = run.startedAt && run.finishedAt ? Math.max(1, Math.round((+new Date(run.finishedAt) - +new Date(run.startedAt)) / 60000)) : 0;
   return (
     <div className="runview">
-      <p className="byline"><Face e={e} size={34} working={run.status === "working"} /><span><b>{nameOf(c, run.employee)}</b> <span className="soft">{startedBy(c, run)}, {when(c, run.createdAt)}</span></span></p>
+      <div className="outcome">
+        <p className="byline"><Face e={e} size={34} working={run.status === "working"} /><span><b>{nameOf(c, run.employee)}</b> <span className="soft">{startedBy(c, run)}, {when(c, run.createdAt)}</span></span></p>
+        {run.status === "waiting" && <div className="needs"><h3>{waitingFor(c, run)}</h3>
+          {run.waiting!.text && <Text>{run.waiting!.text}</Text>}
+          {(run.waiting!.kind === "question" || run.waiting!.kind === "human") && <Answer run={run} />}
+        </div>}
+        {run.status === "working" && <div className="needs calm"><h3 aria-live="polite">{last ? activityText(last) : `${nameOf(c, run.employee)} is getting started`}</h3><p className="soft">This can take a few minutes. You can close it and come back.</p></div>}
+        {run.status === "failed" && <div className="needs bad"><h3>{nameOf(c, run.employee)} couldn’t finish</h3><p>{run.error}</p></div>}
+        {run.status === "stopped" && <div className="needs calm"><h3>This work was cancelled</h3></div>}
+        {run.status === "next" && <div className="needs calm"><h3>Waiting in line</h3><p className="soft">It starts when {nameOf(c, run.employee)} is free and there’s money left for today.</p></div>}
+        {work && <article className="paper"><Text>{work}</Text></article>}
+        {run.resultBy === "you" && <p className="soft">You wrote the final version.</p>}
+        {run.status === "waiting" && !["question", "human"].includes(run.waiting!.kind) && <Answer run={run} />}
+        {live && <div className="row">
+          {run.kind === "job" && ["done", "failed", "stopped"].includes(run.status) && c.jobs.some((j) => j.id === run.job) && <button className="btn" onClick={again}>Run it again</button>}
+          {["working", "next"].includes(run.status) && <button className="btn" onClick={() => act({ type: "stop", run: run.id })}>Cancel this work</button>}
+        </div>}
+      </div>
 
-      {run.status === "waiting" && <div className="needs"><h3>{waitingFor(c, run)}</h3>
-        {run.waiting!.text && <Text>{run.waiting!.text}</Text>}
-        {(run.waiting!.kind === "question" || run.waiting!.kind === "human") && <Answer run={run} />}
-      </div>}
-      {run.status === "working" && <div className="needs calm"><h3 aria-live="polite">{run.activity.length ? activityText(run.activity.at(-1)!) : `${nameOf(c, run.employee)} is working`}</h3><p className="soft">This can take a few minutes. You can close it and come back.</p></div>}
-      {run.status === "failed" && <div className="needs bad"><h3>{nameOf(c, run.employee)} couldn’t finish</h3><p>{run.error}</p></div>}
-      {run.status === "stopped" && <div className="needs calm"><h3>This work was cancelled</h3></div>}
-      {run.status === "next" && <div className="needs calm"><h3>Waiting in line</h3><p className="soft">It starts when {nameOf(c, run.employee)} is free and there’s money left for today.</p></div>}
-
-      {run.request && <details className="request"><summary>What was asked</summary><Text>{run.request}</Text></details>}
-      {work && <article className="paper"><Text>{work}</Text></article>}
-      {run.resultBy === "you" && <p className="soft">You wrote the final version.</p>}
-      {run.status === "waiting" && !["question", "human"].includes(run.waiting!.kind) && <Answer run={run} />}
-
-      {run.kind === "job" && run.autonomy !== "human" && ["done", "waiting"].includes(run.status) && <section><h3>Why it did it this way</h3><Why run={run} /></section>}
-      {run.talk.length > 0 && <section><h3>What you two said</h3>{run.talk.map((t, i) => <p key={i} className="said"><b>{t.by === "you" ? "You" : nameOf(c, run.employee)}</b> {t.text}</p>)}</section>}
-      {(from || passed.length > 0) && <section><h3>Connected work</h3>
-        {from && <button className="link" onClick={() => onOpen(from.id)}>Came from: {from.title}, {nameOf(c, from.employee)}</button>}
-        {passed.map((r) => <button key={r.id} className="link" onClick={() => onOpen(r.id)}>Led to: {r.title}, {nameOf(c, r.employee)}</button>)}
-      </section>}
-      <details><summary>How it was done</summary>
-        <p className="soft">{LEVELS[run.autonomy][0]}. Cost {usd(costOf(run))}.</p>
-        <ol className="stepsdone">{run.steps.map((s, i) => <li key={i} className={i < run.step ? "ok" : ""}>{s.title}{s.do && <small> Done by the app</small>}</li>)}</ol>
-        {run.activity.length > 0 && <ul className="trail">{run.activity.map((a, i) => <li key={i}>{a.kind === "read" ? <>Read <Link url={a.text} /></> : a.kind === "search" ? `Searched “${a.text}”` : a.text}</li>)}</ul>}
-      </details>
-      {live && <div className="row">
-        {run.kind === "job" && ["done", "failed", "stopped"].includes(run.status) && c.jobs.some((j) => j.id === run.job) && <button className="btn" onClick={again}>Run it again</button>}
-        {["working", "next"].includes(run.status) && <button className="btn" onClick={() => act({ type: "stop", run: run.id })}>Cancel this work</button>}
-      </div>}
+      <div className="audit">
+        <section><h3>Steps</h3><Steps run={run} /></section>
+        {run.kind === "job" && run.autonomy !== "human" && <>
+          {["done", "waiting"].includes(run.status) && <section><h3>Decisions, and why</h3><Why run={run} /></section>}
+          {run.startedAt || run.rules.length ? <section><h3>Rules it was given</h3><RulesGiven run={run} /></section> : null}
+        </>}
+        {run.talk.length > 0 && <section><h3>What you two said</h3>{run.talk.map((t, i) => <p key={i} className="said"><b>{t.by === "you" ? "You" : nameOf(c, run.employee)}</b> {t.text}</p>)}</section>}
+        {(from || passed.length > 0) && <section><h3>Connected work</h3>
+          {from && <button className="link" onClick={() => onOpen(from.id)}>Came from: {from.title}, {nameOf(c, from.employee)}</button>}
+          {passed.map((r) => <button key={r.id} className="link" onClick={() => onOpen(r.id)}>Led to: {r.title}, {nameOf(c, r.employee)}</button>)}
+        </section>}
+        {(run.instructions || run.request) && run.kind === "job" && <details><summary>What it was told to do</summary>
+          {run.instructions && <blockquote><Text>{run.instructions}</Text></blockquote>}{run.request && <blockquote><b>{startedBy(c, run)}</b><Text>{run.request}</Text></blockquote>}</details>}
+        <p className="soft">{run.kind === "job" ? `${LEVELS[run.autonomy][0]}. ` : ""}Cost {usd(costOf(run))}{minutes ? `, about ${minutes} ${minutes === 1 ? "minute" : "minutes"}` : ""}.</p>
+      </div>
     </div>
   );
 }

@@ -81,7 +81,10 @@ export function createApp(o: Options) {
       if (api === "api") {
         if (area === "companies" && !id) {
           const companies = ids().map((id) => {
-            try { return { id, name: readCompany(office(id).folder.read()).name }; } catch { return { id, name: id }; }
+            try {
+              const c = readCompany(office(id).folder.read());
+              return { id, name: c.name, team: c.employees.map(({ color, shape }) => ({ color, shape })) };
+            } catch { return { id, name: id, team: [] }; }
           });
           return send(200, { companies, connected: o.practice || !!process.env.ANTHROPIC_API_KEY, practice: o.practice });
         }

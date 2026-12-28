@@ -39,10 +39,10 @@ function places(t: Team): Record<string, [number, number]> {
   return { you: [50, 17], ...spread(ids, 68, 34) };
 }
 
-export function OrgChart({ team, chosen, onChoose, onYou, needsYou = 0, says = {}, moving = [], small }: {
+export function OrgChart({ team, chosen, onChoose, onYou, needsYou = 0, working = [], moving = [], small }: {
   team: Team; chosen?: string; onChoose?: (id: string) => void; onYou?: () => void; needsYou?: number;
-  /** What each busy employee is doing now. */
-  says?: Record<string, string>;
+  /** Who is busy right now. */
+  working?: string[];
   moving?: [from: string, to: string][]; small?: boolean;
 }) {
   const at = places(team);
@@ -60,9 +60,9 @@ export function OrgChart({ team, chosen, onChoose, onYou, needsYou = 0, says = {
         <span className="pic"><You size={small ? 44 : 64} />{needsYou > 0 && <em>{needsYou}</em>}</span>
       </button>
       {team.employees.map((e) => (
-        <button key={e.id} className="node" style={{ left: `${at[e.id][0]}%`, top: `${at[e.id][1]}%` }} aria-pressed={chosen === e.id} onClick={() => onChoose?.(e.id)} disabled={!onChoose}>
-          <span className="pic"><Face e={e} size={small ? 44 : 68} working={!!says[e.id]} /></span>
-          <b>{e.name}</b><small>{says[e.id] || e.role}</small>
+        <button key={e.id} className={`node ${working.includes(e.id) ? "busy" : ""}`} style={{ left: `${at[e.id][0]}%`, top: `${at[e.id][1]}%` }} aria-pressed={chosen === e.id} onClick={() => onChoose?.(e.id)} disabled={!onChoose}>
+          <span className="pic"><Face e={e} size={small ? 44 : 68} working={working.includes(e.id)} /></span>
+          <b>{e.name}</b><small>{e.role}</small>
         </button>
       ))}
     </div>

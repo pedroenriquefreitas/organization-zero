@@ -1,6 +1,6 @@
 // Runs a company: who works on what, when to stop for the person, and what happens after each answer.
 import {
-  canTalk, clock, overLimit, readCompany, rulesFor, slug, writeCard,
+  canTalk, clock, overLimit, readCompany, rulesFor, slug, titleFrom, writeCard,
   type Company, type Employee, type Job, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { AgentError, answerSchema, promptFor, systemFor, type Answer, type Brain } from "./agent.ts";
@@ -52,7 +52,7 @@ export class Office {
     if (job.ask && !request) throw new Refused(job.ask);
     const run = this.newRun({
       job: job.id, title: job.title, employee: job.employee, trigger, request, depth,
-      autonomy: job.autonomy, steps: job.steps, maxCostUsd: job.maxCostUsd,
+      autonomy: job.autonomy, instructions: job.instructions, maxCostUsd: job.maxCostUsd,
     });
     if (job.autonomy === "human") this.wait(run, "human", "");
     else this.save(run);
@@ -61,8 +61,8 @@ export class Office {
   }
   private newRun(over: Partial<Run> & Pick<Run, "job" | "title" | "employee" | "trigger">): Run {
     return {
-      id: `${stamp()}-${over.job}`.slice(0, 90), kind: "job", status: "next", request: "", depth: 0, autonomy: "auto", steps: [], maxCostUsd: 0.5,
-      createdAt: now(), step: 0, activity: [], material: [], draft: "", talk: [], decisions: [], rules: [], handoffs: [], costs: [], ...over,
+      id: `${stamp()}-${over.job}`.slice(0, 90), kind: "job", status: "next", request: "", depth: 0, autonomy: "auto", instructions: "", maxCostUsd: 0.5,
+      createdAt: now(), activity: [], draft: "", talk: [], decisions: [], rules: [], handoffs: [], costs: [], ...over,
     };
   }
 
@@ -85,8 +85,11 @@ export class Office {
       const next = c.runs.filter((r) => r.employee === e.id && r.status === "next").at(-1);
       if (!next || overLimit(c, next, date)) continue;
       next.status = "working";
+      next.startedAt ??= now();
       this.save(next);
-      this.jobsDone.push(this.work(next).finally(() => { this.busy.delete(next.id); this.tick(); }));
+      this.jobsDone.push(this.work(next).finally(() => { this.busy.delete(next.id); this.tick(); })
+        // For example when the company's folder was deleted by hand. The other companies keep going.
+        .catch((e) => console.error(`${next.title}: ${e instanceof Error ? e.message : e}`)));
     }
   }
 
@@ -96,35 +99,22 @@ export class Office {
     const stop = new AbortController();
     this.busy.set(run.id, stop);
     try {
-      while (run.redo || run.step < run.steps.length) {
-        const step = run.steps[run.step];
-        if (!run.redo && step.do) {
-          await this.fixedStep(run, step.do, step.url);
-          if (stop.signal.aborted) return;
-          run.step++;
-          this.save(run);
-          continue;
-        }
-        const [from, to] = run.redo ? run.last! : [run.step, groupEnd(run)];
-        const answer = await this.think(run, from, to, stop.signal);
-        if (stop.signal.aborted) return;
-        if (answer.status === "question" && answer.question) {
-          run.talk.push({ by: "employee", at: now(), text: answer.question });
-          return this.wait(run, "question", answer.question);
-        }
-        run.draft = answer.work;
-        run.handoffs = answer.handoffs;
-        run.last = [from, to];
-        run.step = to;
-        run.redo = false;
-        this.speak(run, answer);
-        if (run.kind === "discuss") break;
-        const more = run.steps.slice(to).some((s) => !s.do);
-        if (more && run.steps[to - 1].stop) return this.wait(run, "check", "");
-        if (!more && run.autonomy === "review" && !run.approved) return this.wait(run, "review", "");
-        if (!more && run.autonomy === "prepare") return this.wait(run, "prepare", "");
+      const answer = await this.think(run, stop.signal);
+      if (stop.signal.aborted) return;
+      if (answer.status === "question" && answer.question) {
+        run.talk.push({ by: "employee", at: now(), text: answer.question });
+        return this.wait(run, "question", answer.question);
       }
-      this.finish(run, run.resultBy ?? "employee");
+      run.draft = answer.work;
+      run.handoffs = answer.handoffs;
+      run.redo = run.checked = false;
+      run.resultBy = undefined;
+      this.speak(run, answer);
+      if (run.kind === "job") {
+        if (answer.status === "check") return this.wait(run, "check", "");
+        if (run.autonomy === "review" || run.autonomy === "prepare") return this.wait(run, run.autonomy, "");
+      }
+      this.finish(run, "employee");
     } catch (e) {
       if (stop.signal.aborted) return;
       run.status = "failed";
@@ -134,7 +124,7 @@ export class Office {
     }
   }
 
-  private async think(run: Run, from: number, to: number, signal: AbortSignal): Promise<Answer> {
+  private async think(run: Run, signal: AbortSignal): Promise<Answer> {
     const c = this.company();
     need(c.employees.some((e) => e.id === run.employee), "This employee left the company.");
     // Keep the rules exactly as the employee saw them, so "why" stays true after a rule changes.
@@ -143,7 +133,7 @@ export class Office {
     this.save(run);
     try {
       const { value, costUsd } = await this.brain({
-        model: c.model, system: systemFor(c, run), prompt: promptFor(c, run, from, to), schema: answerSchema,
+        model: c.model, system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
         web: run.kind === "job", maxCostUsd: run.maxCostUsd, signal,
         onActivity: (kind, text) => {
           if (signal.aborted) return;
@@ -161,23 +151,6 @@ export class Office {
     } catch (e) {
       if (e instanceof AgentError && !signal.aborted) run.costs.push({ at: now(), usd: e.costUsd });
       throw e;
-    }
-  }
-
-  /** Steps the app does by itself, the same way every time. */
-  private async fixedStep(run: Run, what: "fetch" | "save", url?: string) {
-    if (what === "fetch") {
-      const target = new URL(need(url, "This step needs a web address."));
-      if (!/^https?:$/.test(target.protocol)) throw new Refused("This step needs an address that starts with https.");
-      const res = await fetch(target, { signal: AbortSignal.timeout(20000) });
-      if (!res.ok) throw new Error(`The page ${target.host} answered with error ${res.status}.`);
-      const page = (await res.text()).replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 20000);
-      run.material.push(`From ${target.href}:\n${page}`);
-      run.activity.push({ at: now(), kind: "app", text: `The app opened ${target.host}` });
-    } else {
-      const file = `files/${run.id}.md`;
-      this.folder.write(file, run.draft);
-      run.activity.push({ at: now(), kind: "app", text: `The app saved ${file}` });
     }
   }
 
@@ -223,32 +196,31 @@ export class Office {
     const kind = need(run.status === "waiting" && run.waiting, "This was already answered.").kind;
     const text = str(a.text);
     if (a.answer === "stop") return this.stop(run.id);
-    const say = () => text && run.talk.push({ by: "you", at: now(), text });
+    if (text) run.talk.push({ by: "you", at: now(), text });
+    const byHand = str(a.work, 100000);
+    let finished = false;
     if (a.answer === "change" && (kind === "check" || kind === "review")) {
       need(text, "Say what should change.");
       run.redo = true;
     } else if (kind === "question") need(text, "Write your answer first.");
     else if (kind === "prepare" || kind === "human") {
-      run.draft = need(str(a.work, 100000), "Add your work first.");
+      run.draft = need(byHand, "Add your work first.");
       run.resultBy = "you";
-      run.step = run.steps.findLastIndex((s) => !s.do) + 1;
+      finished = true;
     } else if (a.answer === "approve") {
-      if (str(a.work, 100000) && a.work.trim() !== run.draft.trim()) {
-        run.draft = str(a.work, 100000);
+      if (byHand && byHand !== run.draft.trim()) {
+        run.draft = byHand;
         run.resultBy = "you";
       }
-      if (kind === "review") run.approved = true;
+      if (kind === "check") run.checked = true;
+      else finished = true;
     } else throw new Refused("Choose an answer first.");
-    say();
     if (text && a.saveAsRule) this.addRule({ text, appliesTo: [run.employee], by: "you", status: "active" });
     run.waiting = undefined;
+    if (finished) return this.finish(run, run.resultBy ?? "employee");
     run.status = "next";
-    const thinking = run.redo || run.steps.slice(run.step).some((s) => !s.do);
-    if (thinking) { this.save(run); return this.tick(); }
-    // Only fixed steps are left. They cost nothing, so there is no need to wait in line.
     this.save(run);
-    run.status = "working";
-    this.jobsDone.push(this.work(run).finally(() => { this.busy.delete(run.id); this.tick(); }));
+    this.tick();
   }
   private stop(id: string) {
     const run = this.run(id);
@@ -262,6 +234,25 @@ export class Office {
     run.finishedAt = now();
     this.save(run);
     this.tick();
+  }
+
+  /** Gives a new job a good name, and notices if it needs something from the person each time. Costs a fraction of a cent. */
+  private async nameJob(id: string, job: Omit<Job, "id">) {
+    const text = { type: "string" };
+    try {
+      const { value } = await this.brain({
+        model: "claude-haiku-5-5", web: false, maxCostUsd: 0.02,
+        system: "You name jobs in a small company. You only name them, and never do them.",
+        prompt: `Someone wrote this job for an employee:\n\n${job.instructions}\n\nWrite both answers in the language the job is written in.`,
+        schema: { type: "object", additionalProperties: false, required: ["title", "needs"], properties: {
+          title: { ...text, description: "Two to six words, starting with a verb." },
+          needs: { ...text, description: "Only if the job can't start without something new from the person each time, such as a customer's message: a short request for it. Otherwise empty." },
+        } },
+      });
+      const current = this.company().jobs.find((j) => j.id === id);
+      if (current?.title !== job.title || !str(value.title)) return; // Removed or renamed in the meantime.
+      this.folder.write(`jobs/${id}.json`, cleanJob({ ...current, title: value.title, ask: current.ask || (current.schedule?.on ? "" : value.needs) }, this.company().employees));
+    } catch { /* The job keeps the start of its text as its name. */ }
   }
 
   // ---- Rules and forum
@@ -314,7 +305,7 @@ export class Office {
     const [employee, ...nextUp] = who;
     if (!employee) return;
     this.save(this.newRun({
-      kind: "discuss", job: "forum", title: "Answer in the forum", employee, trigger: { by: "employee" }, steps: [{ title: "Read the post and answer" }],
+      kind: "discuss", job: "forum", title: "Answer in the forum", employee, trigger: { by: "employee" }, instructions: "Read the post and answer it.",
       maxCostUsd: 0.15, post, nextUp,
     }));
     this.tick();
@@ -358,6 +349,7 @@ export class Office {
         const job = cleanJob(a.job, c.employees);
         const id = c.jobs.some((j) => j.id === a.job.id) ? a.job.id : slug(job.title, ["forum", ...c.jobs.map((j) => j.id)]);
         this.folder.write(`jobs/${id}.json`, job);
+        if (!str(a.job.title)) this.jobsDone.push(this.nameJob(id, job));
         return id;
       }
       case "removeJob": return this.folder.remove(`jobs/${need(c.jobs.find((j) => j.id === a.id), "This job doesn't exist.").id}.json`);
@@ -374,12 +366,6 @@ export class Office {
 }
 
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-/** Steps the agent can do in one go: up to a fixed step, or a step where the person wants to look. */
-function groupEnd(run: Run) {
-  let end = run.step + 1;
-  while (end < run.steps.length && !run.steps[end].do && !run.steps[end - 1].stop) end++;
-  return end;
-}
 const money = (v: unknown, message: string) => {
   const n = Number(v);
   if (!(n > 0 && n <= 100)) throw new Refused(message);
@@ -387,12 +373,7 @@ const money = (v: unknown, message: string) => {
 };
 
 export function cleanJob(j: any, employees: { id: string }[]): Omit<Job, "id"> {
-  const steps = (Array.isArray(j?.steps) ? j.steps : []).slice(0, 12).filter((s: any) => str(s?.title)).map((s: any) => {
-    if (s.do === "fetch" && !/^https?:\/\/\S+$/.test(str(s.url))) throw new Refused("The step that opens a page needs an address that starts with https.");
-    return { title: str(s.title, 500), ...(s.do === "fetch" ? { do: "fetch", url: str(s.url, 1000) } : s.do === "save" ? { do: "save" } : s.stop ? { stop: true } : {}) };
-  });
-  need(str(j?.title), "Give the job a name.");
-  need(steps.some((s: any) => !s.do), "Add at least one step for the employee.");
+  const instructions = need(str(j?.instructions), "Write what the employee should do.");
   need(employees.some((e) => e.id === j.employee), "Choose who does this job.");
   const s = j.schedule;
   if (s?.on) {
@@ -400,7 +381,7 @@ export function cleanJob(j: any, employees: { id: string }[]): Omit<Job, "id"> {
     if (str(j.ask)) throw new Refused("A job that needs something from you can't run on a schedule.");
   }
   return {
-    title: str(j.title, 120), employee: j.employee, steps,
+    title: str(j.title, 120) || titleFrom(instructions), employee: j.employee, instructions,
     autonomy: ["auto", "review", "prepare", "human"].includes(j.autonomy) ? j.autonomy : "review",
     maxCostUsd: money(j.maxCostUsd ?? 0.75, "The cost limit must be between US$0.01 and US$100."),
     ...(str(j.ask) ? { ask: str(j.ask, 300) } : {}),

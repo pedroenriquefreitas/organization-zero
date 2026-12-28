@@ -26,6 +26,7 @@ export function Replay({ data, practice }: { data: Change[]; practice: boolean }
     return readCompany(files);
   }, [data, at]);
   const now = new Date(data[at - 1].at);
+  useEffect(() => { document.body.classList.add("replaying"); }, []);
   const [view, ...rest] = address.split("/");
   const office: Office = { c, now, live: false, recording: false, recorded: false, act: async () => undefined, open: setAddress };
   const time = now.toLocaleTimeString("en-GB", { timeZone: c.timezone, hour: "2-digit", minute: "2-digit" });

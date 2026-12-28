@@ -3,9 +3,10 @@ import { useEffect, useState } from "react";
 import { costOf, inbox, links, MODELS, overLimit, rulesFor, type Employee, type Job, type Rule, type Run, type Structure } from "../../shared/model.ts";
 import { call, useOffice } from "./api.ts";
 import { OrgChart, STRUCTURES } from "./chart.tsx";
-import { EmployeeForm, JobForm, newEmployee, newJob, RuleForm } from "./editors.tsx";
-import { activityText, Choice, colorOf, Dialog, Face, Field, LEVELS, nameOf, team, Text, usd, when, Who } from "./parts.tsx";
-import { Answer, startedBy, waitingFor } from "./run.tsx";
+import { EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } from "./editors.tsx";
+import { activityText } from "../../shared/log.ts";
+import { Choice, colorOf, Dialog, Face, Field, Icon, LEVELS, nameOf, team, Text, usd, when, Who } from "./parts.tsx";
+import { Answer, startedBy, statusOf, waitingFor } from "./run.tsx";
 
 /** Starts a job, and first asks for what it needs. */
 export function StartButton({ job, small }: { job: Job; small?: boolean }) {
@@ -33,22 +34,23 @@ export function Team() {
   const { c, act, live, open, now } = useOffice();
   const [chosen, choose] = useState(links(c)[0]?.[1]);
   const [edit, setEdit] = useState<{ employee?: Employee; job?: Job; structure?: boolean }>({});
-  const working = c.runs.filter((r) => r.status === "working");
-  const says = Object.fromEntries(working.map((r) => [r.employee, r.activity.length ? activityText(r.activity.at(-1)!) : r.title]));
+  const working = c.runs.filter((r) => r.status === "working").map((r) => r.employee);
   const recent = (iso?: string) => !!iso && +now - +new Date(iso) < 12000 && +now >= +new Date(iso);
   const moving = [
     ...c.runs.filter((r) => r.kind === "job" && r.trigger.by !== "schedule" && (r.status === "working" || recent(r.createdAt))).map((r): [string, string] => [r.trigger.employee ?? "you", r.employee]),
     ...c.runs.filter((r) => recent(r.waiting?.at)).map((r): [string, string] => [r.employee, "you"]),
   ].filter(([a, b], i, all) => all.findIndex(([x, y]) => x === a && y === b) === i);
   const e = c.employees.find((x) => x.id === chosen) ?? c.employees[0];
-  const last = e && c.runs.find((r) => r.employee === e.id && r.kind === "job");
+  const [all, setAll] = useState(false);
+  useEffect(() => setAll(false), [chosen]);
+  const past = c.runs.filter((r) => r.employee === e?.id && r.kind === "job");
   const waiting = inbox(c).length;
   const entry = links(c).filter(([a]) => a === "you").map(([, b]) => b);
   const first = c.jobs.find((j) => entry.includes(j.employee) && /plan/i.test(j.title)) ?? c.jobs.find((j) => entry.includes(j.employee)) ?? c.jobs[0];
   return (
     <div className="teamview">
       <section className="stage" aria-label="Org chart">
-        <OrgChart team={c} chosen={e?.id} onChoose={choose} onYou={() => open("inbox")} needsYou={waiting} says={says} moving={moving} />
+        <OrgChart team={c} chosen={e?.id} onChoose={choose} onYou={() => open("inbox")} needsYou={waiting} working={working} moving={moving} />
         {live && !c.runs.length && first && <div className="first"><span><b>Your team is ready.</b> Give {nameOf(c, first.employee)} the first job: {first.title.toLowerCase()}.</span><StartButton job={first} /></div>}
         {live && <div className="row stagebar">
           <button className="btn" onClick={() => setEdit({ structure: true })}>{STRUCTURES.find(([s]) => s === c.structure)?.[1]}. Change</button>
@@ -56,7 +58,7 @@ export function Team() {
         </div>}
       </section>
       {e && <aside aria-label={e.name}>
-        <div className="person"><Face e={e} size={60} working={!!says[e.id]} /><div><h2>{e.name}</h2><p className="soft">{e.role}</p></div>
+        <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2>{e.name}</h2><p className="soft">{e.role}</p></div>
           {live && <button className="link" onClick={() => setEdit({ employee: e })}>Edit</button>}</div>
         <p className="bio">{e.instructions}</p>
         <h3>Jobs</h3>
@@ -67,9 +69,13 @@ export function Team() {
           </div>
         ))}
         {live && <button className="btn" onClick={() => setEdit({ job: newJob(e.id) })}>Add a job</button>}
+        <h3>Latest work</h3>
+        {past.length ? <div className="past">{past.slice(0, all ? 100 : 5).map((r) => (
+          <button key={r.id} onClick={() => open(`work/${r.id}`)}><span><b>{r.title}</b><small>{when(c, r.createdAt)}. {startedBy(c, r)}</small></span><em className={r.status}>{statusOf(r)}</em></button>
+        ))}</div> : <p className="soft">Nothing yet. What {e.name} does appears here, with every step and rule behind it.</p>}
+        {past.length > 5 && !all && <button className="link" onClick={() => setAll(true)}>Show all {past.length}</button>}
         <h3>Rules {e.name} follows</h3>
         <div className="row">{rulesFor(c, e.id).map((r) => <button key={r.number} className="num" title={r.text} onClick={() => open(`rules/${r.number}`)}>Rule {r.number}</button>)}</div>
-        {last && <><h3>Latest work</h3><button className="link" onClick={() => open(`work/${last.id}`)}>{last.title}, {when(c, last.createdAt)}</button></>}
       </aside>}
       {edit.employee && <EmployeeForm value={edit.employee} onClose={() => setEdit({})}
         onSave={async (employee) => { const r = await act({ type: "saveEmployee", employee }); if (r) { setEdit({}); choose(r.result); } }}
@@ -132,7 +138,7 @@ export function Board() {
                 <button key={r.id} className={`card ${r.status}`} style={{ "--c": colorOf(e) } as React.CSSProperties} onClick={() => open(r.status === "waiting" ? `inbox/${r.id}` : `work/${r.id}`)}>
                   <Face e={e} size={34} working={r.status === "working"} />
                   <span><b>{r.title}</b><small>{nameOf(c, r.employee)}. {startedBy(c, r)}</small></span>
-                  <span className="bars" role="img" aria-label={`${r.step} of ${r.steps.length} steps done`}>{r.steps.map((_, i) => <i key={i} className={i < r.step ? "on" : ""} />)}</span>
+                  {r.activity.some((a) => a.kind === "step") && <span className="bars" aria-hidden="true">{r.activity.filter((a) => a.kind === "step").map((_, i) => <i key={i} />)}</span>}
                   <small className="state">{
                     r.status === "working" ? (r.activity.length ? activityText(r.activity.at(-1)!) : "Getting started")
                       : r.status === "waiting" ? waitingFor(c, r)
@@ -178,7 +184,7 @@ function InboxRun({ run }: { run: Run }) {
       <p className="soft">{run.title}. {startedBy(c, run)}, {when(c, run.createdAt)}. <button className="link" onClick={() => open(`work/${run.id}`)}>Why it did it this way</button></p>
       {run.request && <blockquote><Text>{run.request}</Text></blockquote>}
       {run.waiting!.text && <div className="question"><Text>{run.waiting!.text}</Text></div>}
-      {run.waiting!.kind === "human" && <ol>{run.steps.map((s, i) => <li key={i}>{s.title}</li>)}</ol>}
+      {run.waiting!.kind === "human" && <Text>{run.instructions}</Text>}
       {run.draft && <article className="paper"><Text>{run.draft}</Text></article>}
       <Answer run={run} />
     </>
@@ -195,46 +201,59 @@ function Proposal({ rule }: { rule: Rule }) {
       <h2>{nameOf(c, rule.by)} suggests a new rule</h2>
       <div className="bigrule"><b>{rule.number}</b><div><p>{r.text}</p><small>For {team(c, r.appliesTo).toLowerCase() === "everyone" ? "everyone" : team(c, r.appliesTo)}</small></div></div>
       {post && <button className="link" onClick={() => open(`forum/${post.id}`)}>It came from the forum: {post.title}</button>}
-      {live && <div className="row answer"><button className="btn main" onClick={() => decide("active")}>Approve this rule</button><button className="btn" onClick={() => setEditing(true)}>Edit it first</button><button className="btn quiet" onClick={() => decide("declined")}>No, thanks</button></div>}
-      {editing && <RuleForm rule={{ ...rule, ...r }} employees={c.employees} onClose={() => setEditing(false)} onSave={(v) => { set(v); setEditing(false); }} />}
+      {editing && <RuleEditor rule={{ ...rule, ...r }} employees={c.employees} onClose={() => setEditing(false)} onSave={(v) => { set(v); setEditing(false); }} />}
+      {live && !editing && <div className="row answer"><button className="btn main" onClick={() => decide("active")}>Approve this rule</button><button className="btn" onClick={() => setEditing(true)}>Edit it first</button><button className="btn quiet" onClick={() => decide("declined")}>No, thanks</button></div>}
     </>
   );
 }
 
 export function Rules({ number }: { number?: number }) {
   const { c, act, live, open } = useOffice();
-  const [edit, setEdit] = useState<Rule | "new">();
+  const [editing, setEditing] = useState<number>(); // 0 is a new rule.
+  const [removed, setRemoved] = useState<number[]>([]); // Just deleted, so they can still be brought back in place.
   const [old, setOld] = useState(false);
   const active = c.rules.filter((r) => r.status === "active");
-  const retired = c.rules.filter((r) => r.status === "retired" || r.status === "declined");
+  const gone = c.rules.filter((r) => (r.status === "retired" || r.status === "declined") && !removed.includes(r.number));
   const uses = (n: number) => c.runs.filter((r) => r.decisions.some((d) => d.rules.includes(n)));
   useEffect(() => { if (number) document.getElementById(`rule-${number}`)?.scrollIntoView({ block: "center" }); }, [number]);
-  const show = old || retired.some((r) => r.number === number) ? [...active, ...retired] : active;
+  const set = (r: Rule, status: string) => act({ type: "saveRule", number: r.number, text: r.text, appliesTo: r.appliesTo, status });
+  const listed = c.rules.filter((r) => r.status === "active" || removed.includes(r.number));
+  const show = old || gone.some((r) => r.number === number) ? [...listed, ...gone] : listed;
   return (
     <div className="page">
       <div className="title"><div><h2>Rulebook</h2><p className="soft">Employees read their rules before every job. When a rule decides something, you see its number.</p></div>
-        {live && <button className="btn main" onClick={() => setEdit("new")}>Write a rule</button>}</div>
+        {live && <button className="btn main" onClick={() => setEditing(0)}>Write a rule</button>}</div>
       <ol className="rules">
+        {editing === 0 && <li className="editing"><b><Icon name="plus" size={28} /></b><RuleEditor employees={c.employees} onClose={() => setEditing(undefined)} onSave={async (v) => { if (await act({ type: "saveRule", ...v })) setEditing(undefined); }} /></li>}
         {show.map((r) => {
           const used = uses(r.number);
+          if (r.status !== "active" && removed.includes(r.number)) return (
+            <li key={r.number} className="removed" role="status"><b>{r.number}</b><p>Rule {r.number} was deleted. Nobody follows it anymore.</p>
+              <button className="btn" onClick={async () => { if (await set(r, "active")) setRemoved(removed.filter((n) => n !== r.number)); }}>Undo</button></li>
+          );
+          if (editing === r.number) return (
+            <li key={r.number} id={`rule-${r.number}`} className="editing"><b>{r.number}</b>
+              <RuleEditor rule={r} employees={c.employees} onClose={() => setEditing(undefined)} onSave={async (v) => { if (await act({ type: "saveRule", number: r.number, status: "active", ...v })) setEditing(undefined); }} /></li>
+          );
+          const text = <><span className="ruletext">{r.text}</span><small>{team(c, r.appliesTo)}. {r.by === "you" ? "Written by you" : `Proposed by ${nameOf(c, r.by)}`}{r.status === "retired" ? ". Deleted" : r.status === "declined" ? ". You declined it" : ""}</small></>;
           return (
-            <li key={r.number} id={`rule-${r.number}`} className={`${r.number === number ? "on" : ""} ${r.status !== "active" ? "off" : ""}`}>
+            <li key={r.number} id={`rule-${r.number}`} className={`${r.number === number ? "on" : ""} ${r.status !== "active" ? "off" : live ? "editable" : ""}`}>
               <b>{r.number}</b>
-              <div><p>{r.text}</p>
-                <small>{team(c, r.appliesTo)}. {r.by === "you" ? "Written by you" : `Proposed by ${nameOf(c, r.by)}`}{r.status === "retired" ? ". No longer in use" : r.status === "declined" ? ". You declined it" : ""}</small>
+              <div>
+                {live && r.status === "active" ? <button className="open" onClick={() => setEditing(r.number)} aria-label={`Edit rule ${r.number}: ${r.text}`}>{text}</button> : <div className="open">{text}</div>}
                 {used.length > 0 && <details><summary>Decided something in {used.length} {used.length === 1 ? "job" : "jobs"}</summary>{used.slice(0, 8).map((u) => <button key={u.id} className="link" onClick={() => open(`work/${u.id}`)}>{u.title}, {when(c, u.createdAt)}</button>)}</details>}
                 {r.history.length > 0 && <details><summary>Earlier versions</summary>{r.history.map((h, i) => <p key={i} className="soft">Until {when(c, h.until)}: {h.text}</p>)}</details>}
               </div>
-              {live && <button className="btn" onClick={() => setEdit(r)}>Change</button>}
+              {live && (r.status === "active" ? <div className="actions">
+                <span className="hint" aria-hidden="true"><Icon name="pencil" /></span>
+                <button className="icon" title="Delete this rule" aria-label={`Delete rule ${r.number}`} onClick={async () => { if (await set(r, "retired")) setRemoved([...removed, r.number]); }}><Icon name="trash" /></button>
+              </div> : <button className="btn" onClick={() => set(r, "active")}>Use it again</button>)}
             </li>
           );
         })}
       </ol>
-      {!active.length && <p className="soft">There are no rules yet.</p>}
-      {retired.length > 0 && !old && <button className="link" onClick={() => setOld(true)}>Show {retired.length} {retired.length === 1 ? "rule that isn’t" : "rules that aren’t"} in use</button>}
-      {edit && <RuleForm rule={edit === "new" ? undefined : edit} employees={c.employees} onClose={() => setEdit(undefined)}
-        onSave={async (v) => { if (await act({ type: "saveRule", ...(edit === "new" ? {} : { number: edit.number, status: "active" }), ...v })) setEdit(undefined); }}
-        extra={edit !== "new" && edit.status === "active" && <button type="button" className="btn quiet" onClick={async () => { if (await act({ type: "saveRule", number: edit.number, text: edit.text, appliesTo: edit.appliesTo, status: "retired" })) setEdit(undefined); }}>Stop using this rule</button>} />}
+      {!active.length && editing !== 0 && <p className="soft">There are no rules in use.</p>}
+      {gone.length > 0 && !old && <button className="link" onClick={() => setOld(true)}>Show {gone.length} deleted or declined</button>}
     </div>
   );
 }
@@ -271,7 +290,7 @@ export function Forum({ id }: { id?: string }) {
         <button key={p.id} className="post item" onClick={() => open(`forum/${p.id}`)}><Who c={c} id={p.by} size={44} />
           <span><b>{p.title}</b><span className="peek">{p.text}</span><small>{nameOf(c, p.by)}, {when(c, p.at)}. {p.replies.length} {p.replies.length === 1 ? "answer" : "answers"}{c.rules.some((r) => r.post === p.id) ? ". Led to a rule" : ""}</small></span></button>
       ))}
-      {!c.posts.length && <div className="empty"><p>Nobody has posted yet. Employees post when they learn something that helps the others. You can start a conversation too.</p></div>}
+      {!c.posts.length && <div className="empty"><p>Nobody has posted yet. Employees post by themselves when they learn something that helps the others. You can also ask them something now, and see them discuss it.</p>{live && <button className="btn" onClick={() => { setDraft({ title: "What should we do better?", text: "Look at the work we’ve done so far. What is one thing we should change?" }); setWriting(true); }}>Ask the team what to improve</button>}</div>}
       {writing && <Dialog title="New post" onClose={() => setWriting(false)}>
         <form onSubmit={async (e) => { e.preventDefault(); const r = await act({ type: "post", ...draft }); if (r) { setWriting(false); setDraft({ title: "", text: "" }); open(`forum/${r.result}`); } }}>
           <Field label="Title"><input required maxLength={200} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></Field>
