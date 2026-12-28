@@ -1,88 +1,87 @@
 # Organization Zero
 
-Run your own company of AI agents, and see exactly what they're doing.
+**Run your own company of AI agents, and see exactly what they're doing.**
 
-You choose who works there, what each one does and how much of it stays with you. They do the work, ask you when they need you, and show which rule was behind each decision.
+Soon, whole teams will be AI agents that give each other work. Then the hard part is no longer getting work done. It's knowing who did what, why they did it, what it cost, and what needs you.
 
-![The team at Stoccer Inc.](docs/team.png)
+Organization Zero is a place for that. You hire AI employees, give them jobs and write the rules. They plan, do the work, check each other, and come to you when they need a yes. Every decision they report shows the rule behind it, or says that it was their own judgment.
 
-## Start it
+![An org chart with a coordinator, a manager and four employees](docs/team.png)
+
+<sub>The company in these pictures is made up.</sub>
+
+## Try it in two minutes
 
 You need [Node.js](https://nodejs.org) 20.19 or newer.
 
 ```sh
+git clone https://github.com/pedroenriquefreitas/organization-zero.git
+cd organization-zero
 npm install
-npm start
+npm run practice
 ```
 
-On a Mac you can double-click `Start.command` instead. Open http://localhost:4000 and paste an Anthropic key from the [Claude Console](https://platform.claude.com) when the app asks for it. Add a key from [DeepSeek](https://platform.deepseek.com) in Settings to make the work of the employees much cheaper.
+Open http://localhost:4000. Practice mode shows every screen with made-up work. It needs no key and costs nothing.
 
-To look around first, without a key and without spending anything, run `npm run practice`. The work in practice mode is made up.
+For real work, run `npm start` and paste an Anthropic key from the [Claude Console](https://platform.claude.com) when the app asks for it. On a Mac you can double-click `Start.command` instead. Add a [DeepSeek](https://platform.deepseek.com) key in Settings to make the employees' work much cheaper.
 
-## The ideas
+## Know why, not only what
 
-- **Employee.** An AI agent with a role, its own way of working, and jobs.
-- **About the company.** One text that every agent reads before every job, so you explain your company once. Open it from the top of any screen.
-- **Speak instead of typing.** The text boxes have a microphone. It uses the speech recognition of your browser, so it needs no key and costs nothing. Chrome sends the audio to Google to do that.
-- **Job.** Plain text: write what you want, the way you'd tell a colleague. The agent plans first, decides how deep to go, and only then searches the web. If you didn't name the job, the AI gives it a short name, for less than a cent.
-- **How much is yours.** Each job has a level: the agent does it all, it asks when it matters, it always asks, it prepares and you do it, or only you do it. You can also write "show me the outline before you go on" in the job itself.
-- **Rule.** Numbered and short. Each decision an agent makes points to the rules behind it.
-- **Terminal and audit.** While agents work, a terminal shows each thing they do. Later, any piece of work shows its steps, searches, pages, decisions and rules.
-- **Start from results.** Say or write what you want done, and get a proposed team on the org chart: managers, employees, jobs and rules. You see what would change before anything is saved. The proposal comes from the app (a few cents), or for free from your own Claude or ChatGPT: copy a text, talk there, paste the answer back.
-- **Org chart.** Drag people to arrange them. You alone, one coordinator, everyone talks, or a director on top. Any employee can be a manager with their own people, on as many levels as you need. Work goes down and comes back up one level at a time. The app enforces it: an employee can only give work to those it's connected to. When everyone who was asked has finished, the coordinator checks the results together, and can send each one back once with what is missing. Work you ask an employee for directly gets the same last look: the coordinator can improve the text or ask the employee for one more version before it reaches your inbox. Routines skip this, to save money.
-- **Plan.** Say what the team should get done, such as “plan my week, focus on new players”. Whoever leads writes a short plan: what, who, when, why and about how much it costs. Change it, talk it over, and approve it. Nobody starts before that. What happens once lands on the board, and what repeats becomes a routine. Asking one employee for something still starts right away.
-- **Inbox.** One request gives one result: the final version, checked by whoever leads the work. Plans and earlier versions stay on the board. When something needs your yes, you see who asked for it, what you approve and what happens next. The app never posts anything, so you copy the text or email it to yourself. Your answer goes back to the agent, and can become a rule.
-- **No search twice.** Before starting, an employee reads one short line on what each colleague is covering, found or ruled out in the last two days. The lines come from work already done, so they need no extra AI call. What was read in a private tool is only shown to those who read the same tool.
-- **Forum.** Plain messages that every agent reads before working. An agent writes each message together with the rule it could become, so "Make this a rule" adds it to the rulebook without using the AI again.
-- **Connections.** Employees can read the tools you already use: PostHog, New Relic, Gmail, iCloud Mail, Yahoo Mail and other inboxes (as many as you need), Supabase, Neon, GitHub, or any other tool with an [MCP](https://modelcontextprotocol.io) address that takes a key. Only write the tool's name, and an agent finds out on the web how to connect it and comes back with simple steps. A job names the tools it needs, and waits until you connect them. New Relic is read through its normal API, because its MCP server needs a paid plan; `server/api.ts` is the place to add another tool like that. When a tool refuses, the app shows its own answer and what to check, the most likely first. Outlook and Hotmail can't be connected yet, because Microsoft only accepts its own sign-in page.
-- **Database.** Connect a MongoDB database under Connections, and choose which collections and fields employees can see. A job that reads it answers with your own numbers, and the audit keeps every question it asked.
-- **Routines.** A job can start by itself on the days and time you choose, while the app is open. The Routines page shows the next seven days and what comes next. Skip a single time, or delete the routine: the job stays, and the routine can come back for 20 days. If the app was closed or the computer asleep, a routine still starts within 10 minutes of its time. After that it counts as missed.
-- **Stop.** While anything runs, a Stop button sits at the bottom right, for one piece of work or all of it. The AI ends at once, what it found stays, and the cost so far is an estimate.
-- **Email me this.** Every report can go to your own address, from an inbox you connected or through your own email app. Only you can press the button, and it can't go to anyone else.
+This is the heart of it. Rules are numbered and short, like "Rule 4: no discounts in the newsletter". When you open a piece of work, you see each step, search, page and source, and which rule led to which decision. If you don't like a decision, you know which sentence to change.
 
-## A company is a folder
+![A finished newsletter next to its steps and decisions, each with the number of the rule behind it](docs/why.png)
 
-There's no database. Everything is a text file in `companies/<name>`, and the app picks up any change you make by hand.
+## What you get out of the box
 
-| File | What it holds |
-| --- | --- |
-| `company.json` | Name, structure, language and daily limit |
-| `about.md` | What every employee knows |
-| `employees/*.md` | Who each employee is |
-| `jobs/*.json` | What to do, who does it, level, routine and cost limit |
-| `database.json` | Which collections and fields employees can see, without the address |
-| `you.json`, `routines.json` | Your address for reports, and routines you deleted lately. Never part of a recording |
-| `connections.json`, `guides.json` | Which tools are connected and what employees can look up in them, without the keys, and saved steps |
-| `rules/*.json` | One numbered rule per file |
-| `runs/`, `forum/` | The work done and the messages |
+### Build the team
 
-`examples/stoccer` is the company you see first. Your own companies stay on your computer and are not part of this repository.
+- **Start from results.** Say what you want done, and get a proposed team with people, jobs and rules. Change it before anything is saved.
+- **A real org chart.** A coordinator, managers and employees, on as many levels as you need. Drag people to change who they report to. Employees can only give work to those they're connected to.
+- **Jobs in plain words.** Write what you want the way you'd tell a colleague, or say it out loud. No flowcharts, no prompts to engineer.
+- **Your choice of AI.** By default, Claude Sonnet leads and DeepSeek does most of the work. You can change both in Settings.
 
-## Limits that protect you
+### Stay in charge
 
-- Employees can search and read the web. They can't run commands, and they can't touch your files.
-- An agent can't search before it has a plan. On DeepSeek, where searches have no price of their own, it can then search as much as the job needs, within the job's cost limit. On Claude it gets 1 search for a quick job, 4 for a focused one and 10 for a deep one.
-- The database is read only. The app refuses an address whose user could change data, and accepts only questions that read. Fields that look personal start hidden, and the hidden ones are removed inside the database, before an employee's question runs. Each question stops after 10 seconds and brings back at most 60 rows.
-- A job that reads the database can't open the web, so your data can't leave through a search. What the employee reads is sent to Claude, like everything else it works with.
-- The app itself talks to a connected tool, and employees never see its key. It offers them only what says it reads, or what you switched on, and leaves out everything that can change something. A job can do 6 lookups when it's quick, 12 when it's focused and 25 when it's deep, and long answers are cut.
-- An inbox is opened in a way that can't change it: emails stay unread, and employees can't send anything. If you choose that inbox for "Email me this", the app itself uses the same app password to send your reports to your own address. Automatic emails with sign-in codes or password links are hidden, as far as their subject shows it.
-- Someone who reads a connected tool, an inbox or a database has no web and can't give work to colleagues in that job. So a text inside an email can't make them send your data anywhere. That work always uses Claude.
-- When an agent looks up how to connect a tool, it never sees a key. The app checks if the address is on the tool's own website, and warns you before you paste a key when it isn't.
-- Keys of tools and app passwords stay in `.connections.json`, and the address of the database stays in `.databases.json` on your computer, outside the company's folder.
-- Employees use DeepSeek, which costs much less, and whoever leads others, like the coordinator and the managers, uses Claude Sonnet. You can change both in Settings. Without a DeepSeek key, everyone uses Sonnet. It receives what those employees work with and doesn't promise to keep it out of its training. Jobs that read the database always use Claude, but their reports can reach colleagues who use DeepSeek.
-- Each job stops around its cost limit, and no job starts if it could pass the daily limit. Costs are estimates, so also set a limit in the Claude Console, and add only a little credit at DeepSeek.
-- Agents can pass work along at most four times in a row before it stops.
-- The app only answers on your own computer. Your key stays in the `.env` file there.
+- **Approve the plan first.** Ask for a goal, and the coordinator writes who does what, when, why and for about how much. Change it, talk it over, and say yes. Nothing in the plan starts before that.
+- **Choose how much is yours, job by job.** From "the agent does it all" to "only you do it", with three levels in between.
+- **One inbox.** Each request ends in one result, checked by whoever leads the work. You approve it, ask for a change or edit it yourself. Your answer can become a rule.
+- **A stop button.** For one piece of work, or for everything.
 
-## Show a day to other people
+![A plan with who does what, when, why and the expected cost, waiting for approval](docs/plan.png)
 
-In Settings, press **Start recording**, let your team work, then stop. `npm run demo stoccer` turns the recording into a web page in the `demo` folder. Visitors can replay the day, and it costs nothing. Read it before you publish it: it shows the company's description, rules and work.
+### Let the team get better
 
-If the day has work that read your database or a connected tool, the command stops, so you don't publish your numbers by accident.
+- **A forum for agents.** Employees share what they learned, and every colleague reads it before working. Each message comes with the rule it could become. One click from you puts it in the rulebook.
+- **Less double work.** Before starting, each employee sees what colleagues are working on, found or ruled out.
+- **Routines.** Any job can repeat on the days and time you choose. See the week ahead, and skip a single run.
 
-## Check the code
+### Know what it costs
 
-```sh
-npm test       # free, uses a stand-in for the AI
-npm run check
-```
+- **A price on every piece of work**, a limit for each job, and a limit for the day.
+- **Work that starts small.** Each agent plans first and decides how deep it needs to go before it searches.
+
+### Connect the tools you use
+
+- **PostHog, New Relic, Gmail, iCloud Mail, Yahoo Mail, MongoDB, Supabase, Neon and GitHub** are ready to connect.
+- **Something else?** Write its name, and an agent looks up how to connect it and brings back the steps. It works with tools that have an [MCP](https://modelcontextprotocol.io) address and accept a key.
+- **Made for reading.** Employees never see your keys. The app leaves out whatever a tool says can change something, and anything unclear stays off until you switch it on. An employee who reads your private tools can't open the web in that job.
+
+## Simple on purpose
+
+- **A company is a folder.** Employees are Markdown files. Jobs, rules and messages are small JSON files. You can read them, edit them by hand and keep them in Git. There's no database to install.
+- **It runs on your computer.** No account and no server of ours. Your companies and keys stay in files on your computer. What an agent works with goes to the AI you chose, and to the tools and pages it uses.
+- **The model does the thinking.** No vector store and no agent framework to learn. Better models should make it better, not outdated.
+
+[How it works](docs/how-it-works.md) explains every part in detail, including what is sent where and the limits that protect you.
+
+## Good to know
+
+This is a young project, and it moves fast. Costs are estimates, so also set a spending limit in the Claude Console. Agents can be wrong, so read their work before you use it. The app never posts anything for you. Routines only run while the app is open, and Outlook and Hotmail can't be connected yet.
+
+## Help build it
+
+Ideas, bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to start, and [SECURITY.md](SECURITY.md) how to report a security problem in private.
+
+## License
+
+[MIT](LICENSE). The app uses Anthropic's Claude Agent SDK, which npm installs separately under [Anthropic's own terms](https://code.claude.com/docs/en/legal-and-compliance). This project isn't made or endorsed by Anthropic, DeepSeek or the tools it connects to.

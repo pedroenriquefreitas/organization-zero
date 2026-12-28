@@ -6,3 +6,7 @@ web/dist
 /companies
 /practice
 /demo
+.DS_Store
+*.log
+.env.*
+!.env.example
