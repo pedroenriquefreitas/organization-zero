@@ -139,6 +139,14 @@ export function createApp(o: Options) {
           return void res.end();
         }
         if (area === "companies" && !id) return send(201, { id: createCompany(o.companies, data as Draft) });
+        if (area === "companies" && action === "delete") {
+          // The files go first, so nothing can read a key while they are still there.
+          try { office(id).destroy(data.name); } catch (e) { if (!(e instanceof Refused)) offices.delete(id); throw e; }
+          offices.delete(id);
+          addresses.set(id);
+          secrets.set(id);
+          return send(200, {});
+        }
         if (area === "companies" && action === "do") return send(200, { result: office(id).do(data) });
         if (area === "companies" && action === "database") {
           const { folder } = office(id);
@@ -152,9 +160,9 @@ export function createApp(o: Options) {
             if (!address) throw new Refused("Paste the address of your database first.");
             const found = await o.data.look(address, data.db ? String(data.db) : undefined);
             if (!("map" in found)) return send(200, found);
+            const old = office(id).company().database;
             if (typed) addresses.set(id, typed); // Kept only after the app knows that it can't change anything.
             // Choices made before stay as they are. New fields start closed there, so nothing opens by surprise.
-            const old = office(id).company().database;
             if (old?.name === found.map.name) for (const c of found.map.collections) {
               const was = old.collections.find((x) => x.name === c.name);
               c.open = !!was?.open;

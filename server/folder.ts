@@ -10,6 +10,13 @@ const PRIVATE = ["database.json", "connections.json", "guides.json", "you.json",
 
 export class Folder {
   constructor(readonly dir: string) {}
+  /** The company was deleted. Work that was just ending can't bring a file back. */
+  private gone = false;
+  /** Deletes the whole company, without a copy anywhere. */
+  destroy() {
+    this.gone = true;
+    rmSync(this.dir, { recursive: true, force: true, maxRetries: 3 });
+  }
 
   private paths() {
     const list = (f: string) => existsSync(join(this.dir, f))
@@ -25,6 +32,7 @@ export class Folder {
     return this.paths().map((p) => { const s = statSync(join(this.dir, p)); return `${p}${s.mtimeMs}${s.size}`; }).join() + this.recording;
   }
   write(path: string, content: string | object) {
+    if (this.gone) return;
     const text = typeof content === "string" ? content : JSON.stringify(content, null, 2) + "\n";
     const full = join(this.dir, path);
     mkdirSync(dirname(full), { recursive: true });
@@ -34,6 +42,7 @@ export class Folder {
     this.log({ path, text });
   }
   remove(path: string) {
+    if (this.gone) return;
     rmSync(join(this.dir, path), { force: true });
     this.log({ path, text: null });
   }
@@ -43,6 +52,7 @@ export class Folder {
   get recording() { return existsSync(this.flag); }
   get recorded() { return existsSync(this.log_); }
   record(on: boolean) {
+    if (this.gone) return;
     if (!on) return rmSync(this.flag, { force: true });
     // A recording starts from the team as it is, without older work.
     const files = Object.entries(this.read()).filter(([p]) => !/^(runs|plans)\//.test(p) && !PRIVATE.includes(p));

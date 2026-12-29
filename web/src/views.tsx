@@ -309,7 +309,36 @@ export function Forum({ id }: { id?: string }) {
   );
 }
 
-export function Settings({ practice, onKey }: { practice: boolean; onKey: () => void }) {
+/** The last thing in Settings: deletes this company for good. */
+function DangerZone({ id }: { id: string }) {
+  const { c } = useOffice();
+  const [asking, setAsking] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [state, setState] = useState<{ busy?: boolean; error?: string }>({});
+  const right = typed.trim() === c.name.trim();
+  const jobs = c.runs.filter((r) => r.status === "working").length;
+  const close = () => { setAsking(false); setTyped(""); setState({}); };
+  return (
+    <section className="danger" aria-labelledby="danger">
+      <h3 id="danger">Danger zone</h3>
+      <div><span><b>Delete this company</b><small>Deletes {c.name} for good. You can’t get it back.</small></span><button type="button" className="btn" onClick={() => setAsking(true)}>Delete company</button></div>
+      {asking && <Dialog title={`Delete ${c.name}?`} onClose={close}>
+        <form onSubmit={async (e) => {
+          e.preventDefault(); setState({ busy: true });
+          try { await call(`companies/${id}/delete`, { name: typed }); localStorage.removeItem(`forum-${id}`); location.hash = ""; } catch (x) { setState({ error: (x as Error).message }); }
+        }}>
+          <p>This deletes the {c.employees.length === 1 ? "employee" : `${c.employees.length} employees`}, all jobs, routines, rules, plans, reports, forum messages and recordings. The app also forgets the keys of the tools you connected here.{jobs > 0 && <b> {jobs === 1 ? "One piece of work is" : `${jobs} pieces of work are`} running now and will stop.</b>}</p>
+          <p><b>There is no copy, so you can’t get it back.</b> Your other companies and the data inside your tools stay as they are.</p>
+          <Field label={`Type “${c.name}” to confirm`}><input autoFocus autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>
+          {state.error && <p role="alert">{state.error}</p>}
+          <div className="row"><button className="btn red" disabled={!right || state.busy}>Delete this company for good</button><button type="button" className="btn" onClick={close}>Keep it</button></div>
+        </form>
+      </Dialog>}
+    </section>
+  );
+}
+
+export function Settings({ id, practice, onKey }: { id: string; practice: boolean; onKey: () => void }) {
   const { c, act, open, recording, recorded } = useOffice();
   const about = useAbout();
   const [s, set] = useState({ name: c.name, language: c.language, dailyLimitUsd: c.dailyLimitUsd, approveRules: c.approveRules, ai: c.ai, leadAi: c.leadAi });
@@ -340,6 +369,7 @@ export function Settings({ practice, onKey }: { practice: boolean; onKey: () => 
       <p className="soft">Records everything your team does, so other people can replay it on a web page without spending anything. The page would show your company’s description, rules and work.{(c.database || c.connections.length > 0) && " That includes reports about your connected tools."}</p>
       <div className="row"><button className="btn" onClick={() => act({ type: "record", on: !recording })}>{recording ? "Stop recording" : recorded ? "Record a new day" : "Start recording"}</button>
         {recording ? <span>Recording now</span> : recorded && <span className="soft">You have a recording. Starting again replaces it.</span>}</div>
+      <DangerZone id={id} />
     </div>
   );
 }

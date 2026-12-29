@@ -36,6 +36,7 @@ export class Office {
   private busy = new Map<string, AbortController>(); // Runs being worked on right now.
   private spent = new Map<string, number>(); // About what the AI has cost in the step it is in now.
   private jobsDone: Promise<unknown>[] = [];
+  private closed = false; // The company was deleted.
   private held = false; // Several pieces of work are being handed out, and nobody starts before the last one.
 
   constructor(dir: string, private brain: Brain, private openData?: (d: Database) => Promise<Desk>, private openTool?: (c: Connection) => Promise<Kit>) {
@@ -114,7 +115,7 @@ export class Office {
   }
   /** Gives each free employee their next job, and starts the routines that are due. */
   tick(date = new Date()) {
-    if (this.held) return;
+    if (this.held || this.closed) return;
     this.together(() => this.begin(date));
     let c = this.company();
     for (const e of c.employees) {
@@ -533,6 +534,16 @@ export class Office {
     const c = this.company();
     for (const p of c.plans.filter((p) => p.status === "working")) this.stopPlan(p);
     for (const status of ["next", "working"]) for (const run of c.runs.filter((r) => r.status === status)) this.end(run);
+  }
+
+  /** Ends what runs, and deletes the company. The person types its name first, so it can't happen by accident. */
+  destroy(typed: unknown) {
+    const c = this.company();
+    need(str(typed) === c.name.trim(), `Type “${c.name}” exactly as it's written here.`);
+    this.closed = true;
+    this.stopAll();
+    for (const stop of this.busy.values()) stop.abort();
+    this.folder.destroy();
   }
 
   /** Gives a new job a good name, and notices if it needs something from the person each time. Costs less than a cent. */

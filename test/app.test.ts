@@ -10,8 +10,8 @@ import { createApp } from "../server/app.ts";
 import { practice, practiceData, practiceTools } from "../server/practice.ts";
 import { pretendClaude, say, use } from "./pretend.ts";
 
-async function open(t: TestContext, examples = "test/companies", dir = mkdtempSync(join(tmpdir(), "oz-app-"))) {
-  const app = createApp({ companies: join(dir, "companies"), examples, screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools }, mail: async () => {} });
+async function open(t: TestContext, examples = "test/companies", dir = mkdtempSync(join(tmpdir(), "oz-app-")), brain: typeof agent = practice(0)) {
+  const app = createApp({ companies: join(dir, "companies"), examples, screen: dir, envFile: join(dir, ".env"), brain, practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools }, mail: async () => {} });
   await new Promise<void>((ok) => app.listen(0, "127.0.0.1", ok));
   t.after(() => { app.closeAllConnections(); app.close(); rmSync(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;
@@ -196,4 +196,41 @@ test("an update adds new examples, and never touches a company that is already t
   rmSync(join(at, "financial-research"), { recursive: true });
   await open(t, "examples", dir);
   assert.deepEqual([existsSync(join(at, "financial-research")), mine()], [false, before]);
+});
+
+test("deleting a company takes its name, and leaves nothing of it behind", { timeout: 15000 }, async (t) => {
+  // Work that runs until it's stopped, and even then says one last thing.
+  let started = 0, stopped = 0;
+  const slow: typeof agent = ({ signal, onActivity }) => new Promise((_, no) => { started++; signal!.addEventListener("abort", () => { stopped++; setTimeout(() => { onActivity?.("step", "One last word"); no(new Error("Stopped.")); }, 30); }); });
+  const { dir, url, post } = await open(t, undefined, undefined, slow);
+  const at = "/api/companies/stoccer";
+  const { id: other } = await (await post("/api/companies", { name: "Lume", about: "Lamps", language: "English", timezone: "UTC", dailyLimitUsd: 2, approveRules: true, structure: "direct", employees: [{ id: "mia", name: "Mia", role: "Writer", color: "blue", shape: "box", instructions: "Hi" }], jobs: [], rules: [] })).json();
+  for (const id of ["stoccer", other]) {
+    const { map } = await (await post(`/api/companies/${id}/database`, { type: "look", address: `mongodb://ana:pw-${id}@host/x` })).json();
+    await post(`/api/companies/${id}/database`, { type: "save", database: map });
+  }
+  writeFileSync(join(dir, ".connections.json"), JSON.stringify({ stoccer: { x: { url: "https://a.com", headers: { a: "tool-key-1" } } }, [other]: { x: { url: "https://a.com", headers: { a: "tool-key-2" } } } }));
+  await post(`${at}/do`, { type: "record", on: true });
+  await post(`${at}/do`, { type: "run", job: "daily-matches" });
+  await post(`${at}/do`, { type: "plan" });
+  while (started < 2) await new Promise((ok) => setTimeout(ok, 5));
+
+  for (const name of [undefined, "", "stoccer", "Stoccer"]) assert.match((await (await post(`${at}/delete`, { name })).json()).error, /exactly as it's written/);
+  assert.ok(existsSync(join(dir, "companies/stoccer/company.json")));
+  assert.equal((await fetch(`${url}${at}/delete`, { method: "POST", headers: { origin: "https://evil.example" }, body: JSON.stringify({ name: "Stoccer (example)" }) })).status, 403);
+  assert.equal(stopped, 0);
+
+  assert.deepEqual(await (await post(`${at}/delete`, { name: "Stoccer (example)" })).json(), {});
+  assert.equal(stopped, 2, "paid work stops at once");
+  await new Promise((ok) => setTimeout(ok, 120));
+  assert.ok(!existsSync(join(dir, "companies/stoccer")), "work that was ending doesn't bring it back");
+  const kept = readFileSync(join(dir, ".databases.json"), "utf8") + readFileSync(join(dir, ".connections.json"), "utf8");
+  assert.doesNotMatch(kept, /stoccer|tool-key-1/);
+  assert.match(kept, /pw-lume[\s\S]*tool-key-2/, "other companies keep everything");
+  assert.deepEqual((await (await fetch(`${url}/api/companies`)).json()).companies.map((c: any) => c.id), [other]);
+  assert.ok((await (await post(`${at}/do`, { type: "run", job: "daily-matches" })).json()).error);
+  assert.ok((await (await post(`${at}/delete`, { name: "Stoccer (example)" })).json()).error);
+  // Starting the app again doesn't put a deleted example back.
+  await open(t, undefined, dir);
+  assert.ok(!existsSync(join(dir, "companies/stoccer")));
 });
