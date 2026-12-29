@@ -111,7 +111,7 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
         <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2><Kind key={e.id} team={c} id={e.id} size={20} />{e.name}</h2><p className="soft">{e.role}{e.leads && !/manager/i.test(e.role) ? ", manager" : ""}</p></div>
           {live && <button className="link" onClick={() => setEdit({ employee: e })}>Edit</button>}</div>
         <p className="bio">{e.instructions}</p>
-        {live && <p className="soft note">Knows everything in <AboutButton about={about}>About {c.name}</AboutButton></p>}
+        {live && <p className="soft note">Knows everything in <AboutButton about={about}>About {c.name}</AboutButton>{e.offline && ". Can’t use the internet"}</p>}
         {leading && <Manages key={e.id} e={e} onPlan={(job) => setEdit({ job })} />}
         {(!leading || jobs.length > 0) && <h3>{leading ? "Jobs to give away" : "Jobs"}</h3>}
         {leading && jobs.length > 0 && <p className="soft">These are from before. Choose “Edit” and give each one to an employee. Until then they still work.</p>}

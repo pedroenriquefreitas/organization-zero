@@ -26,7 +26,7 @@ function lineOf(c: Company, reader: Run, r: Run) {
   const searched = [...new Set(did.filter((a) => a.kind === "search" || a.kind === "data").map((a) => cut(a.text, 70)))].slice(0, 4);
   const text = r.covered && !busy(r) ? r.covered : [plan, searched.length ? `Looked up: ${searched.join("; ")}` : ""].filter(Boolean).join(" ");
   // Who has the web can open a page directly, which is cheaper than finding it again.
-  const pages = !busy(r) && !toolsOf(reader).length ? (r.sources ?? []).slice(0, 2).map((s) => s.url).filter((u) => u.length < 200) : [];
+  const pages = !busy(r) && !reader.offline && !toolsOf(reader).length ? (r.sources ?? []).slice(0, 2).map((s) => s.url).filter((u) => u.length < 200) : [];
   return `${who}, ${state}, "${cut(r.title, 80)}"${text ? `: ${cut(text, 260)}` : ""}${pages.length ? ` Pages: ${pages.join(" ")}` : ""}`;
 }
 

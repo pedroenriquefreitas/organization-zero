@@ -169,3 +169,15 @@ test("DeepSeek does the same work at its own address, with its own key and price
   assert.ok(Math.abs(costUsd - seen.length * (1000 * p.input + 100 * p.output) / 1e6) < 1e-6, `cost was ${costUsd}`);
   assert.deepEqual([deepseekPrices(new Date("2026-12-28T07:00:00Z")).input, deepseekPrices(new Date("2026-12-27T07:00:00Z")).input, deepseekPrices(new Date("2026-12-28T10:00:00Z")).input], [0.3, 0.15, 0.15]);
 });
+
+test("an employee without the internet gets no way to open it, only the steps the person follows", { timeout: 60000 }, async (t) => {
+  const seen = await pretendClaude(t, (tools, said) => !tools.includes("StructuredOutput") ? say("ok")
+    : !said.includes("toolu_0") ? use("toolu_0", "WebSearch", { query: "a way out" })
+      : !said.includes("toolu_1") ? use("toolu_1", "mcp__desk__progress", { step: "Writing from what I know" })
+        : !said.includes("toolu_2") ? use("toolu_2", "StructuredOutput", { status: "done", question: "", work: "From memory", needsYes: false, covered: "", sendBack: [], sources: [], decisions: [], handoffs: [], posts: [] }) : say("ok"));
+  const steps: string[] = [];
+  const { value, searches } = await agent({ effort: "low", system: "You are Bia.", prompt: "Go", schema: answerSchema, offline: true, maxCostUsd: 1, onActivity: (kind, text) => steps.push(`${kind}: ${text}`) });
+  assert.deepEqual([value.work, steps, searches ?? 0], ["From memory", ["step: Writing from what I know"], 0]);
+  const main = seen.find((b) => b.tools?.length);
+  assert.deepEqual(main.tools.map((x: any) => x.name).filter((n: string) => n !== "DeferredToolPlaceholder").sort(), ["StructuredOutput", "mcp__desk__progress"]);
+});

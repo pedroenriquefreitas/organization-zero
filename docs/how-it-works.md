@@ -9,6 +9,7 @@ Every part of Organization Zero in detail, and the limits that protect you. For 
 - **Speak instead of typing.** The text boxes have a microphone. It uses the speech recognition of your browser, so it needs no key and costs nothing. Chrome sends the audio to Google to do that.
 - **Job.** Plain text: write what you want, the way you'd tell a colleague. The agent plans first, decides how deep to go, and only then searches the web. If you didn't name the job, the AI gives it a short name, for less than a cent.
 - **How much is yours.** Each job has a level: the agent does it all, it asks when it matters, it always asks, it prepares and you do it, or only you do it. You can also write "show me the outline before you go on" in the job itself.
+- **Internet.** Every employee can use it, unless you switch it off when you edit them. Then they work only with what you, the company text and their colleagues give them. A job that reads a private tool never uses the internet, whatever this says.
 - **Rule.** Numbered and short. Each decision an agent makes points to the rules behind it.
 - **Terminal and audit.** While agents work, a terminal shows each thing they do. Later, any piece of work shows its steps, searches, pages, decisions and rules.
 - **Start from results.** Say or write what you want done, and get a proposed team on the org chart: managers, employees, jobs and rules. You see what would change before anything is saved. The proposal comes from the app (a few cents), or for free from your own Claude or ChatGPT: copy a text, talk there, paste the answer back.
@@ -43,7 +44,7 @@ The folder `examples` holds three companies to look around in: a financial resea
 
 ## Limits that protect you
 
-- Employees can search and read the web. They can't run commands, and they can't touch your files.
+- Employees can search and read the web. You can switch the internet off for each employee: the app then gives them no way to open it. Colleagues who have it can still look something up and hand over the result. Employees can't run commands, and they can't touch your files.
 - An agent can't search before it has a plan. On DeepSeek, where searches have no price of their own, it can then search as much as the job needs, within the job's cost limit. On Claude it gets 1 search for a quick job, 4 for a focused one and 10 for a deep one.
 - The database is read only. The app refuses an address whose user could change data, and accepts only questions that read. Fields that look personal start hidden, and the hidden ones are removed inside the database, before an employee's question runs. Each question stops after 10 seconds and brings back at most 60 rows.
 - A job that reads the database can't open the web, so your data can't leave through a search. What the employee reads is sent to Claude, like everything else it works with.

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -684,4 +684,45 @@ test("stopping during the coordinator's last look keeps the first version and st
   assert.equal(run(id).checking, "ernesto");
   o.do({ type: "stop", run: id });
   assert.deepEqual([run(id).status, run(id).draft, run(id).checking, asks.length], ["stopped", "First", undefined, 1]);
+});
+
+test("the internet can be switched off for one employee, and everyone else keeps it", async (t) => {
+  const { o, asks, run } = office(t);
+  const nina = () => o.company().employees.find((e) => e.id === "nina")!;
+  assert.equal(nina().offline, undefined, "on by default");
+  o.do({ type: "saveEmployee", employee: { ...nina(), offline: true } });
+  assert.equal(nina().offline, true, "kept in the employee's file");
+  const first = o.do({ type: "run", job: "daily-matches" }) as string;
+  await o.quiet();
+  assert.deepEqual([asks[0].web, asks[0].offline, run(first).offline], [undefined, true, true]);
+  assert.match(asks[0].prompt, /You can't use the internet[\s\S]*Never invent a fact/);
+  assert.doesNotMatch(asks[0].prompt, /"plan" tool|searches and/);
+  o.do({ type: "run", job: "write-post" });
+  await o.quiet();
+  assert.ok(asks[1].web && !asks[1].offline);
+  o.do({ type: "run", job: "plan-the-day" });
+  await o.quiet();
+  assert.match(asks.at(-1)!.system, /daily-matches: .*done by Nina, who can't use the internet/);
+  // Switching it on again counts from the next piece of work.
+  o.do({ type: "saveEmployee", employee: { ...nina(), offline: undefined } });
+  o.do({ type: "run", job: "daily-matches" });
+  await o.quiet();
+  assert.ok(asks.at(-1)!.web);
+  assert.equal(o.company().runs[0].offline, undefined);
+  assert.equal(run(first).offline, true, "old work still says how it was done");
+});
+
+test("private work never gets the internet, whatever the employee's switch says", async (t) => {
+  for (const offline of [undefined, true]) {
+    const { o, dir, asks } = office(t);
+    const c = o.company();
+    o.do({ type: "saveEmployee", employee: { ...c.employees.find((e) => e.id === "nina")!, offline } });
+    writeFileSync(join(dir, "database.json"), JSON.stringify({ name: "x", collections: [] }));
+    const path = join(dir, "jobs/daily-matches.json");
+    writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), data: true }));
+    o.do({ type: "run", job: "daily-matches" });
+    await o.quiet();
+    assert.deepEqual([asks[0].web, asks[0].offline, !!asks[0].data], [undefined, undefined, true]);
+    assert.match(asks[0].prompt, /"plan" tool/);
+  }
 });

@@ -89,8 +89,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
   const rules = [...system.matchAll(/^Rule (\d+): (.*)$/gm)].map((m) => ({ number: Number(m[1]), text: m[2] }));
   const empty = { status: "done", question: "", work: "", decisions: [], handoffs: [] as unknown[], posts: [] as unknown[] };
   await wait(800);
-  onDepth?.("focused");
-  onDepth?.("focused");
+  if (web || data || kits) onDepth?.("focused");
   for (const [kind, text, detail] of [
     ["step", "Plan (practice): find two facts and leave the rest out"],
     ...(web ? [["search", `${title.toLowerCase()} examples`], ["step", "Practice step: comparing two pages"], ["read", "https://example.com/practice"], ["read", "https://example.org/practice"]] : []),
