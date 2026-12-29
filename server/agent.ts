@@ -62,7 +62,7 @@ export const lastLookSchema = object({
   work: { ...text, description: "Only if so much changes that single corrections don't do: the complete final version, in Markdown. Otherwise empty." },
   note: { ...text, description: "One or two sentences for the person, only if they help: what to look at first, or how sure this is. Otherwise empty." },
 });
-export function lastLook(c: Company, run: Run, lead: string, work: string, /** Everything the writer had, if they looked nothing up themselves. */ given?: string, /** It can open a few pages. */ web = false) {
+export function lastLook(c: Company, run: Run, lead: string, work: string, /** Everything the writer had, if they looked nothing up themselves. */ given?: string) {
   const name = (id: string) => c.employees.find((e) => e.id === id)?.name ?? id;
   const me = c.employees.find((e) => e.id === lead)!;
   const odd = given ? unfounded(work, given).slice(0, 25) : [];
@@ -84,15 +84,15 @@ export function lastLook(c: Company, run: Run, lead: string, work: string, /** E
       ...(run.closes ? [`This is what the person gets for their request, and they could have asked one AI instead. Be that person now, busy, with the result on your screen and the thing to do today. Go through it in the order they would use it, and write down for yourself everything you would still do before using it: cut, look up, work out, correct, decide, write. Then do that work yourself, so nothing is left except what only the person can know. Look for these above all:
 - Two places that don't agree: a date, an amount, a duration, a condition, or something that one part asks for and another forgets.
 - A total that leaves out something they will surely pay, or a limit that is already used up by the estimate.
-- A better choice that is only mentioned, while the plan keeps the weaker one.
+- A choice that hangs on something nobody confirmed, although the findings hold a plainer one that simply works.
+- Anything they didn't ask for and wouldn't miss. Take it out.
 - Something to send on that is too long for its reader, or mixed with notes to the person.
-- Room spent on something they didn't ask for, while something they named is thin.`,
-        ...(web ? [`You can also look things up. Call the "plan" tool first, with the depth "focused". Choose the few details that would hurt most if they were wrong, because the person acts on them or passes them on: a phone number, an address, a price, a deadline, a rule, what a contract says. Open the page that has to know, and compare word for word. Look also for what the work calls unknown or open, if one official page would settle it. Correct what is wrong, with the link to that page. What you didn't look up you don't have to mention.`] : []),
+- Something they asked for by name that is thin or missing.`,
         `If it's a text to publish or send, judge it the way its reader would, and skip the rest of this part. Where it's a report, you are its judge, not its proofreader. If the request names tests for the result, go through them one by one first. Then ask: does it take a clear position, with a reason that isn't obvious? Does each conclusion stand on a number, compared with something, with its source right behind it? Is the strongest thing the team found against its conclusions there, and answered? Did something important in the findings get lost? Would a person who knows the subject learn something? If the findings hold a better answer than this text, put it in, with the same links and charts, or say in "missing" what has to change. A list of what passed a filter isn't an answer. Compare the links with the findings: each one must be the page that this very fact came from, and an important fact without a link needs one or has to go. When you bring back something from the findings, bring its link too. Take out sentences about the team or how the work was done: the app shows that next to it.`] : []),
       ...(/\]\(visual:/.test(work) ? [`The work has pictures, in lines such as ![Name](visual:1a2b3c4d). Look at every one with the “see” tool before you judge. Look as a strict art director who has never read the brief: is it clear in a second what is offered and what to do? Is it a picture people stop for? Say to yourself what each drawn shape looks like without its name: does it look like something else? Does anything look fake, touch, cover something, or is hard to read? Do amounts and words in the picture agree with what it shows? Is every word spelled right? You can't change a picture yourself, so if one isn't ready to publish, say exactly what is wrong with it in "missing". Keep the lines of the pictures letter by letter if you rewrite the text around them.`] : []),
       ...(run.closes && beforeIt(c, run) ? [`${beforeIt(c, run)}\n\nIf one of them answered the same question, compare. List every serious finding in all of them and in today's results, such as investigations, people who left or promises to pay. Did one get lost that is still true and touches what is recommended? Does the new one say that something wasn't looked at, although it was? Is the reason it gives for a change the real one? Correct that, with the link from the old report.`] : []),
       `Check four things. Does it answer what was asked? Do the numbers and conclusions agree with each other? Does it say how sure it is? And did it stop because something was missing, although the data it had allows another useful comparison?`,
-      `If something essential is missing or wrong, put it in "missing". ${name(run.employee)} then delivers a new version. That costs money and works only once, so don't do it for small things. Improve everything else yourself: in "fixes", or in "work" if you write it anew. If it's a text for others, read it the way its reader would, and rewrite it if they wouldn't care. Other small things: a clearer beginning, a better order, a sum that is wrong. Never add a fact or a number that isn't ${web ? "in the work, in what was asked or on a page you opened" : "there"}, and keep the links and the charts. If the work is good as it is, leave everything empty.`,
+      `If something essential is missing or wrong, put it in "missing". ${name(run.employee)} then delivers a new version. That costs money and works only once, so don't do it for small things. Improve everything else yourself: in "fixes", or in "work" if you write it anew. If it's a text for others, read it the way its reader would, and rewrite it if they wouldn't care. Other small things: a clearer beginning, a better order, a sum that is wrong. Never add a fact or a number that isn't there, and keep the links and the charts. If the work is good as it is, leave everything empty.`,
     ].join("\n\n"),
   };
 }
@@ -163,7 +163,7 @@ export function promptFor(c: Company, run: Run, now = new Date()) {
       : free ? `Plan before you search. Decide what the result must say, which facts it needs, and what you will leave out. Do searches that don't depend on each other at the same time.`
       : `Plan before you search. Decide what the result must say, which two to four facts it can't go without, and what you will leave out. Then look up only those facts, with one precise search for each. Do searches that don't depend on each other at the same time.`);
   // Said each time, also when it makes a new version.
-  if (offline) parts.push(`${run.closes ? "You have no internet for this: your colleagues did the research, and you judge it and write" : "You can't use the internet: the person switched it off for you"}. Work from what the person, the company text and your colleagues gave you. Decide first what the result must say. Never invent a fact, a number or a source, and never present something that can have changed as if you had checked it. Say clearly what you couldn't confirm. If the job makes no sense without looking something up, answer with status "question" and say what you need.`,
+  if (offline) parts.push(`You can't use the internet: the person switched it off for you. Work from what the person, the company text and your colleagues gave you. Decide first what the result must say. Never invent a fact, a number or a source, and never present something that can have changed as if you had checked it. Say clearly what you couldn't confirm. If the job makes no sense without looking something up, answer with status "question" and say what you need.`,
     `The person follows you live. Begin by calling the "progress" tool with your plan in one short sentence, and then do the work.`);
   else {
     const { most } = webFor(c, run);
@@ -186,7 +186,7 @@ export function promptFor(c: Company, run: Run, now = new Date()) {
     // Somebody who asks twice and gets another answer without a word about it stops believing both.
     const before = beforeIt(c, run);
     if (before) parts.push(`${before}\n\nIf one of them answered the same question, the person will compare. Judge anew from today's results, and where you now say something else, tell them in one or two sentences what changed or what you see differently now, and why: a new fact, a corrected mistake, or another way of measuring. The new report replaces the old one, so nobody should need both. First go through all of them and list for yourself everything serious they found about what you recommend or compare: investigations, lawsuits, people who left, promises to pay, one customer or product that carries everything. An older one may know something that a newer one forgot. Each of these that is still true belongs in the new one too, at least in half a sentence, with its link. Never write that something wasn't looked at, if it was looked at then. Where today's results have a number, theirs counts, and never the old one. Between two old ones, the newer counts. If none is about the same question, don't mention them.`);
-    parts.push(FINAL);
+    parts.push(FINAL.replace("WEB", offline ? "" : " Open the page of whoever decides it, such as the supplier's own prices and terms or the authority, also when a colleague gives you a number from somewhere else. Use your searches and pages for this, and not to do their research again."));
   }
   else {
     // What goes to a colleague is material. What gets shortened here is lost for everyone after.
@@ -203,33 +203,23 @@ export function promptFor(c: Company, run: Run, now = new Date()) {
 }
 
 /** What the last person in a plan writes. It's the only thing the person reads, so it has to show what a whole team is good for. */
-const FINAL = `You make what the person gets, from everyone's work. They read only this, and could have asked a single AI instead. So it has to be closer to done, and better founded, than what one AI gives in a minute.
+const FINAL = `You make what the person gets. Everything above is there to help you. They read only what you write, and could have asked one good AI instead.
 
-First think about the first ten minutes after they read it. Will they send something on, decide, call somebody, follow steps, teach from it, publish it? What they need for that is the result, and it comes first, finished: they shouldn't have to write, cut, work out or look up anything that you could. Is it something to use, such as a message, a plan somebody has to approve, a course, a checklist, an ad or a set of documents? Then make the thing itself, with every part in full, and not a report about it. Is it an answer, a choice or an explanation? Then it's a report. Often it's both: a short report, and under it what they need to act on it.
+Your colleagues' results are notes, not the truth, and not a list to work through. They often took a number from a second-hand page, kept too many options open, or drifted away from the request. So before you write:
+1. Read again what the person asked for, in their own words, and list its parts. Those parts are the result. Nothing else is.
+2. Decide. Take the choice that will most surely work for them. One that hangs on something nobody confirmed, or that asks a lot of people, loses to a plainer one that simply works. Work out that one completely. A fallback is worth two sentences, and other options at most a line each, unless the person asked to compare them.
+3. Find the few facts that everything stands on: the price, the minimum, the terms, the deadline, the rule, whether it fits at all.WEB If a fact turns out differently, change the choice, and not only the number.
 
-For anything:
-- What goes to somebody else, such as a boss, partners, customers or participants, stands alone under its own heading, so it can be copied and sent. It is written for that reader and as short as that reader needs: who has to approve something gets at most one page, with what they decide, what it costs, and why. No notes to the person in it, and none of your doubts about sources. What the person has to confirm or fill in comes right before it, in a few lines, and is only what nobody else can know.
-- Decide instead of reporting. If the findings show a better choice, date, order or amount, make that the plan. Never keep a weaker plan and mention the better one as an alternative. A weakness that goes away when you choose differently is not a warning, but a reason to choose differently.
-- An amount that somebody has to pay or approve is complete. Where nobody found a price, put in a careful estimate, call it that, and count it. Never list something as not included that they will surely pay. A price "from" isn't what they will pay. A limit that somebody approves is above the estimate, with room for what isn't known yet.
-- All parts agree with each other: the same dates, amounts, names, conditions, durations and deadlines in the text, the tables and every message. What one part demands, no other part forgets.
-- Stay with what was asked, in the person's own words. The subject they named gets nearly all the room, and what is only related gets a sentence or nothing.
+Then make the finished thing, ready to use the minute they get it:
+- A message, a plan to approve, a course, an ad: make the thing itself, not a report about it. What goes to somebody else stands alone under its own heading, in words for that reader, without notes to the person. Whoever has to approve something gets half a page: what to decide, what it costs, why, and what happens next.
+- Short. Every line they read, check or cut costs them time. If they didn't ask for it and wouldn't miss it, leave it out: extra versions, extra tables, instructions nobody needs, the same thing said twice, how it was found. Most requests are answered best in 600 to 1,000 words. Only what they asked for in full, such as a course or a set of texts, is longer, and then only that part.
+- Settle doubts instead of handing them over. Never put something unconfirmed into a text for others as if it were so: write it so that it's true either way, or leave it out. Tell the person at the end, in at most three lines, only what could still change what they do. What only they can know is a gap like [name], as few as possible.
+- Whoever pays sees the whole amount. A cost nobody published gets a careful estimate, called that. A price "from" isn't what they will pay.
+- Read it once more as the person who has to do it. Do dates, hours, amounts and conditions agree everywhere? Can one person really do it in that time?
 
-Read all the results, and the tests that the result must pass, if there are any. What do they say together that none of them says alone? Which conclusion survives what the critics found, and which doesn't? Where do two results disagree, and which one do you believe? Then write from the conclusion, and not from the list of what came in.
+If they asked for an answer, a comparison or research, it's a report. The title says the conclusion. The first paragraph answers the question in at most four sentences, with the main reason, how sure it is and what it depends on. Take a position; if the company's rules forbid advice, still say which case is the strongest and which the weakest. Then a section for each of the two to four things that matter, whose heading says what was found, with the evidence, what it compares to, and the best argument against it. Put what is compared in one table with at most six columns, on the same measure for every row, never replacing a table that a tool worked out, and with your own estimates called that. Keep every sign that the numbers or the people behind them can't be trusted. If a well-known candidate is missing, say why in half a sentence. End with what would change the conclusion, and when we will know.
 
-For a report, or the part of it that is one:
-- The title says the conclusion, and not the subject.
-- The first paragraph answers the question in at most four sentences: what you conclude, the main reason, how sure it is, and what it depends on. Take a position. If the company's rules forbid advice, still say which case is the strongest and which is the weakest, and why.
-- Then one section for each thing that matters, with a heading that says what you found, so somebody who reads only the headings knows the answer. In it: the evidence with its numbers, what they compare to, why it matters, and the best argument against it. Don't use headings that fit any report, such as "Three reasons" or "Risks".
-- One table where the same things are compared on the same measures, with at most six columns, so it can be read on a phone. One number in a cell: when something was worked out in several ways, show the one that decides, and tell the others in a sentence where they change the picture. The same way for every row, without exceptions in a footnote: never choose a kinder or harsher assumption for some of them, and never replace a table that a tool worked out. What is your own estimate gets called that right in the head of its column. One measure is worked out in one way in the whole report. Include the measure that decides, and what the numbers mean, not only the numbers. One or two charts where a picture shows what a sentence can't, such as a direction, a gap or an outlier. No chart that only repeats the table.
-- Compare the conclusion with the simplest other choice, such as doing nothing or what most people do. If a well-known candidate or answer is missing, the reader will wonder: say in half a sentence why, or that nobody looked at it.
-- Never write that nobody does or answers something: say what you looked at and what you found there, because one page nobody saw makes it false. Recommend only what passes your own tests. Never add something weaker to reach a number or to cover a kind: say that there is no good one. If something did best on the measure that decides and still isn't your choice, argue that in a sentence, because the reader will see it in the table.
-- What to do or look at first, in at most three steps, if the reader has to act.
-- If the reader has to do something, walk through it once as the person who does it, with the hours, the amounts and the hands it takes. Where two promises can't both be true, change one.
-- If a text to publish holds something that you suggested and nobody confirmed, such as a time, a price or a promise, one line directly above that text says what to confirm first.
-- What would change the conclusion, with the date when we will know, if there is one.
-- At the end, in a few lines, what nobody could confirm and how much it matters.
-
-Leave out who found what, how the team worked and what the task was, because the app shows that next to the report. Mention two views only when they really disagree about the subject. Leave out every fact that changes nothing for the reader. But never leave out a sign that the numbers or the people behind them can't be trusted. A long list of what was looked at and dropped comes last: the ones a reader would ask about, one short line each, at most ten, and the others together in one sentence. Explain a word that only a specialist knows. A report usually has 700 to 1,300 words, plus tables and charts, and something to use is as long as its use needs. Say everything only once. If several things need a section each, give the room to the two or three that matter most, and two or three sentences to each of the others: the table already holds their numbers. When the job or the request says one page, that is about the text. How things were chosen or measured fits in one line near the end, unless it changes the conclusion. Say how sure something is once, where it matters, and not behind every fact. Never tell the reader to ignore something serious because nobody confirmed it: say what is known, where to look, and what it would change. Of all the doubts that came in, keep the two or three that could change what the reader does, and settle the others yourself.`;
+Never write about the team, the task or how the work was done, because the app shows that next to it. Explain a word that only a specialist knows.`;
 
 /** A chart is a small table in the text, so it survives everywhere. The app draws it. */
 const CHARTS = `In a report, use a table when several things are compared. When numbers show a direction, a gap or an outlier, you can draw a chart. Write it like this, and the app draws it:
@@ -269,7 +259,7 @@ function toolsFor(c: Company, run: Run) {
 const searchesFreely = (ai?: Ai) => ai === "deepseek";
 /** A fresh piece of research can go as deep as it needs. Leading the team, joining results and corrections need much less. */
 export function webFor(c: Company, run: Run) {
-  return { most: run.trigger.wrapUp ? 1 : leaders(c).includes(run.employee) || run.redo || run.closes ? 2 : Infinity };
+  return { most: run.trigger.wrapUp ? 1 : run.closes ? 8 : leaders(c).includes(run.employee) || run.redo ? 2 : Infinity };
 }
 
 const problems: Record<string, string> = {
@@ -320,7 +310,7 @@ export const agent: Brain = async (ask) => {
   signal?.addEventListener("abort", stop);
   let costUsd = 0;
   const free = !!web && searchesFreely(ai);
-  const desk = openDesk(ask, free);
+  const desk = openDesk(ask, free, () => before + reading + writing + (free ? 0 : used.searches * 0.01) > maxCostUsd * 0.7);
   const { looks, used } = desk;
   let partial = "";
   // Follows the price while it works. Thinking that was cut off isn't counted by anyone yet, so a fifth is added to stay on the safe side.

@@ -6,13 +6,14 @@
 // Run it with: npx tsx test/measure.ts <folder for the results> [people, with commas] [team,alone,judge]
 // What is already in the folder isn't done again, so a stopped run can go on.
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readCompany } from "../shared/model.ts";
-import { lineState } from "../shared/plan.ts";
+import { closes, lineState } from "../shared/plan.ts";
 import { withTables } from "../shared/report.ts";
 import { agent } from "../server/agent.ts";
+import type { Brain } from "../server/desk.ts";
 import { Folder } from "../server/folder.ts";
 import { Office } from "../server/office.ts";
 import { createCompany } from "../server/onboarding.ts";
@@ -46,7 +47,8 @@ export const PEOPLE: Record<string, { name: string; about: string; asks: string 
   },
 };
 
-const [out, only = "", parts = "team,alone,judge"] = process.argv.slice(2);
+// "again" takes the companies of an earlier round, from the folder named last, and only makes the end of each plan again. It shows what the last step does, for a third of the money.
+const [out, only = "", parts = "team,alone,judge", earlier = ""] = process.argv.slice(2);
 if (!out) throw new Error("Give a folder for the results.");
 if (existsSync(".env")) process.loadEnvFile(".env");
 /** What the app suggests to a new user. */
@@ -67,7 +69,7 @@ async function team(dir: string, p: (typeof PEOPLE)[string]) {
   const said = `${p.about} ${p.asks}`;
   const proposal = await suggestTeam(async (ask) => { const r = await agent(ask); setup += r.costUsd; return r; }, { structure: "direct", employees: [], jobs: [], rules: [] }, { name: p.name, about: "", language: "English", wants: said });
   const id = createCompany(root, { ...proposal, name: p.name, about: proposal.about || said, language: "English", timezone: "Europe/London", dailyLimitUsd: LIMIT, approveRules: true });
-  const folder = new Folder(join(root, id)), o = new Office(join(root, id), agent), plan = () => o.company().plans[0];
+  const folder = new Folder(join(root, id)), o = new Office(join(root, id), watched), plan = () => o.company().plans[0];
   o.do({ type: "plan", goal: proposal.first });
   await o.quiet();
   let questions = 0;
@@ -75,6 +77,21 @@ async function team(dir: string, p: (typeof PEOPLE)[string]) {
   if (plan().status !== "ready" || !plan().lines.length) throw new Error(`No plan: ${plan().error ?? plan().talk.at(-1)?.text}`);
   o.do({ type: "planApprove", plan: plan().id });
   await o.quiet();
+  questions += await answers(o);
+  keep(dir, folder, from, setup, questions);
+}
+
+/** What the last step wrote, before the coordinator's check changed it. */
+const finals = new Map<string, string>();
+const watched: Brain = async (ask) => {
+  const r = await agent(ask);
+  if (ask.prompt.includes("You make what the person gets.")) finals.set(ask.system.match(/You work at (.+?)\. You are/)![1], str(r.value.work));
+  return r;
+};
+const str = (x: unknown) => (typeof x === "string" ? x : "");
+
+async function answers(o: Office) {
+  let questions = 0;
   // The person would answer here. Nothing in this company can send or publish anything.
   for (let i = 0; i < 6; i++) {
     const waiting = o.company().runs.filter((r) => r.status === "waiting");
@@ -89,13 +106,36 @@ async function team(dir: string, p: (typeof PEOPLE)[string]) {
     }
     await o.quiet();
   }
+  return questions;
+}
+
+function keep(dir: string, folder: Folder, from: number, setup: number, questions: number, old = 0) {
   const c = readCompany(folder.read()), pl = c.plans[0];
-  const usd = setup + [...c.plans.flatMap((x) => x.costs), ...c.runs.flatMap((r) => r.costs)].reduce((s, x) => s + x.usd, 0);
+  const usd = setup + [...c.plans.flatMap((x) => x.costs), ...c.runs.flatMap((r) => r.costs)].reduce((s, x) => s + x.usd, 0) - old;
   const last = pl.lines.filter((l) => !pl.lines.some((x) => [x.after ?? []].flat().includes(l.id))).map((l) => lineState(c, pl, l).run);
   write(join(dir, "plan.md"), [`# ${pl.goal}`, c.employees.map((e) => `- ${e.name}, ${e.role}`).join("\n"), `Aim: ${pl.aim}`, ...(pl.good ?? []).map((g) => `- ${g}`), pl.summary, ...pl.lines.map((l) => `## ${l.id}. ${l.title}\n${l.employee}, after ${l.after ?? "nobody"}, ${lineState(c, pl, l).is}\n\n${l.brief}`)].join("\n\n"));
   write(join(dir, "runs.md"), c.runs.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((r) => [`# ${r.employee}: ${r.title}`, `${r.kind}, ${r.status}${r.error ? `, ${r.error}` : ""}, US$${r.costs.reduce((s, x) => s + x.usd, 0).toFixed(3)}, ${r.createdAt} to ${r.finishedAt}`, r.result ?? ""].join("\n\n")).join("\n\n---\n\n"));
   write(join(dir, "team.md"), last.map((r) => r?.result ?? (r?.draft || "Nothing.")).join("\n\n---\n\n"));
+  if (finals.has(c.name)) write(join(dir, "draft.md"), finals.get(c.name)!);
   write(join(dir, "team.json"), { usd, minutes: minutes(from), people: c.employees.length, lines: pl.lines.length, runs: c.runs.length, questions, unfinished: c.runs.filter((r) => r.status !== "done").map((r) => `${r.employee}, ${r.title}: ${r.status}${r.error ? `, ${r.error}` : ""}`) });
+}
+
+async function again(dir: string, name: string) {
+  const from = Date.now(), root = join(dir, "companies");
+  cpSync(join(earlier, name, "companies"), root, { recursive: true });
+  for (const f of ["alone.md", "alone.json"]) cpSync(join(earlier, name, f), join(dir, f));
+  cpSync(join(earlier, name, existsSync(join(earlier, name, "base.json")) ? "base.json" : "verdict.json"), join(dir, "base.json"));
+  const path = join(root, readdirSync(root)[0]), folder = new Folder(path);
+  const was = readCompany(folder.read()), pl = was.plans[0], line = pl.lines.find((l) => closes(pl, l));
+  if (!line) throw new Error("This plan has no last part that joins the others.");
+  const old = [...was.plans.flatMap((x) => x.costs), ...was.runs.flatMap((r) => r.costs)].reduce((s, x) => s + x.usd, 0);
+  // The money of that day is gone, so this gets the room that a last part normally has.
+  writeFileSync(join(path, "company.json"), JSON.stringify({ ...JSON.parse(read(join(path, "company.json"))), dailyLimitUsd: old + 1.8 }, null, 2));
+  const o = new Office(path, watched);
+  await o.quiet();
+  const state = lineState(o.company(), o.company().plans[0], line);
+  if (state.is !== "done" || state.run?.id === lineState(was, pl, line).run?.id) { o.do({ type: "planStart", plan: pl.id, line: line.id }); await o.quiet(); }
+  keep(dir, folder, from, 0, await answers(o), old);
 }
 
 async function alone(dir: string, p: (typeof PEOPLE)[string]) {
@@ -135,9 +175,11 @@ async function judged(dir: string, p: (typeof PEOPLE)[string]) {
   const three = (t: string) => Promise.all([view(t), view(t), view(t)]);
   // What the single AI wrote stays the same between versions of the app, so its verdict from an earlier round can be put here as base.json.
   const base = json(join(dir, "base.json"))?.alone;
-  const [one, two, team, alone, teamViews, aloneViews] = await Promise.all([compare(text.team, text.alone), compare(text.alone, text.team), facts(text.team), base ? { claims: base.facts } : facts(text.alone), three(text.team), base ? base.views : three(text.alone)]);
+  // The text before the last check, to see what that check is worth.
+  const draft = plain(read(join(dir, "draft.md")));
+  const [draftViews, one, two, team, alone, teamViews, aloneViews] = await Promise.all([draft && draft !== text.team ? three(draft) : [], compare(text.team, text.alone), compare(text.alone, text.team), facts(text.team), base ? { claims: base.facts } : facts(text.alone), three(text.team), base ? base.views : three(text.alone)]);
   const winner = (x: any, a: string, b: string) => (x.better === "A" ? a : x.better === "B" ? b : "same");
-  write(join(dir, "verdict.json"), { team: { views: teamViews, facts: team.claims }, alone: { views: aloneViews, facts: alone.claims }, better: [winner(one, "team", "alone"), winner(two, "alone", "team")], why: [one, two] });
+  write(join(dir, "verdict.json"), { team: { views: teamViews, facts: team.claims }, alone: { views: aloneViews, facts: alone.claims }, draft: { views: draftViews }, better: [winner(one, "team", "alone"), winner(two, "alone", "team")], why: [one, two] });
 }
 
 function table(ids: string[]) {
@@ -149,7 +191,8 @@ function table(ids: string[]) {
     });
   });
   const views = (who: string) => ids.flatMap((id) => json(join(out, id, "verdict.json"))?.[who].views ?? []), share = (who: string) => { const v = views(who); return `${v.filter((x: any) => x.minutes <= AS_IS).length} of ${v.length}`; };
-  const text = [`Used as it is, or after at most ${AS_IS} minutes: team ${share("team")}, single AI ${share("alone")}.`, "", "| Person | Who | Minutes of work before using it | Better | Facts | Cost | Minutes | Words |", "|---|---|---|---|---|---|---|---|", ...rows].join("\n");
+  const before = ids.map((id) => `${id} ${(json(join(out, id, "verdict.json"))?.draft?.views ?? []).map((v: any) => v.minutes).join(", ") || "?"}`).join("; ");
+  const text = [`Used as it is, or after at most ${AS_IS} minutes: team ${share("team")}, single AI ${share("alone")}.`, "", "| Person | Who | Minutes of work before using it | Better | Facts | Cost | Minutes | Words |", "|---|---|---|---|---|---|---|---|", ...rows, "", `Minutes of the team's text before the last check: ${before}.`].join("\n");
   write(join(out, "results.md"), `${text}\n`);
   console.log(text);
 }
@@ -166,7 +209,7 @@ await Promise.all([1, 2].map(async () => {
       if (!parts.includes(name) || existsSync(join(dir, done))) return;
       try { await work(); console.log(`${id}: ${name} done`); } catch (e) { console.log(`${id}: ${name} failed. ${e instanceof Error ? e.message : e}`); }
     };
-    await Promise.all([step("team", "team.json", () => team(dir, p)), step("alone", "alone.json", () => alone(dir, p))]);
+    await Promise.all([step("team", "team.json", () => team(dir, p)), step("again", "team.json", () => again(dir, id)), step("alone", "alone.json", () => alone(dir, p))]);
     if (read(join(dir, "team.md")) && read(join(dir, "alone.md"))) await step("judge", "verdict.json", () => judged(dir, p));
   }
 }));

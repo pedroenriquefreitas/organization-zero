@@ -86,7 +86,7 @@ export const chatgpt: Brain = async (ask: Ask) => {
   const by = chatgptBy(!!(ask.secret || data || kits?.list.some((k) => !k.open)));
   if (!by) throw new AgentError(chatgptBy() ? "This work reads private things, and you haven't allowed that on your ChatGPT plan. Allow it in Settings, or add an OpenAI or Anthropic key." : "Connect ChatGPT in Settings first.", 0);
   const plan = by === "plan";
-  const desk = openDesk(ask);
+  const desk = openDesk(ask, false, () => worth() > maxCostUsd * 0.7);
   const { looks, used } = desk;
   // The name of a tool is limited to 64 letters.
   const lookups = new Map((kits?.list ?? []).flatMap((kit) => kit.tools.map((t) => ({ kit, t }))).map((x, i) => [`${x.kit.id}_${x.t.name}`.replace(/[^\w-]/g, "_").slice(0, 60) + `_${i}`, x]));
@@ -106,7 +106,7 @@ export const chatgpt: Brain = async (ask: Ask) => {
     for (let turn = 0; turn < 40; turn++) {
       if (worth() >= maxCostUsd) throw new Error(TOO_EXPENSIVE);
       const { allowed } = desk;
-      const left = web && allowed && used.searches < allowed.searches ? allowed.searches + allowed.pages - used.searches - used.pages : 0;
+      const left = web && allowed && worth() <= maxCostUsd * 0.7 && used.searches < allowed.searches ? allowed.searches + allowed.pages - used.searches - used.pages : 0;
       const tools = [...(looks && !allowed ? [PLAN] : []), ...(looks || offline ? [PROGRESS] : []), ...(allowed && data ? [QUERY] : []), ...own(true), ...(allowed ? own(false) : []), ...(left > 0 ? [{ type: "web_search" }] : [])];
       const body = {
         model, instructions: system, input, reasoning: { effort }, include: ["reasoning.encrypted_content"], store: false, stream: true,

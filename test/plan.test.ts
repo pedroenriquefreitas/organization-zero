@@ -110,6 +110,16 @@ test("when something a line needs doesn't work out, it waits for the person", as
   assert.deepEqual(states(), ["failed", "done"]);
 });
 
+test("one piece that fails doesn't cost the person the rest", async (t) => {
+  const { o, plan, states, jobs } = office(t, () => ({ lines: [line("1"), line("2", { employee: "teo", job: "" }), line("3", { employee: "bia", job: "write-post", after: ["1", "2"] })] }), ({ prompt }) => { if (/Brief 1/.test(prompt) && !/Brief 3/.test(prompt)) throw new AgentError("Broken", 0.01); return { work: "Found two" }; });
+  o.do({ type: "plan", goal: "Week" });
+  await o.quiet();
+  o.do({ type: "planApprove", plan: plan().id });
+  await o.quiet();
+  assert.deepEqual(states(), ["failed", "done", "done"]);
+  assert.match(jobs.at(-1)!.prompt, /Found two[\s\S]*didn't work out, so you don't have it:\n- Line 1: Brief 1/);
+});
+
 test("work flows from one line to the next, without dates, and one line can wait for several", async (t) => {
   let free = () => {};
   const slow = new Promise<void>((yes) => { free = yes; });
@@ -218,12 +228,12 @@ test("the end of a plan gets the finished work of a manager's team, all of it, a
   const last = jobs.filter((j) => /Your job: Report/.test(j.prompt));
   assert.equal(last.length, 1);
   assert.ok(last[0].prompt.includes(long) && !last[0].prompt.includes("Nina is working on it."), "it waits for the finished work, and nothing is cut");
-  assert.match(last[0].prompt, /You make what the person gets, from everyone's work/);
-  assert.deepEqual([last[0].web, last[0].offline], [undefined, true], "the report is written from the findings, without the web");
+  assert.match(last[0].prompt, /You make what the person gets\./);
+  assert.deepEqual([last[0].ai, last[0].web, last[0].offline], ["opus", { most: 8 }, undefined], "the strongest AI writes the end, and can check what everything stands on");
   assert.match(looks[0].prompt, /you are its judge/);
-  assert.deepEqual([looks[0].web, /You can also look things up/.test(looks[0].prompt)], [{ most: 4 }, true], "the last check can open a few pages");
+  assert.deepEqual([looks[0].ai, looks[0].web], ["claude", undefined]);
   const [report] = toRead(o.company());
-  assert.ok(report.maxCostUsd > o.company().jobs.find((j) => j.id === report.job)!.maxCostUsd && report.maxCostUsd <= 1, "the last text gets more room than its job");
+  assert.ok(report.maxCostUsd > o.company().jobs.find((j) => j.id === report.job)!.maxCostUsd && report.maxCostUsd <= 1.2, "the last text gets more room than its job");
   assert.ok(report.closes && /bars: Growth/.test(report.result!) && !/Invented|made\.up/.test(report.result!), "what nobody found is taken out");
   assert.deepEqual(report.sources!.map((s) => s.url), ["https://a.com/q3"]);
   assert.deepEqual(teamBehind(o.company(), report).map((h) => [h.id, h.also ?? ""]), [["ernesto2", ""], ["nina", ""], ["bia", ""], ["ernesto", "both"]]);

@@ -54,7 +54,7 @@ export function closedPage(url: unknown, kits: Kit[] = []): string | undefined {
 }
 type Uses = { searches: number; pages: number; questions: number; lookups: number };
 /** "free" means that searches have no price of their own. */
-export function openDesk({ web, data, kits: all, onActivity, onDepth, colleagues }: Ask, free = false) {
+export function openDesk({ web, data, kits: all, onActivity, onDepth, colleagues }: Ask, free = false, /** Most of the money for this job is used. What is left is for writing. */ short = () => false) {
   // What the app lends for the work itself, such as the drawing tool, isn't a place to look things up.
   const kits = all && all.list.some((k) => !k.own) ? { ...all, list: all.list.filter((k) => !k.own) } : undefined;
   const looks = web ?? data ?? kits;
@@ -62,6 +62,7 @@ export function openDesk({ web, data, kits: all, onActivity, onDepth, colleagues
   let allowed: Uses | undefined;
   /** Why this can't happen now, if it can't. */
   const refusal = (kind: keyof Uses) => !allowed ? `Call the "plan" tool first.`
+    : short() ? `Most of the money for this job is used, so you can't look anything up anymore. Deliver your result now from what you have, and say what you couldn't confirm.`
     : used[kind] >= allowed[kind] ? `You used all your ${kind} for this job. Finish with what you have, and say what you couldn't confirm.` : undefined;
   const attempt = async (what: () => Promise<string | Shown>): Promise<Said> => { try { const x = await what(); return typeof x === "string" ? { text: x } : x; } catch (e) { return { text: e instanceof Error ? e.message : "It didn't work.", isError: true }; } };
   return {

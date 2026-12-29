@@ -328,6 +328,8 @@ export function moveUnder<T extends Group>(c: T, id: string, boss: string): T {
 /** Which AI an employee should use for this work. The report that joins everyone's work is worth the better one. The server looks for another one when it isn't connected. What comes out of the database or a connected tool never goes to DeepSeek. */
 export function aiFor(c: Company, employee: string, work: Pick<Run, "data" | "uses" | "closes"> = {}): Ai {
   const ai = work.closes || leaders(c).includes(employee) || c.employees.find((e) => e.id === employee)?.draws ? c.leadAi : c.ai;
+  // What the person reads in the end is worth the strongest one.
+  if (work.closes && ai === "claude") return "opus";
   return isPrivate(work) && ai === "deepseek" ? (c.leadAi === "chatgpt" ? "chatgpt" : "claude") : ai;
 }
 

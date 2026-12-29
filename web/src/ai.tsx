@@ -21,8 +21,8 @@ export function AiChoice({ value, leads, onChange }: { value: Two; /** Somebody 
   return (
     <>
       <Choice label="Which AI does the work" value={own ? "own" : is} onChange={(v) => { setOwn(v === "own"); if (v === "claude" || v === "chatgpt") onChange({ ai: v, leadAi: v }); if (v === "mix") onChange({ ai: "deepseek", leadAi: main }); }}
-        options={[["claude", "Claude for everyone", "Claude Sonnet. Simple, and good at everything."], ["chatgpt", "ChatGPT for everyone", "GPT-6.2 Sol. With a key it costs the same as Sonnet. It can also use the ChatGPT plan you already pay for."],
-          ["mix", "The cheaper mix", `${main === "chatgpt" ? "ChatGPT" : "Claude"} leads and checks, and employees use DeepSeek, which costs 7 to 17 times less for each word. DeepSeek doesn’t promise to keep what you send out of its training, so jobs that read your private tools stay on ${main === "chatgpt" ? "ChatGPT" : "Claude"}. Their reports can still reach colleagues on DeepSeek.`],
+        options={[["claude", "Claude for everyone", "Claude Sonnet, and Claude Opus for the final result of a plan."], ["chatgpt", "ChatGPT for everyone", "GPT-6.2 Sol. With a key it costs the same as Sonnet. It can also use the ChatGPT plan you already pay for."],
+          ["mix", "The cheaper mix", `${main === "chatgpt" ? "ChatGPT" : "Claude"} leads, checks and writes the final result, and employees use DeepSeek, which costs 7 to 17 times less for each word. DeepSeek doesn’t promise to keep what you send out of its training, so jobs that read your private tools stay on ${main === "chatgpt" ? "ChatGPT" : "Claude"}. Their reports can still reach colleagues on DeepSeek.`],
           ["own", "Choose for each group", undefined]]} />
       {own && <div className="groups">
         {leads && <Choice label="Who leads the team" value={leadAi} onChange={(v) => onChange({ ai, leadAi: v })} options={EACH} />}

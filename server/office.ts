@@ -32,9 +32,9 @@ const maxChain = (c: Company) => 4 + 2 * Math.max(0, levels(c) - (c.structure ==
 /** How much of the results somebody gets to build on, in characters. Reading costs little, and what is cut here is lost for the report. */
 const GIVEN = 80_000;
 /** What the text that joins everyone's work may cost, if the day still has the money. */
-const FINAL_COST = 1;
+const FINAL_COST = 1.2;
 /** The check of that text reads everything again, and can write it anew. */
-const CHECK_COST = 0.8;
+const CHECK_COST = 0.6;
 /** What a usual last text and its check really cost, in US$. Kept back when money gets short. */
 const LAST_TEXT = 0.4;
 /** The pages behind a result that its text doesn't link. */
@@ -42,9 +42,9 @@ const sourcesOf = (run: Run) => { const { sources } = workOf(run); return source
 const now = () => new Date().toISOString();
 /** Whether somebody could find things out by themselves in this work. */
 const looksUp = (run: Run) => run.activity.some((a) => !a.who && ["search", "read", "data", "tool"].includes(a.kind));
-/** Everything somebody was given for this work. */
 /** Puts single corrections into a text. One whose words don't stand there exactly once is left out. */
 export const corrected = (text: string, fixes?: { old: string; new: string }[]) => (Array.isArray(fixes) ? fixes : []).reduce((t, f) => (typeof f?.old === "string" && f.old.trim() && typeof f.new === "string" && t.split(f.old).length === 2 ? t.split(f.old).join(f.new) : t), text);
+/** Everything somebody was given for this work. */
 const givenTo = (run: Run) => [run.title, run.instructions, run.request, ...(run.knew ?? []), ...run.talk.map((t) => t.text), run.review?.asked ?? ""].join("\n");
 const need = <T>(value: T | undefined | null | false | "", message: string): T => {
   if (!value) throw new Refused(message);
@@ -240,7 +240,9 @@ export class Office {
   private foundFor(c: Company, plan: Plan, line: PlanLine) {
     const got = before(plan, line).map((l) => ({ l, ...lineState(c, plan, l) })).filter((x) => x.is === "done" && x.run?.result);
     const found = got.map(({ l, run }) => `\n\nWhat ${c.employees.find((e) => e.id === l.employee)?.name ?? "a colleague"} brought for this, “${l.title}”:\n${run!.result!.slice(0, Math.max(6000, Math.floor(GIVEN / got.length)))}${sourcesOf(run!)}`).join("");
-    return { got, found };
+    const lost = before(plan, line).filter((l) => !got.some((x) => x.l.id === l.id));
+    const missed = got.length && lost.length ? `\n\nThis part of the plan didn't work out, so you don't have it:\n${lost.map((l) => `- ${l.title}: ${l.brief.slice(0, 600)}`).join("\n")}\nDo what the result can't go without yourself, as simply as you can.` : "";
+    return { got, found: found + missed };
   }
   /** Before the last line of a plan starts, the leader looks once at what came in. They can add a little work, inside what the person was told. False when there is nothing to look at. */
   private checkGaps(planId: string, lineId: string): boolean {
@@ -316,7 +318,7 @@ export class Office {
       }
       const { text, sources } = tidy(answer.work, (answer.sources ?? []).map((s) => ({ title: str(s?.title, 120), url: str(s?.url, 2000) })));
       // Who looked nothing up can only know what they were given. So what isn't there doesn't pass.
-      const checked = looksUp(run) ? { text, out: [] } : honest(text, givenTo(run) + beforeIt(this.company(), run) + run.activity.filter((a) => a.who).map((a) => `${a.text} ${a.detail ?? ""}`).join("\n"));
+      const checked = looksUp(run) ? { text, out: [] } : honest(text, givenTo(run) + beforeIt(this.company(), run));
       for (const out of checked.out) run.activity.push({ at: now(), kind: "app", text: out });
       run.draft = checked.text;
       run.covered = str(answer.covered, 400) || undefined;
@@ -384,9 +386,7 @@ export class Office {
     try {
       // What was read in a private tool never goes to DeepSeek here either.
       const pictures = /\]\(visual:/.test(answer.work);
-      // At the end of a plan it can open a few pages, because a wrong phone number or price would go straight to the person.
-      const web = !!run.closes && !pictures && !isPrivate(run) && !c.employees.find((e) => e.id === lead)?.offline;
-      const { value, costUsd } = await this.brain({ ...(pictures ? { offline: true, kits: { most: 2, list: [viewer(this.folder, [...(run.visuals ?? []), ...c.runs.flatMap((r) => r.visuals ?? [])], (what) => say(`Looking at ${what}`), signal)] } } : web ? { web: { most: 4 }, onActivity: (kind, text, detail) => { if (!signal.aborted) { run.activity.push({ at: now(), kind, text, who: lead, ...(detail ? { detail } : {}) }); this.save(run); } } } : {}), ai: ready(aiFor(c, lead, run), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? Math.min(CHECK_COST, left) : pictures ? 0.3 : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run) + beforeIt(c, run), web) });
+      const { value, costUsd } = await this.brain({ ...(pictures ? { offline: true, kits: { most: 2, list: [viewer(this.folder, [...(run.visuals ?? []), ...c.runs.flatMap((r) => r.visuals ?? [])], (what) => say(`Looking at ${what}`), signal)] } } : {}), ai: ready(aiFor(c, lead, { data: run.data, uses: run.uses }), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? Math.min(CHECK_COST, left) : pictures ? 0.3 : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run) + beforeIt(c, run)) });
       if (signal.aborted) return answer;
       this.spent.delete(run.id);
       run.costs.push({ at: now(), usd: costUsd });
@@ -422,8 +422,7 @@ export class Office {
     const given = rulesFor(c, run.employee).map(({ number, text }) => ({ number, text }));
     run.rules = given;
     // Read each time it works, so switching the internet off counts from the next piece of work on.
-    // The report at the end of a plan is written from what the team found, so everything in it can be compared with that. Only a question from the person opens the web again.
-    run.offline = c.employees.find((e) => e.id === run.employee)!.offline || (!!run.closes && !!run.trigger.line && !run.talk.length) || undefined;
+    run.offline = c.employees.find((e) => e.id === run.employee)!.offline || undefined;
     run.knew = coveredFor(c, run);
     run.ai = ready(aiFor(c, run.employee, run), isPrivate(run));
     run.onPlan = onPlan(run.ai, isPrivate(run));

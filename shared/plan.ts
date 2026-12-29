@@ -7,7 +7,7 @@ export const ANY_GOAL = "What matters most now";
 /** What a line will probably cost each time. "guess" when nobody did this job before. */
 export function lineCost(c: Company, line: PlanLine, plan?: Plan): { usd: number; guess: boolean } {
   // The report at the end is written by the better AI, so what this job cost with the other one says too little.
-  if (plan && c.ai !== c.leadAi && closes(plan, line)) return { usd: Math.max(0.2, usual(c, line).usd), guess: true };
+  if (plan && (c.ai !== c.leadAi || c.leadAi === "claude") && closes(plan, line)) return { usd: Math.max(0.6, usual(c, line).usd), guess: true };
   return usual(c, line);
 }
 function usual(c: Company, line: PlanLine): { usd: number; guess: boolean } {
@@ -46,6 +46,11 @@ export function lineState(c: Company, plan: Plan, line: PlanLine): LineState {
   if (plan.endedAt) return { is: "ended" };
   const open = before(plan, line).map((l) => ({ l, is: lineState(c, plan, l).is })).filter((x) => x.is !== "done");
   const lost = open.find((x) => ["failed", "stopped", "problem", "blocked"].includes(x.is));
+  // One piece that failed doesn't cost the person everything else: with something in hand, the work goes on without it. After a stop, the person decides.
+  if (lost && open.length < before(plan, line).length && !open.some((x) => ["stopped", "problem"].includes(x.is))) {
+    const waits = open.find((x) => !["failed", "blocked"].includes(x.is));
+    return { is: "later", ...(waits ? { after: waits.l } : {}) };
+  }
   return lost ? { is: "blocked", after: lost.l } : { is: "later", ...(open.length ? { after: open[0].l } : {}) };
 }
 /** The line that joins the work of others into what the person reads: it builds on something, and nothing builds on it. */
