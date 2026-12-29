@@ -30,6 +30,8 @@ export class Refused extends Error {
 const maxChain = (c: Company) => 4 + 2 * Math.max(0, levels(c) - (c.structure === "open" ? 1 : 2));
 /** How much of the results somebody gets to build on, in characters. Reading costs little, and what is cut here is lost for the report. */
 const GIVEN = 80_000;
+/** What the text that joins everyone's work may cost, if the day still has the money. */
+const FINAL_COST = 1;
 /** The pages behind a result that its text doesn't link. */
 const sourcesOf = (run: Run) => { const { sources } = workOf(run); return sources.length ? `\nSources: ${sources.map((s) => `${s.title} ${s.url}`).join(" | ")}` : ""; };
 const now = () => new Date().toISOString();
@@ -92,9 +94,11 @@ export class Office {
     const own = trigger.by === "you" && request && !job.ask && leaders(c).includes(job.employee) && planOf(c, job.employee)?.id === job.id;
     const earlier = trigger.wrapUp && c.runs.find((r) => r.id === trigger.run);
     const { title, instructions } = earlier || (own ? { title: titleFrom(request), instructions: leadJob({ id: job.employee }).instructions } : job);
+    // The text at the end stands on everything the others were paid for. It must not stop halfway because of a limit made for a normal job.
+    const maxCostUsd = more.closes ? Math.max(job.maxCostUsd, Math.min(FINAL_COST, Math.floor((c.dailyLimitUsd - spentToday(c)) * 100) / 100)) : job.maxCostUsd;
     const run = this.newRun({
       job: job.id, title, employee: job.employee, trigger, request, depth,
-      autonomy: job.autonomy, instructions, maxCostUsd: job.maxCostUsd, data: job.data, uses: job.uses, ...more,
+      autonomy: job.autonomy, instructions, maxCostUsd, data: job.data, uses: job.uses, ...more,
     });
     if (job.autonomy === "human") this.wait(run, "human", "");
     else this.save(run);

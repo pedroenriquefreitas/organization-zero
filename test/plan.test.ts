@@ -221,6 +221,7 @@ test("the end of a plan gets the finished work of a manager's team, all of it, a
   assert.deepEqual([last[0].web, last[0].offline], [undefined, true], "the report is written from the findings, without the web");
   assert.match(looks[0].prompt, /you are its judge/);
   const [report] = toRead(o.company());
+  assert.ok(report.maxCostUsd > o.company().jobs.find((j) => j.id === report.job)!.maxCostUsd && report.maxCostUsd <= 1, "the last text gets more room than its job");
   assert.ok(report.closes && /bars: Growth/.test(report.result!) && !/Invented|made\.up/.test(report.result!), "what nobody found is taken out");
   assert.deepEqual(report.sources!.map((s) => s.url), ["https://a.com/q3"]);
   assert.deepEqual(teamBehind(o.company(), report).map((h) => [h.id, h.also ?? ""]), [["ernesto2", ""], ["nina", ""], ["bia", ""], ["ernesto", "both"]]);
