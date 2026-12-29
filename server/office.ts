@@ -344,6 +344,7 @@ export class Office {
     return !!lead && answer.status === "done" && !run.review && !more && !forColleague(c, run) && askedFor(c, run).trigger.by === "you" && !leaders(c).includes(run.employee);
   }
   private async look(run: Run, answer: Answer, signal: AbortSignal): Promise<Answer> {
+    this.save(run); // With what the work just cost, so the money for the day is right.
     const c = this.company();
     const lead = coordinatorOf(c)!;
     const name = (id: string) => c.employees.find((e) => e.id === id)?.name ?? id;
