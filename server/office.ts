@@ -3,14 +3,14 @@ import { isPrivate, missing, toolName, type Connection, type Trouble } from "../
 import type { Kit } from "./connections.ts";
 import type { Desk } from "./database.ts";
 import {
-  aiFor, AIS, askedFor, below, canMove, coordinatorOf, canTalk, clock, forColleague, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, outcome, overLimit, PLAN_COST, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, tidy, titleFrom, writeCard,
+  aiFor, AIS, askedFor, below, canMove, coordinatorOf, canTalk, clock, forColleague, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, needs, outcome, overLimit, PLAN_COST, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, tidy, titleFrom, writeCard,
   type Ai, type Company, type Database, type Employee, type Group, type Job, type OldRoutine, type Plan, type PlanLine, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { AgentError, answerSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type LastLook } from "./agent.ts";
 import { Folder } from "./folder.ts";
 import { coveredFor, coveredNow } from "./covered.ts";
-import { cleanLines, planPrompt, planSchema } from "./plan.ts";
-import { ANY_WEEK, isDue, linesOf, lineState } from "../shared/plan.ts";
+import { cleanLines, mayPass, planPrompt, planSchema } from "./plan.ts";
+import { ANY_GOAL, before, isDue, leadsTo, linesOf, lineState } from "../shared/plan.ts";
 
 /** A problem the person can understand and fix. */
 export class Refused extends Error {
@@ -169,7 +169,7 @@ export class Office {
     this.busy.get(plan.id)?.abort();
     this.savePlan({ ...plan, status: plan.lines.length ? "ready" : "dropped", costs: [...plan.costs, { at: now(), usd: this.spent.get(plan.id) ?? PLAN_COST }] });
   }
-  /** After the yes: what repeats becomes a routine, and what happens once starts in its time. */
+  /** After the yes: what repeats becomes a routine, and what happens once starts right away, or when the work it builds on is done. */
   private approvePlan(plan: Plan) {
     let c = this.company();
     const chosen = linesOf(plan);
@@ -197,9 +197,8 @@ export class Office {
     const c = this.company();
     const plan = this.plan(planId, "approved");
     const line = need(linesOf(plan).find((l) => l.id === lineId && !l.repeats), "This line isn't in the plan anymore.");
-    const before = linesOf(plan).find((l) => l.id === line.after);
-    const got = before && lineState(c, plan, before);
-    const found = got?.is === "done" && got.run?.result ? `\n\nWhat ${c.employees.find((e) => e.id === before!.employee)?.name ?? "a colleague"} brought for this, “${before!.title}”:\n${got.run.result.slice(0, 8000)}${got.run.sources?.length ? `\nSources: ${got.run.sources.slice(0, 10).map((s) => `${s.title} ${s.url}`).join(" | ")}` : ""}` : "";
+    const got = before(plan, line).map((l) => ({ l, ...lineState(c, plan, l) })).filter((x) => x.is === "done" && x.run?.result);
+    const found = got.map(({ l, run }) => `\n\nWhat ${c.employees.find((e) => e.id === l.employee)?.name ?? "a colleague"} brought for this, “${l.title}”:\n${run!.result!.slice(0, Math.min(8000, Math.floor(14_000 / got.length)))}${run!.sources?.length ? `\nSources: ${run!.sources.slice(0, 10).map((s) => `${s.title} ${s.url}`).join(" | ")}` : ""}`).join("");
     const save = (x: Partial<PlanLine>) => { const p = this.plan(planId, "approved"); this.savePlan({ ...p, lines: p.lines.map((l) => (l.id === lineId ? { ...l, problem: undefined, ...x } : l)) }); };
     try {
       need(line.job, "This line has no job.");
@@ -628,7 +627,7 @@ export class Office {
         const by = need(leaders(c).find((id) => id === a.by) ?? coordinatorOf(c), "Someone has to lead the team to make a plan. Choose a coordinator on the Team page.");
         need(below(c, by).length, "There is nobody on this team yet.");
         need(!c.plans.some((p) => p.status === "working" || p.status === "ready"), "There is already a plan waiting for you. Decide about that one first.");
-        const plan: Plan = { id: stamp(), at: now(), by, goal: str(a.goal, 4000) || ANY_WEEK, summary: "", lines: [], status: "working", talk: [], costs: [] };
+        const plan: Plan = { id: stamp(), at: now(), by, goal: str(a.goal, 4000) || ANY_GOAL, summary: "", lines: [], status: "working", talk: [], costs: [] };
         this.planning(plan);
         return plan.id;
       }
@@ -642,9 +641,13 @@ export class Office {
         const old = need(p.lines.find((l) => l.id === a.line?.id), "This line isn't in the plan anymore.");
         // A job belongs to one person, so a line that goes to somebody else needs another one. A routine does its job the way it's written, so other words need another one too.
         const same = !a.line.employee || a.line.employee === old.employee, reworded = !!a.line.repeats && str(a.line.brief) !== old.brief;
-        const [line] = cleanLines(c, p.by, [{ ...old, ...a.line, after: "", job: same && !reworded ? old.job : undefined }]);
+        const [line] = cleanLines(c, p.by, [{ ...old, ...a.line, after: [], job: same && !reworded ? old.job : undefined }]);
         need(line, a.line.repeats && leaders(c).includes(a.line.employee) ? "A manager's work can't repeat by itself. Choose an employee, or let it happen once." : "Say what should be done, and by whom.");
-        return this.savePlan({ ...p, lines: p.lines.map((l) => (l === old ? { ...line, id: old.id, ...(old.after && !line.repeats ? { after: old.after } : {}) } : line.repeats && l.after === old.id ? { ...l, after: undefined } : l)) });
+        const wants = Array.isArray(a.line.after) ? a.line.after : needs(old);
+        const first = line.repeats ? [] : linesOf(p).filter((l) => wants.includes(l.id) && !l.repeats && !leadsTo(p, l, old.id));
+        const kept = first.find((l) => !mayPass(c, l, line));
+        if (kept) throw new Refused(`“${kept.title}” reads a connected tool, so its result can only go to a manager, or to somebody who reads one too.`);
+        return this.savePlan({ ...p, lines: p.lines.map((l) => (l === old ? { ...line, id: old.id, ...(first.length ? { after: first.map((x) => x.id) } : {}) } : line.repeats && needs(l).includes(old.id) ? { ...l, after: needs(l).filter((x) => x !== old.id) } : l)) });
       }
       // While the plan runs, only what hasn't started can still go.
       case "planRemove": {

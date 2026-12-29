@@ -109,11 +109,12 @@ export type Run = {
 /** One thing somebody will do: once on a day, or again and again as a routine. */
 export type PlanLine = {
   id: string; title: string; employee: string; /** Their job for this. Without one, the yes creates it. */ job?: string;
-  brief: string; why: string; repeats: boolean; /** For what repeats. */ days: number[]; /** For what happens once: 2026-01-31. */ day: string; time: string;
-  /** The line whose result this one builds on. It starts when that is done. */ after?: string;
+  brief: string; why: string; repeats: boolean; /** For what repeats. */ days: number[]; /** Only when the person wants a certain day: 2026-01-31. Otherwise it starts as soon as it can. */ day: string; time: string;
+  /** The lines whose results this one builds on. It starts when they are done. Plans from before v0.26 have a single id here: read it with "needs". */ after?: string[] | string;
   /** The piece of work, once it started. */ run?: string;
   /** Why it couldn't start. */ problem?: string; removed?: boolean;
 };
+export const needs = (line?: Pick<PlanLine, "after">): string[] => [line?.after ?? []].flat();
 export type Plan = {
   id: string; at: string; by: string; goal: string; summary: string; lines: PlanLine[];
   /** ready: it waits for the person's yes. */
@@ -379,7 +380,7 @@ export const toRead = (c: Company) => c.runs.filter((r) => r.unread && isResult(
 /** Who asked was a colleague, or another line of the plan builds on it. So the result goes there, and not to the person. */
 export const forColleague = (c: Company, run: Run) => {
   const t = askedFor(c, run).trigger;
-  return (t.by === "employee" && !!t.reportBack) || (!!t.line && !!c.plans.find((p) => p.id === t.plan)?.lines.some((l) => l.after === t.line && !l.removed));
+  return (t.by === "employee" && !!t.reportBack) || (!!t.line && !!c.plans.find((p) => p.id === t.plan)?.lines.some((l) => needs(l).includes(t.line!) && !l.removed));
 };
 const ended = (r: Run) => !["next", "working", "waiting"].includes(r.status);
 /** One request gives one result: the last version. Plans, parts and earlier versions are on the board, and under "See how it was done". */

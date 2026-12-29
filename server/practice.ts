@@ -20,14 +20,14 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     const talk = prompt.includes("What you two said:"), now = prompt.match(/Your plan so far[^\n]*\n(.*)/)?.[1];
     if (talk && now) {
       const old = JSON.parse(now) as object[];
-      return { costUsd: 0, value: { reply: "Practice answer: I took the last part out and left the rest.", summary: "A practice week with less in it.", lines: old.length > 1 ? old.slice(0, -1) : old } };
+      return { costUsd: 0, value: { reply: "Practice answer: I took the last part out and left the rest.", summary: "Practice plan, a bit shorter now: the first part starts right away, and the rest follows when it’s done.", lines: old.length > 1 ? old.slice(0, -1) : old } };
     }
-    const today = prompt.match(/\d{4}-\d\d-\d\d/)![0], later = new Date(Date.parse(today) + 3 * 86_400_000).toISOString().slice(0, 10);
     const people = [...prompt.matchAll(/^(\S+) \(([\w-]+)\), (.*)$/gm)], jobs = [...prompt.matchAll(/^- ([\w-]+): "(.*?)", done by (\S+?)[.,\s]/gm)];
-    const first = jobs.slice(0, 3).map((j, i) => ({ id: `${i + 1}`, title: j[2], employee: j[3], job: j[1], brief: `Practice brief: do “${j[2]}” with new customers in mind, in under 200 words. The reader has never heard of us.`, why: "Practice reason: new customers leave most often in their first week.", repeats: false, days: [], day: i === 2 ? later : today, time: i === 2 ? "09:00" : "00:00", after: i === 1 ? "1" : "" }));
+    const nameIn = (id: string) => people.find((p) => p[2] === id)?.[1] ?? id;
+    const first = jobs.slice(0, 3).map((j, i) => ({ id: `${i + 1}`, title: j[2], employee: j[3], job: j[1], brief: `Practice brief: do “${j[2]}” with new customers in mind, in under 200 words. The reader has never heard of us.`, why: "Practice reason: new customers leave most often in their first week.", repeats: false, days: [], day: "", time: "", after: i === 2 ? ["1", "2"] : [] }));
     const [, , last] = people.at(-1) ?? [];
-    return { costUsd: 0, value: { reply: "Practice answer: I started from what the team already found, and left out what already runs as a routine.", summary: "New customers understand what we do in their first week, and you know why some leave. (Practice example)",
-      lines: [...first, ...(last ? [{ id: "4", title: "Sum up what new customers ask", employee: last, job: "", brief: "Practice brief: list the five most common questions of the week, and what would answer each of them.", why: "Practice reason: it shows where people get stuck.", repeats: true, days: ["Mon", "Thu"], day: "", time: "09:00", after: "" }] : [])] } };
+    return { costUsd: 0, value: { reply: "Practice answer: I left out what already runs as a routine. I’m not sure if new customers matter more to you than old ones, so tell me.", summary: `Practice plan: ${[...new Set(first.slice(0, 2).map((l) => nameIn(l.employee)))].join(" and ")} start right away, each on their own part.${first[2] ? ` ${nameIn(first[2].employee)} puts both together.` : ""} In the end you know why some new customers leave, and what to tell them in their first week.`,
+      lines: [...first, ...(last ? [{ id: "4", title: "Sum up what new customers ask", employee: last, job: "", brief: "Practice brief: list the five most common questions of the week, and what would answer each of them.", why: "Practice reason: it shows where people get stuck.", repeats: true, days: ["Mon", "Thu"], day: "", time: "09:00", after: [] }] : [])] } };
   }
   if (prompt.includes("you take the last look")) {
     await wait(1600);

@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { atWork, costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, toRead, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
 import { useAbout, call, useOffice } from "./api.ts";
 import { Kind, OrgChart, STRUCTURES } from "./chart.tsx";
-import { ANY_WEEK } from "../../shared/plan.ts";
 import { missing, toolName } from "../../shared/connections.ts";
 import { needsText, readsText, waitingFor as waitingTools } from "./connections.tsx";
 import { AboutButton, EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } from "./editors.tsx";
@@ -28,7 +27,7 @@ export function StartButton({ job, small }: { job: Job; small?: boolean }) {
   if (leaders(c).includes(job.employee) && planOf(c, job.employee)?.id === job.id) {
     if (c.plans.some((p) => p.status === "working" || p.status === "ready")) return <button className="btn main" onClick={() => open("board")}>See the plan</button>;
     // One click is enough. Who wants something special writes it on the board.
-    return <button className="btn main" disabled={sent} onClick={async () => { setSent(true); if (await act({ type: "plan", by: job.employee })) open("board"); }}>{ANY_WEEK}</button>;
+    return <button className="btn main" disabled={sent} onClick={async () => { setSent(true); if (await act({ type: "plan", by: job.employee })) open("board"); }}>Make a plan</button>;
   }
   const [waits] = missing(c, job);
   if (waits) return <button className="btn" onClick={() => open(`connections/${waits}`)}>Connect</button>;

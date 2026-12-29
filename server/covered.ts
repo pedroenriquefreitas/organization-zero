@@ -1,18 +1,18 @@
 // What the team already looks into, in one short line for each piece of work. An employee reads it before starting, so nobody pays for the same search twice.
 // The lines come from what the app keeps anyway, so they cost no extra AI call.
-import { clock, leaders, partsOf, rootOf, type Company, type Run } from "../shared/model.ts";
+import { clock, leaders, needs, partsOf, rootOf, type Company, type Run } from "../shared/model.ts";
 import { toolsOf } from "../shared/connections.ts";
 
 const LINES = 12, DAYS_BACK = 2;
 const cut = (s: string, n: number) => { const one = s.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n)}…` : one; };
 const busy = (r: Run) => ["next", "working", "waiting"].includes(r.status);
 
-/** The private tools behind a piece of work: its own, and those of the plan's line it builds on. */
+/** The private tools behind a piece of work: its own, and those of the plan's lines it builds on. */
 function readFor(c: Company, r: Run): string[] {
   const lines = c.plans.find((p) => p.id === r.trigger.plan)?.lines ?? [];
-  const before = lines.find((l) => l.id === lines.find((x) => x.id === r.trigger.line)?.after)?.run;
-  const earlier = before && before !== r.id && c.runs.find((x) => x.id === before);
-  return [...toolsOf(r), ...(earlier ? toolsOf(earlier) : [])];
+  const wanted = needs(lines.find((x) => x.id === r.trigger.line));
+  const earlier = lines.filter((l) => wanted.includes(l.id)).map((l) => c.runs.find((x) => x.id === l.run && x.id !== r.id));
+  return [...toolsOf(r), ...earlier.flatMap((x) => (x ? toolsOf(x) : []))];
 }
 /** What was read in a private tool is only for who reads the same tool. Leaders put private results together, so their own work isn't listed at all. */
 const maySee = (c: Company, reader: Run, r: Run) => !leaders(c).includes(r.employee) && readFor(c, r).every((t) => toolsOf(reader).includes(t));

@@ -11,7 +11,8 @@ import { Office } from "../server/office.ts";
 import { cleanLines, planSchema } from "../server/plan.ts";
 
 const day = (n = 0) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
-const line = (id: string, over: object = {}) => ({ id, title: `Line ${id}`, employee: "nina", job: "daily-matches", brief: `Brief ${id}`, why: "Because", repeats: false, days: [], day: day(), time: "00:00", after: "", ...over });
+const line = (id: string, over: object = {}) => ({ id, title: `Line ${id}`, employee: "nina", job: "daily-matches", brief: `Brief ${id}`, why: "Because", repeats: false, days: [], day: "", time: "", after: [], ...over });
+const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(ok()); };
 function office(t: TestContext, plans: (ask: Ask, n: number) => any, work: (ask: Ask) => any = () => ({})) {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
   cpSync("test/companies/stoccer", dir, { recursive: true });
@@ -31,15 +32,15 @@ function office(t: TestContext, plans: (ask: Ask, n: number) => any, work: (ask:
 
 test("nothing starts before the yes, and after it one-off work starts and what repeats becomes a routine", async (t) => {
   const { o, plan, states, rounds, jobs, looks } = office(t, () => ({ lines: [
-    line("1"), line("2", { title: "Post", employee: "bia", job: "write-post", after: "1" }), line("3", { day: day(3), time: "09:00" }),
+    line("1"), line("2", { title: "Post", employee: "bia", job: "write-post", after: ["1"] }), line("3", { day: day(3), time: "09:00" }),
     line("4", { title: "Player questions", employee: "teo", job: "answer-player", repeats: true, days: ["Mon", "Thu"], time: "10:00" }),
   ] }), ({ prompt }) => (/Brief 1/.test(prompt) && !/Post/.test(prompt) ? { work: "Porto play at 17:45", sources: [{ title: "", url: "https://a.com" }] } : { work: "# Post\n\nHi", needsYes: true }));
-  o.do({ type: "plan", goal: "Plan my week" });
+  o.do({ type: "plan", goal: "Help new players" });
   assert.throws(() => o.do({ type: "planApprove", plan: plan().id }), /being written/);
   await o.quiet();
   assert.deepEqual([jobs.length, o.company().runs.length, plan().status], [0, 0, "ready"]);
-  assert.deepEqual(inbox(o.company()).map((i) => i.plan?.goal), ["Plan my week"]);
-  assert.match(rounds[0].prompt, /Plan my week[\s\S]*Nina \(nina\)[\s\S]*- write-post: "Write a post about a match", done by Bia/);
+  assert.deepEqual(inbox(o.company()).map((i) => i.plan?.goal), ["Help new players"]);
+  assert.match(rounds[0].prompt, /Help new players[\s\S]*Nina \(nina\)[\s\S]*- write-post: "Write a post about a match", done by Bia/);
   assert.equal(rounds[0].web, undefined);
   assert.ok(Math.abs(spentToday(o.company()) - 0.03) < 1e-9, "planning counts for the day");
   assert.throws(() => o.do({ type: "plan", goal: "Another" }), /already a plan/);
@@ -94,7 +95,7 @@ test("the person changes lines, talks about the plan, and a new plan takes the p
 });
 
 test("when something a line needs doesn't work out, it waits for the person", async (t) => {
-  const { o, plan, states } = office(t, () => ({ lines: [line("1"), line("2", { employee: "bia", job: "write-post", after: "1" })] }), ({ prompt }) => { if (/Brief 1/.test(prompt)) throw new AgentError("Broken", 0.01); return {}; });
+  const { o, plan, states } = office(t, () => ({ lines: [line("1"), line("2", { employee: "bia", job: "write-post", after: ["1"] })] }), ({ prompt }) => { if (/Brief 1/.test(prompt)) throw new AgentError("Broken", 0.01); return {}; });
   o.do({ type: "plan", goal: "Week" });
   await o.quiet();
   o.do({ type: "planApprove", plan: plan().id });
@@ -104,6 +105,42 @@ test("when something a line needs doesn't work out, it waits for the person", as
   assert.throws(() => o.do({ type: "planStart", plan: plan().id, line: "2" }), /already running/);
   await o.quiet();
   assert.deepEqual(states(), ["failed", "done"]);
+});
+
+test("work flows from one line to the next, without dates, and one line can wait for several", async (t) => {
+  let free = () => {};
+  const slow = new Promise<void>((yes) => { free = yes; });
+  const { o, plan, states, rounds, jobs } = office(t, () => ({ lines: [
+    line("1"), line("2", { employee: "teo", job: "" }), line("3", { employee: "bia", job: "write-post", after: ["1", "2"] }), line("4", { employee: "nina", after: ["3"] }),
+  ] }), async ({ prompt }) => { if (/^Brief 2/m.test(prompt) || /Brief 2(?![\s\S]*Brief 3)/.test(prompt)) await slow; return { work: /Brief 2/.test(prompt) ? "Found two" : "Found one" }; });
+  o.do({ type: "plan", goal: "Flow" });
+  await until(() => plan().status === "ready");
+  assert.match(rounds[0].prompt, /no calendar to fill/);
+  assert.throws(() => o.do({ type: "planLine", plan: plan().id, line: { ...plan().lines[0], employee: "nobody" } }), /by whom/);
+  // Two lines can't wait for each other, so that wish is left out.
+  o.do({ type: "planLine", plan: plan().id, line: { ...plan().lines[0], after: ["4"] } });
+  assert.equal(plan().lines[0].after, undefined);
+  o.do({ type: "planApprove", plan: plan().id });
+  await until(() => states()[0] === "done");
+  assert.deepEqual(states(), ["done", "working", "later", "later"]);
+  assert.equal(lineState(o.company(), plan(), plan().lines[2]).after?.id, "2");
+  free();
+  await o.quiet();
+  assert.deepEqual(states(), ["done", "done", "done", "done"]);
+  const third = jobs.find((j) => /Brief 3/.test(j.prompt))!.prompt;
+  assert.match(third, /“Line 1”:\nFound one[\s\S]*“Line 2”:\nFound two/);
+});
+
+test("a plan from before v0.26 still works, with its single line to wait for", async (t) => {
+  const { o, plan, states } = office(t, () => ({ lines: [line("1"), line("2", { after: ["1"] })] }));
+  o.do({ type: "plan", goal: "Old" });
+  await o.quiet();
+  const p = plan();
+  o.folder.write(`plans/${p.id}.json`, { ...p, lines: [{ ...p.lines[0], day: day(), time: "00:00" }, { ...p.lines[1], after: "1", day: day(), time: "00:00" }] });
+  o.do({ type: "planApprove", plan: p.id });
+  assert.equal(states()[1], "later");
+  await o.quiet();
+  assert.deepEqual(states(), ["done", "done"]);
 });
 
 test("stopping, dropping and running out of money", async (t) => {
@@ -123,19 +160,21 @@ test("nothing in an answer is trusted", (t) => {
   o.folder.write("database.json", { collections: [] });
   const c = o.company();
   const lines = cleanLines(c, "ernesto", [
-    line("1", { employee: "nobody" }), line("2", { employee: "ernesto" }), line("3", { day: "1999-01-01", time: "99:99", job: "write-post" }), line("3", { after: "3" }),
-    line("4", { employee: "Bia", job: "write-post", after: "3" }), line("5", { repeats: true, days: ["Mon", "x"], after: "3" }), line("6", { after: "9" }), "x", null,
+    line("1", { employee: "nobody" }), line("2", { employee: "ernesto" }), line("3", { day: "1999-01-01", time: "99:99", job: "write-post" }), line("3", { after: ["3"] }),
+    line("4", { employee: "Bia", job: "write-post", after: ["3"] }), line("5", { repeats: true, days: ["Mon", "x"], after: ["3"] }), line("6", { after: ["9"] }), "x", null,
   ]);
-  assert.deepEqual(lines.map((l) => [l.id, l.employee, l.job, l.day, l.time, l.after]), [["3", "nina", undefined, day(), "09:00", undefined], ["4", "nina", "daily-matches", day(), "00:00", "3"], ["5", "bia", "write-post", day(), "00:00", "3"], ["6", "nina", "daily-matches", "", "00:00", undefined], ["7", "nina", "daily-matches", day(), "00:00", undefined]]);
+  assert.deepEqual(lines.map((l) => [l.id, l.employee, l.job, l.day, l.time, l.after]), [["3", "nina", undefined, "", "", undefined], ["4", "nina", "daily-matches", "", "", ["3"]], ["5", "bia", "write-post", "", "", ["3"]], ["6", "nina", "daily-matches", "", "09:00", undefined], ["7", "nina", "daily-matches", "", "", undefined]]);
   // What comes out of a private tool doesn't go straight to somebody with the web.
-  assert.equal(cleanLines(c, "ernesto", [line("1"), line("2", { employee: "bia", job: "write-post", after: "1" })])[1].after, undefined);
+  assert.equal(cleanLines(c, "ernesto", [line("1"), line("2", { employee: "bia", job: "write-post", after: ["1"] })])[1].after, undefined);
+  o.folder.write("plans/p.json", { id: "p", at: new Date().toISOString(), by: "ernesto", goal: "Week", summary: "", status: "ready", talk: [], costs: [], lines: cleanLines(c, "ernesto", [line("1"), line("2", { employee: "bia", job: "write-post" })]) });
+  assert.throws(() => o.do({ type: "planLine", plan: "p", line: { ...o.company().plans[0].lines[1], after: ["1"] } }), /reads a connected tool/);
 });
 
 test("a plan needs no words: whoever leads decides what matters most", async (t) => {
   const { o, plan, rounds } = office(t, () => ({ lines: [line("1")] }));
   o.do({ type: "plan", goal: "  " });
   await o.quiet();
-  assert.deepEqual([plan().goal, plan().status, o.company().runs.length], ["Plan my week", "ready", 0]);
+  assert.deepEqual([plan().goal, plan().status, o.company().runs.length], ["What matters most now", "ready", 0]);
   assert.match(rounds[0].prompt, /They left the choice to you/);
   o.do({ type: "planDrop", plan: plan().id });
   o.do({ type: "plan", goal: "Focus on new players" });

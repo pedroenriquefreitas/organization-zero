@@ -1,13 +1,13 @@
 // Writes a plan, and changes it while the person talks about it. Each round is one short answer from the AI, without the web.
-import { aiFor, below, clock, DAYS, leaders, planOf, titleFrom, type Company, type Plan, type PlanLine, rulesFor } from "../shared/model.ts";
+import { aiFor, below, clock, DAYS, leaders, needs, planOf, titleFrom, type Company, type Plan, type PlanLine, rulesFor } from "../shared/model.ts";
 import { isPrivate, missing, toolName, toolsOf } from "../shared/connections.ts";
-import { ANY_WEEK, lineCost, linesOf, lineState } from "../shared/plan.ts";
+import { ANY_GOAL, lineCost, linesOf, lineState } from "../shared/plan.ts";
 
 const text = { type: "string" };
 export const planSchema = {
   type: "object", additionalProperties: false, required: ["reply", "summary", "lines"], properties: {
-    reply: { ...text, description: "What you say to the person, in one to three short sentences: what you chose and what you left out, or the answer to what they just said. If you can't plan without knowing something, ask it here and leave the lines empty." },
-    summary: { ...text, description: "What the company will have when this plan is done, in one sentence." },
+    reply: { ...text, description: "Your message in the conversation below the plan, in one to three short sentences: the answer to what the person just said. With a first plan, only what you left out or aren't sure about. Never repeat the summary. If you can't plan without knowing something, ask it here and leave the lines empty." },
+    summary: { ...text, description: "The first thing the person reads, and often the only one, so they can say yes from it alone. Tell them how the plan will work, like one short post of at most 280 characters, in your own voice: who starts with what, who builds on it, and what the person has in the end. Plain words, names of people, no list, no greeting." },
     lines: { type: "array", items: { type: "object", additionalProperties: false, required: ["id", "title", "employee", "job", "brief", "why", "repeats", "days", "day", "time", "after"], properties: {
       id: { ...text, description: "A short number, such as 1. A line that stays keeps its id." },
       title: { ...text, description: "What the person gets, in two to eight words, starting with a verb." },
@@ -17,9 +17,9 @@ export const planSchema = {
       why: { ...text, description: "Why this helps the goal, in one short sentence, with the fact behind it if there is one." },
       repeats: { type: "boolean", description: "true if it should happen again every week, as a routine. false if once is enough." },
       days: { type: "array", items: { type: "string", enum: DAYS }, description: "Only when it repeats: on which days." },
-      day: { ...text, description: "Only when it happens once: the date, like 2026-01-31." },
-      time: { ...text, description: "Like 09:00. Leave room after what it builds on." },
-      after: { ...text, description: "The id of an earlier line whose result this one needs. It then starts when that one is done, and gets the result. Otherwise empty. Not for lines that repeat." },
+      day: { ...text, description: "Almost always empty: then it starts right after the yes, or as soon as what it needs is done. A date, like 2026-01-31, only if the person asked for that day." },
+      time: { ...text, description: "Like 09:00. Only when it repeats, or together with a date. Otherwise empty." },
+      after: { type: "array", items: text, description: "The ids of the earlier lines whose results this one needs. It starts when all of them are done, and gets the results. Empty if it needs none. Not for lines that repeat." },
     } } },
   },
 };
@@ -50,15 +50,16 @@ export function planPrompt(c: Company, plan: Plan, now = new Date()) {
   ].join("\n\n");
   const prompt = [
     `It is ${DAYS[weekday]}, ${day}, ${time} (${c.timezone}). Nobody works yet. You only write the plan, and the person says yes, changes it, or talks it over with you.`,
-    `What the person wants:\n${plan.goal}\n\nIf they don't name a period, plan the next seven days.${plan.goal === ANY_WEEK ? ` They left the choice to you. Decide what would help the company most this week, from the text about the company, what each person on the team can do, what they found lately and what is still open from the plan before. Say in "reply" in one sentence what you put first and why.` : ""}`,
+    `What the person wants:\n${plan.goal}\n\n${plan.goal === ANY_GOAL ? `They left the choice to you. Decide what would help the company most now, from the text about the company, what each person on the team can do, what they found lately and what is still open from the plan before. Say in "reply" in one sentence what you put first and why.` : ""}`,
     `Your team:\n${people.map((id) => { const e = c.employees.find((x) => x.id === id)!; return `${e.name} (${id}), ${e.role}${e.offline ? ", can't use the internet" : ""}${lead.includes(id) ? `, leads ${new Intl.ListFormat("en").format(team(c, id).map(name))}` : ""}`; }).join("\n")}`,
     `Their jobs:\n${people.flatMap((id) => jobsFor(c, id)).map((j) => `- ${j.id}: "${j.title}", done by ${name(j.employee)}${toolsOf(j).length ? `, reads ${toolsOf(j).map((t) => (t === "database" ? "the company's database" : toolName(c, t))).join(" and ")}, and has no web` : ""}${j.schedule?.on ? `, already a routine on ${j.schedule.days.map((d) => DAYS[d]).join(", ")} at ${j.schedule.time}` : ""}${j.ask ? ", needs something each time, so it can't repeat" : ""}. About US$${lineCost(c, { job: j.id, employee: j.employee } as PlanLine).usd.toFixed(2)}. ${cut(j.instructions, 220)}`).join("\n") || "None."}`,
     `What the team found in the last two weeks:\n${known.map((r) => `- ${name(r.employee)}, "${r.title}", ${clock(c.timezone, new Date(r.createdAt)).day}: ${cut(r.result!, 700)}`).join("\n") || "Nothing yet."}`,
     ...(before ? [`The plan before this one:\n${linesOf(before).map((l) => `- ${l.title}, ${name(l.employee)}, ${l.repeats ? "repeats" : lineState(c, before, l).is}`).join("\n")}\nWhat hasn't started there won't start once the person approves the new plan, so take over what still matters.`] : []),
     ...(notes ? [`The person once wrote this about how you lead. Use it only where it fits: what they want now comes first, and it never limits the plan to one task.\n${cut(notes, 1200)}`] : []),
+    `There is no calendar to fill. After the yes, everything that needs nothing else starts at the same time, and each other line starts the moment what it needs is done, so the whole plan takes hours and not days. The only order is "after": name every line whose result is needed. Give a date only if the person asked for one.`,
     `A good plan covers the goal, and not only the easiest part of it. Go through everybody on the team and ask what they could add. Use whoever really helps, and leave out who doesn't. Start from what the team already found. When one thing needs another first, such as a text that needs facts, make two lines and connect them with "after". Never let two lines look up the same thing. Whoever reads a connected tool or the database can only hand their result to a manager, or to somebody who reads one too. Three to eight lines are usually right. Give a line to a manager only when it needs several of their people together.`,
-    `Every line must end in something the person can read or use. Nothing gets posted or sent by itself, so never promise that. Don't add lines for checking or approving, because that always happens. What already runs as a routine goes on by itself: add it only to change its days or time. Let something repeat only if it's really useful every time, because every line costs money. The company can spend US$${c.dailyLimitUsd.toFixed(2)} a day.`,
-    ...(plan.lines.length ? [`Your plan so far. The person may have changed it:\n${JSON.stringify(linesOf(plan).map(({ problem, removed, days, ...l }) => ({ ...l, days: days.map((d) => DAYS[d]) })))}`,
+    `Every line must end in something the person can read or use. Nothing gets posted or sent by itself, so never promise that. Don't add lines for checking or approving, because that always happens. What already runs as a routine goes on by itself: add it only to change its days or time. Let something repeat only if it's really useful every time, because every line costs money. The company can spend US$${c.dailyLimitUsd.toFixed(2)} a day, and what happens once usually all happens today.`,
+    ...(plan.lines.length ? [`Your plan so far. The person may have changed it:\n${JSON.stringify(linesOf(plan).map(({ problem, removed, days, ...l }) => ({ ...l, after: needs(l), days: days.map((d) => DAYS[d]) })))}`,
       ...(plan.lines.some((l) => l.removed) ? [`The person took these out. Don't bring them back unless they ask: ${plan.lines.filter((l) => l.removed).map((l) => l.title).join("; ")}.`] : [])] : []),
     ...(plan.talk.length ? [`What you two said:\n${plan.talk.slice(-12).map((t) => `${t.by === "you" ? "Person" : "You"}: ${t.text}`).join("\n")}\n\nAnswer the last thing the person said, and give the complete plan again. Change only what follows from it. If they only asked something, leave the lines as they are.`] : []),
   ].join("\n\n");
@@ -66,6 +67,11 @@ export function planPrompt(c: Company, plan: Plan, now = new Date()) {
 }
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+/** What was read in a private tool stays with those who have no web, and with leaders, who decide what to pass on. */
+export function mayPass(c: Company, from: Pick<PlanLine, "job">, to: Pick<PlanLine, "job" | "employee">) {
+  const reads = (id?: string) => !!id && isPrivate(c.jobs.find((j) => j.id === id) ?? {});
+  return !reads(from.job) || reads(to.job) || leaders(c).includes(to.employee);
+}
 /** Nothing in an answer is trusted: only people on this team, jobs that exist, and days that can still come. */
 export function cleanLines(c: Company, lead: string, raw: unknown, now = new Date()): PlanLine[] {
   const today = clock(c.timezone, now).day, last = new Date(Date.parse(`${today}T12:00:00Z`) + 60 * 86_400_000).toISOString().slice(0, 10);
@@ -82,13 +88,12 @@ export function cleanLines(c: Company, lead: string, raw: unknown, now = new Dat
     // What repeats runs alone, so it can't be a job that asks for something first.
     const job = leaders(c).includes(employee) ? own[0]?.id : own.find((j) => j.id === wanted?.id && !(repeats && j.ask))?.id;
     if (repeats && leaders(c).includes(employee)) continue; // Leading isn't a job, so it can't become a routine from here.
-    const day = /^\d{4}-\d\d-\d\d$/.test(l.day) && !Number.isNaN(Date.parse(l.day)) && l.day >= today && l.day <= last ? l.day : today;
+    const day = /^\d{4}-\d\d-\d\d$/.test(l.day) && !Number.isNaN(Date.parse(l.day)) && l.day >= today && l.day <= last && !repeats ? l.day : "";
     const id = str(l.id, 12).replace(/\W/g, "");
-    // What was read in a private tool stays with those who have no web, and with leaders, who decide what to pass on.
-    const reads = (id?: string) => !!id && isPrivate(c.jobs.find((j) => j.id === id) ?? {});
-    const after = !repeats && lines.find((x) => x.id === str(l.after, 12).replace(/\W/g, "") && !x.repeats && (!reads(x.job) || reads(job) || leaders(c).includes(employee)))?.id;
-    lines.push({ id: id && !lines.some((x) => x.id === id) ? id : `${Math.max(0, ...lines.map((x) => Number(x.id) || 0)) + 1}`, title, employee, ...(job ? { job } : {}), brief: brief || title, why: str(l.why, 400), repeats, days: repeats ? days : [], day: repeats ? "" : day,
-      time: /^([01]\d|2[0-3]):[0-5]\d$/.test(l.time) ? l.time : "09:00", ...(after ? { after } : {}) });
+    const wants = [l.after ?? []].flat().map((x: unknown) => str(x, 12).replace(/\W/g, ""));
+    const after = repeats ? [] : lines.filter((x) => wants.includes(x.id) && !x.repeats && mayPass(c, x, { job, employee })).map((x) => x.id);
+    lines.push({ id: id && !lines.some((x) => x.id === id) ? id : `${Math.max(0, ...lines.map((x) => Number(x.id) || 0)) + 1}`, title, employee, ...(job ? { job } : {}), brief: brief || title, why: str(l.why, 400), repeats, days: repeats ? days : [], day,
+      time: !repeats && !day ? "" : /^([01]\d|2[0-3]):[0-5]\d$/.test(l.time) ? l.time : "09:00", ...(after.length ? { after } : {}) });
   }
   return lines;
 }
