@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lastYear, neededGrowth, numbersFrom, partsAbout, pick, tableOf, signsIn, textOf, worth } from "../server/sec.ts";
+import { closedPage } from "../server/desk.ts";
 
 const fact = (start: string | undefined, end: string, val: number, form = "10-Q", filed = end) => ({ ...(start ? { start } : {}), end, val, form, filed, accn: "0000000001-26-000001" });
 const usd = (...list: object[]) => ({ units: { USD: list } });
@@ -52,4 +53,11 @@ test("Warning signs come from the kind of paper, and only from the time asked fo
   assert.deepEqual(signsIn(recent, "2026-01-01").map((s) => s.accn), ["a", "b", "c", "f"]);
   assert.deepEqual(signsIn({ ...recent, filingDate: recent.filingDate.map((d) => d.replace("2026-12-01", "2026-02-01")) }, "2026-01-01").map((s) => s.accn), ["b", "c", "f"], "an old change at the top is no sign");
   assert.deepEqual(signsIn(undefined, "2026-01-01"), []);
+});
+test("a website's no counts, and the SEC's papers have their own way", () => {
+  const kit = { tools: [{ name: "read_report" }] } as any;
+  for (const u of ["https://r.jina.ai/https://www.sec.gov/x", "https://archive.ph/abc"]) assert.match(closedPage(u)!, /way|no counts/);
+  assert.match(closedPage("https://www.sec.gov/Archives/x.htm")!, /hasn't added one/);
+  assert.match(closedPage("https://data.sec.gov/x", [kit])!, /read_report/);
+  for (const u of ["https://notsec.gov.example.com/", "https://investor.nvidia.com/news", "nonsense"]) assert.equal(closedPage(u), undefined);
 });

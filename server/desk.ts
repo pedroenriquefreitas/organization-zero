@@ -44,6 +44,14 @@ export const WORDS = {
 };
 
 export type Said = Shown & { isError?: boolean };
+/** Pages that nobody should open, with what to do instead. Services that fetch a page for others are a way around a website's no. */
+const AROUND = /(^|\.)(jina\.ai|12ft\.io|removepaywalls?\.com|archive\.(ph|today|is)|allorigins\.win|corsproxy\.io|translate\.goog|scrape\.do|thingproxy\.freeboard\.io|webcache\.googleusercontent\.com)$/i;
+export function closedPage(url: unknown, kits: Kit[] = []): string | undefined {
+  let host = "";
+  try { host = new URL(String(url)).hostname; } catch { return undefined; }
+  if (AROUND.test(host)) return "This service opens pages for others, also when a website said no. A website's no counts. Take another source, such as the company's own page or the news, and say in your work what you couldn't open.";
+  if (/(^|\.)sec\.gov$/i.test(host)) return kits.some((k) => k.tools.some((t) => t.name === "read_report")) ? "The SEC doesn't open its papers this way. Use the read_report tool." : "The SEC only opens its papers to programs that name a contact, and the person hasn't added one. Don't try other addresses there. Use the numbers and signs you can look up, the company's own investor pages with its results and announcements, and the news. You can still link a paper that a tool gave you.";
+}
 type Uses = { searches: number; pages: number; questions: number; lookups: number };
 /** "free" means that searches have no price of their own. */
 export function openDesk({ web, data, kits: all, onActivity, onDepth, colleagues }: Ask, free = false) {
