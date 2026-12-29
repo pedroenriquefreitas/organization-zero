@@ -1,7 +1,18 @@
 {
   "name": "organization-zero",
-  "version": "0.27.0",
-  "description": "Run your own company of AI agents and see exactly what they are doing.",
+  "version": "0.27.1",
+  "description": "A swarm of AI agents for everything that isn't code. Build it like a company, and see what each agent did, why, and what it cost.",
+  "keywords": [
+    "ai-agents",
+    "agent-swarm",
+    "multi-agent",
+    "org-chart",
+    "automation",
+    "research",
+    "marketing",
+    "claude",
+    "deepseek"
+  ],
   "license": "MIT",
   "homepage": "https://github.com/pedroenriquefreitas/organization-zero#readme",
   "repository": {

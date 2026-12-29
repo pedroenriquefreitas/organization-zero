@@ -1,8 +1,10 @@
 # Organization Zero
 
-**Build a company of AI agents, try different ways to organize it, and see exactly what it's doing.**
+**A swarm of AI agents for everything that isn't code.**
 
-One agent is easy. A whole team raises new questions. Who should lead? Who talks to whom? What runs every morning, and what waits for your yes? Organization Zero lets you try the answers with a real team: draw the org chart, give it work, and see what each agent did, why, and what it cost.
+Many agent teams are made for writing software. This one is for the rest of the work: researching a company, running a marketing team, answering customers, or explaining the numbers every Monday.
+
+You build it like a company. Draw the org chart, give the team a goal, and see what each agent did, why, and what it cost. Then move people around, ask again, and find the structure that works best.
 
 ![An org chart with a coordinator, a manager and four employees](docs/team.png)
 
