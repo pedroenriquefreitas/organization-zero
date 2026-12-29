@@ -24,7 +24,7 @@ The app opens in your browser and asks which AI you want to use: ChatGPT, with y
 
 ### Design the organization
 
-- **Say it, get a team:** Describe the results you want, by voice or text, and get a proposed team to adjust.
+- **Say it, get a team:** Describe the results you want, by voice or text, and get a proposed team to adjust. Or add a ready-made department, such as content or market research.
 - **Drag and drop:** Change who reports to whom at any time.
 - **Different structures:** One coordinator, managers on several levels, everyone talking to everyone, or only you.
 - **Editable agents:** Each one has its own instructions, jobs and rules, and you choose if it can use the internet.
