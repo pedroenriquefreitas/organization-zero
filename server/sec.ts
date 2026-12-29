@@ -182,6 +182,23 @@ export function lastYear(n: Numbers): Period | undefined {
   return { start: q[3].start, end: q[0].end, accn: q[0].accn, v };
 }
 
+// ---- Signs that something is wrong
+
+const SIGNS: [RegExp, RegExp, string][] = [
+  [/^NT 10-/, /./, "told the SEC that a report would be late"], [/^8-K/, /\b4\.02\b/, "said that earlier numbers can't be relied on"], [/^8-K/, /\b4\.01\b/, "changed its auditor"],
+  [/^8-K/, /\b2\.04\b/, "said that a debt can fall due early"], [/^8-K/, /\b3\.01\b/, "got a warning that it could lose its listing"], [/^8-K/, /\b1\.05\b/, "reported a security breach"], [/^10-[KQ]\/A/, /^/, "corrected or added to a report"],
+];
+/** What the kind of a paper alone gives away. Exact, and nobody has to read anything. */
+export function signsIn(recent: any, since: string): { date: string; what: string; accn: string }[] {
+  return ((recent?.form ?? []) as string[]).flatMap((form, i) => recent.filingDate[i] < since ? [] : SIGNS.filter(([f, items]) => f.test(form) && items.test(/^NT/.test(form) ? form : recent.items?.[i] ?? "")).map(([, , what]) => ({ date: recent.filingDate[i], what, accn: recent.accessionNumber[i] })));
+}
+async function signsText(x: Listed): Promise<string> {
+  try {
+    const found = signsIn((await json(`https://data.sec.gov/submissions/${padded(x.cik)}.json`, 2)).filings?.recent, new Date(Date.now() - 400 * DAY).toISOString().slice(0, 10));
+    return found.length ? `Signs to look into before you trust the numbers, from its own papers of the last 13 months:\n${found.slice(0, 8).map((s) => `- ${s.date}: it ${s.what} ([paper](${filingUrl(x.cik, s.accn)}))`).join("\n")}\nFind out why, and pass it on, even if the answer is harmless.` : "";
+  } catch { return ""; }
+}
+
 // ---- What a price assumes
 
 /** What ten years of free cash flow are worth today. The part of sales that stays as cash moves in a straight line to where the person thinks it will be. After year ten it grows by "later". */
@@ -208,14 +225,18 @@ async function priceText(x: Listed, price: number, marginThen: number | undefine
   const years = n.years, past = (k: number) => yearly(years[0]?.v.sales, yearBefore(years, years[0], k)?.v.sales, k);
   const row = (name: string, v: string) => `| ${name} | ${v} |`;
   const needs = (rate: number) => (margin === undefined || end === undefined ? undefined : neededGrowth(whole, t.v.sales!, margin, end, rate));
+  // Pay in shares is a cost for the owners. With the same sum in one place, nobody mixes two ways of measuring.
+  const paid = share(t.v.paidInShares, t.v.sales), strict = marginThen === undefined && paid && margin !== undefined ? neededGrowth(whole, t.v.sales, margin - paid, margin - paid) : undefined;
   return [
     ...(n.currency !== "USD" ? [`Careful: this company reports in ${n.currency}, so the price has to be in ${n.currency} for one ordinary share. A paper sold in New York can stand for several of them.`] : []),
     `${title(x)} at ${price} ${n.currency} a share. Numbers for the twelve months to ${t.end}, from [this filing](${filingUrl(x.cik, t.accn)}) and the ones before it. The app did the sums.`,
     ["| What | Value |", "| --- | --- |", row(`Value of all shares, ${n.currency} millions`, mio(value)), row("Value with debt and without cash", mio(whole)), row("Price for one of profit (P/E)", t.v.profit && t.v.profit > 0 ? nr(value / t.v.profit, 1) : "no profit"), row("Price for one of free cash flow", cash && cash > 0 ? nr(value / cash, 1) : "no free cash flow"), row("Value for one of sales", nr(whole / t.v.sales, 1)), row("Free cash flow of sales", pct(margin)), row("The same, after pay in shares", pct(share(cash === undefined ? undefined : cash - (t.v.paidInShares ?? 0), t.v.sales))), row("Sales growth a year, last 3, 5 and 10 years", [3, 5, 10].map((k) => pct(past(k))).join(", "))].join("\n"),
     needs(0.09) === undefined ? "There is no honest answer to what growth this price needs: the free cash flow is missing or too small. Ask again with margin_in_ten_years, the part of sales you think can stay as free cash flow, in percent, and say in your work why you think so."
       : `What the price needs: sales have to grow ${pct(needs(0.09))} a year for ten years, if ${pct(end)} of sales is free cash flow by then, the owner wants 9% a year, and growth after that is 3%. If the owner is happy with 8%, it needs ${pct(needs(0.08))}. If they want 10%, it needs ${pct(needs(0.1))}. Compare this with the growth of the past years. It's a sum with assumptions and not a forecast, so name them.`,
+    strict === undefined ? "" : `If pay in shares counts as a cost, as it should when companies are compared, it needs ${pct(strict)} a year for the 9%. Use this one in comparisons, the same for every company.`,
+    await signsText(x),
     "This doesn't fit banks, insurers and real estate companies, because cash flow means something else there. If the company has several kinds of shares or a listing where one paper stands for several shares, check the value of all shares against another source.",
-  ].join("\n\n");
+  ].filter(Boolean).join("\n\n");
 }
 
 // ---- Finding companies by their numbers
@@ -314,7 +335,7 @@ const TOOLS: { name: string; about: string; description: string; inputSchema: Re
           if (!n.years.length && !n.quarters.length) return `${x.name}: the SEC has no numbers in a form the app can read.`;
           const table = (name: string, l: Period[], many: number) => (l.length && many > 0 ? `${name}\n${tableOf(x.cik, n, l, Math.min(many, 12))}` : "");
           const newest = [n.years[0]?.end ?? "", n.quarters[0]?.end ?? ""].sort().at(-1)!, old = Date.now() - Date.parse(newest) > 200 * DAY;
-          return [`${title(x)}${old ? `. Careful: the newest numbers here are from ${newest}. Find newer ones in its reports or on its own website` : ""}`, table("Years", n.years, years), table("Single quarters", n.quarters, quarters)].filter(Boolean).join("\n\n");
+          return [`${title(x)}${old ? `. Careful: the newest numbers here are from ${newest}. Find newer ones in its reports or on its own website` : ""}`, table("Years", n.years, years), table("Single quarters", n.quarters, quarters), await signsText(x)].filter(Boolean).join("\n\n");
         } catch (e) { return `${w}: ${e instanceof Error ? e.message : "It didn't work."}`; }
       }));
       return `${parts.join("\n\n---\n\n")}\n\nFree cash flow is cash from operations without spending on buildings and equipment. "–" means the company didn't report it under a name the app knows, and not zero. Numbers of shares from before a split can't be compared with later ones.`;

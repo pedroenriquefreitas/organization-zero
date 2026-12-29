@@ -1,7 +1,7 @@
 // Official numbers: what companies report, turned into years, quarters and sums.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lastYear, neededGrowth, numbersFrom, partsAbout, pick, tableOf, textOf, worth } from "../server/sec.ts";
+import { lastYear, neededGrowth, numbersFrom, partsAbout, pick, tableOf, signsIn, textOf, worth } from "../server/sec.ts";
 
 const fact = (start: string | undefined, end: string, val: number, form = "10-Q", filed = end) => ({ ...(start ? { start } : {}), end, val, form, filed, accn: "0000000001-26-000001" });
 const usd = (...list: object[]) => ({ units: { USD: list } });
@@ -45,4 +45,10 @@ test("companies by ticker or name, and the right part of a long report", () => {
   assert.match(partsAbout(text, "customer accounted revenue"), /31% of revenue/);
   assert.ok(partsAbout(text, "customer accounted revenue").length < 2500);
   assert.match(partsAbout(text, "volcano"), /Nothing in this report/);
+});
+
+test("Warning signs come from the kind of paper, and only from the time asked for", () => {
+  const recent = { form: ["8-K", "NT 10-Q", "8-K", "10-K", "8-K", "10-K/A"], filingDate: ["2026-12-01", "2026-11-20", "2026-10-01", "2026-03-01", "2024-01-01", "2026-04-01"], items: ["5.02,9.01", "", "4.02,9.01", "", "4.02", ""], accessionNumber: ["a", "b", "c", "d", "e", "f"] };
+  assert.deepEqual(signsIn(recent, "2026-01-01").map((s) => s.accn), ["b", "c", "f"]);
+  assert.deepEqual(signsIn(undefined, "2026-01-01"), []);
 });
