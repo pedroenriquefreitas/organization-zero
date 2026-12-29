@@ -73,8 +73,8 @@ const text = (description: string) => ({ type: "string", description });
 export type Studio = Kit & { /** What was drawn or changed in this piece of work. */ drawn: () => Visual[]; spent: () => number };
 
 /** For whoever judges pictures and doesn't make any. */
-export function viewer(folder: Folder, visuals: Visual[], signal?: AbortSignal, look = see): Kit {
-  return { id: "studio", name: "Studio", open: true, own: true, tools: [SEE], close: async () => {}, call: (_, input) => seen(folder, visuals, String(input.picture ?? ""), look, signal) };
+export function viewer(folder: Folder, visuals: Visual[], say: (what: string) => void, signal?: AbortSignal, look = see): Kit {
+  return { id: "studio", name: "Studio", open: true, own: true, tools: [SEE], close: async () => {}, call: async (_, input) => { const x = await seen(folder, visuals, String(input.picture ?? ""), look, signal); say(`“${x.text.split(",")[0]}”`); return x; } };
 }
 const SEE = { name: "see", description: "Shows you a picture from a line such as ![Name](visual:1a2b3c4d), or a photo such as photo:1a2b3c4d.", inputSchema: { type: "object", additionalProperties: false, properties: { picture: text("visual:… or photo:…") }, required: ["picture"] } };
 async function seen(folder: Folder, visuals: Visual[], which: string, look: typeof see, signal?: AbortSignal): Promise<Shown> {

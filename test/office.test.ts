@@ -819,3 +819,18 @@ test("a designer gets the company's photos, and the coordinator looks at the pic
   o.do({ type: "pictureOut", id });
   assert.deepEqual([o.company().pictures.length, !!o.folder.photo(id)], [0, true], "a finished ad may still use it");
 });
+test("pictures made for a colleague are judged too, because nobody further on can change them", async (t) => {
+  const { o, looks } = office(t, async (ask, n) => {
+    if (n === 1) return { handoffs: [{ job: "write-post", request: "Make an ad" }] };
+    const kit = ask.kits?.list.find((k) => k.tools.some((x) => x.name === "draw"));
+    if (!kit) return { work: "Together" };
+    const said = await kit.call("draw", { name: "Ad", width: 200, height: 200, html: "<p>One</p>" }) as { text: string };
+    return { work: said.text.match(/!\[.*\)/)![0] };
+  }, 0.1, async (ask) => { const kit = ask.kits?.list[0]; if (kit) await kit.call("see", { picture: ask.prompt.match(/visual:[0-9a-f]{8}\)(?!”)/g)!.at(-1)! }).catch(() => {}); return {}; });
+  o.folder.write("employees/bia.md", "---\nname: Bia\nrole: Design\nvisuals: on\n---\nDraws");
+  o.do({ type: "run", job: "plan-the-day" });
+  await o.quiet();
+  const made = o.company().runs.find((r) => r.employee === "bia")!;
+  assert.ok(made.review, "the coordinator looked at Bia's picture");
+  assert.match(looks[0].prompt, /made this as part of the team's work/);
+});

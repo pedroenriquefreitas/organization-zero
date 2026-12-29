@@ -33,6 +33,8 @@ ${photos ? `- Choose for each idea what carries it best: a photo, or drawing and
 - Whoever sees it must understand what is offered, and see or read the thing itself. A clever scene that could be for any shop isn't enough.
 - What stands on an object in a photo, such as a name on a bag, has to belong to it: follow its angle and folds, and mix it in with mix-blend-mode, or have it made as part of the photo and check each letter.
 - In a story, keep the top 14% and the lowest 20% free of text, because the app's own buttons are there.
+- The company's logo or name belongs in an ad, small and calm. If you have neither, keep one quiet corner free for it, and say below which one.
+- Let a photo that fills the picture run a few pixels over each edge.
 - Never stretch letters. Leave enough space between lines, so that no letter touches one above or below, and mind accents.
 - Place things with fixed positions, and break the lines of text yourself. Nothing overlaps by accident, and nothing is cut that should be read.
 - Look at each picture the way a stranger does, and be hard on it. Correct it, or throw it away and take another idea. Usually the second or third version is the good one. Draw all ideas once before you polish one.

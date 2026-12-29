@@ -342,7 +342,10 @@ export class Office {
     const c = this.company();
     const lead = coordinatorOf(c);
     const more = !isPrivate(run) && this.nextUp(c, { ...run, handoffs: answer.handoffs }).some((x) => x.begin); // Then the last look comes when those results are in.
-    return !!lead && answer.status === "done" && !run.review && !more && !forColleague(c, run) && askedFor(c, run).trigger.by === "you" && !leaders(c).includes(run.employee);
+    if (!lead || answer.status !== "done" || run.review || more || leaders(c).includes(run.employee)) return false;
+    // Nobody further on can change a picture, so pictures are judged as soon as they are made, wherever they go next.
+    if (run.visuals?.some((v) => answer.work.includes(`(visual:${v.id})`)) && c.employees.find((e) => e.id === run.employee)?.draws) return true;
+    return !forColleague(c, run) && askedFor(c, run).trigger.by === "you";
   }
   private async look(run: Run, answer: Answer, signal: AbortSignal): Promise<Answer> {
     this.save(run); // With what the work just cost, so the money for the day is right.
@@ -361,7 +364,7 @@ export class Office {
     try {
       // What was read in a private tool never goes to DeepSeek here either.
       const pictures = /\]\(visual:/.test(answer.work);
-      const { value, costUsd } = await this.brain({ ...(pictures ? { offline: true, kits: { most: 2, list: [viewer(this.folder, [...(run.visuals ?? []), ...c.runs.flatMap((r) => r.visuals ?? [])], signal)] } } : {}), ai: ready(aiFor(c, lead, run), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? Math.min(CHECK_COST, left) : pictures ? 0.3 : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run)) });
+      const { value, costUsd } = await this.brain({ ...(pictures ? { offline: true, kits: { most: 2, list: [viewer(this.folder, [...(run.visuals ?? []), ...c.runs.flatMap((r) => r.visuals ?? [])], (what) => say(`Looking at ${what}`), signal)] } } : {}), ai: ready(aiFor(c, lead, run), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? Math.min(CHECK_COST, left) : pictures ? 0.3 : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run)) });
       if (signal.aborted) return answer;
       this.spent.delete(run.id);
       run.costs.push({ at: now(), usd: costUsd });
@@ -421,7 +424,7 @@ export class Office {
       // Public tools are there for everyone who can use the internet. One that doesn't answer holds nobody up.
       if (!isPrivate(run) && !run.offline && this.openTool) for (const x of openTools(c)) await this.openTool(x).then((k) => kits.push(k), () => {});
       if (c.employees.find((e) => e.id === run.employee)!.draws) kits.push(art = studio({ folder: this.folder, old: run.visuals ?? [], maxUsd: run.maxCostUsd / 2, signal, say: (text) => { if (!signal.aborted) { run.activity.push({ at: now(), kind: "step", text }); this.save(run); } } }));
-      else if (/\]\(visual:/.test(`${run.request}${run.draft}`)) kits.push(viewer(this.folder, c.runs.flatMap((r) => r.visuals ?? []), signal));
+      else if (/\]\(visual:/.test(`${run.request}${run.draft}`)) kits.push(viewer(this.folder, c.runs.flatMap((r) => r.visuals ?? []), (what) => { if (!signal.aborted) { run.activity.push({ at: now(), kind: "step", text: `Looking at ${what}` }); this.save(run); } }, signal));
       if (signal.aborted) throw new Error("Stopped.");
       const { value, costUsd, searches } = await this.brain({
         ai: run.ai, effort: "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
