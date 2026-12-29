@@ -49,6 +49,7 @@ test("companies by ticker or name, and the right part of a long report", () => {
 
 test("Warning signs come from the kind of paper, and only from the time asked for", () => {
   const recent = { form: ["8-K", "NT 10-Q", "8-K", "10-K", "8-K", "10-K/A"], filingDate: ["2026-12-01", "2026-11-20", "2026-10-01", "2026-03-01", "2024-01-01", "2026-04-01"], items: ["5.02,9.01", "", "4.02,9.01", "", "4.02", ""], accessionNumber: ["a", "b", "c", "d", "e", "f"] };
-  assert.deepEqual(signsIn(recent, "2026-01-01").map((s) => s.accn), ["b", "c", "f"]);
+  assert.deepEqual(signsIn(recent, "2026-01-01").map((s) => s.accn), ["a", "b", "c", "f"]);
+  assert.deepEqual(signsIn({ ...recent, filingDate: recent.filingDate.map((d) => d.replace("2026-12-01", "2026-02-01")) }, "2026-01-01").map((s) => s.accn), ["b", "c", "f"], "an old change at the top is no sign");
   assert.deepEqual(signsIn(undefined, "2026-01-01"), []);
 });

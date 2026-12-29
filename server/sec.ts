@@ -186,11 +186,14 @@ export function lastYear(n: Numbers): Period | undefined {
 
 const SIGNS: [RegExp, RegExp, string][] = [
   [/^NT 10-/, /./, "told the SEC that a report would be late"], [/^8-K/, /\b4\.02\b/, "said that earlier numbers can't be relied on"], [/^8-K/, /\b4\.01\b/, "changed its auditor"],
-  [/^8-K/, /\b2\.04\b/, "said that a debt can fall due early"], [/^8-K/, /\b3\.01\b/, "got a warning that it could lose its listing"], [/^8-K/, /\b1\.05\b/, "reported a security breach"], [/^10-[KQ]\/A/, /^/, "corrected or added to a report"],
+  [/^8-K/, /\b2\.04\b/, "said that a debt can fall due early"], [/^8-K/, /\b3\.01\b/, "reported a problem with its listing, or a move to another exchange"], [/^8-K/, /\b1\.05\b/, "reported a security breach"], [/^10-[KQ]\/A/, /^/, "corrected or added to a report"],
+  [/^8-K/, /\b5\.02\b/, "reported a change among its directors or top managers"],
 ];
 /** What the kind of a paper alone gives away. Exact, and nobody has to read anything. */
 export function signsIn(recent: any, since: string): { date: string; what: string; accn: string }[] {
-  return ((recent?.form ?? []) as string[]).flatMap((form, i) => recent.filingDate[i] < since ? [] : SIGNS.filter(([f, items]) => f.test(form) && items.test(/^NT/.test(form) ? form : recent.items?.[i] ?? "")).map(([, , what]) => ({ date: recent.filingDate[i], what, accn: recent.accessionNumber[i] })));
+  // Managers come and go, so that only counts when it is recent.
+  const lately = new Date(Date.parse(since) + 280 * DAY).toISOString().slice(0, 10);
+  return ((recent?.form ?? []) as string[]).flatMap((form, i) => recent.filingDate[i] < since ? [] : SIGNS.filter(([f, items, what]) => (recent.filingDate[i] >= lately || !/top managers/.test(what)) && f.test(form) && items.test(/^NT/.test(form) ? form : recent.items?.[i] ?? "")).map(([, , what]) => ({ date: recent.filingDate[i], what, accn: recent.accessionNumber[i] })));
 }
 async function signsText(x: Listed): Promise<string> {
   try {
@@ -226,7 +229,7 @@ async function priceText(x: Listed, price: number, marginThen: number | undefine
   const row = (name: string, v: string) => `| ${name} | ${v} |`;
   const needs = (rate: number) => (margin === undefined || end === undefined ? undefined : neededGrowth(whole, t.v.sales!, margin, end, rate));
   // Pay in shares is a cost for the owners. With the same sum in one place, nobody mixes two ways of measuring.
-  const paid = share(t.v.paidInShares, t.v.sales), strict = marginThen === undefined && paid && margin !== undefined ? neededGrowth(whole, t.v.sales, margin - paid, margin - paid) : undefined;
+  const paid = share(t.v.paidInShares, t.v.sales), strict = paid && margin !== undefined && end !== undefined ? neededGrowth(whole, t.v.sales, margin - paid, end - paid) : undefined;
   return [
     ...(n.currency !== "USD" ? [`Careful: this company reports in ${n.currency}, so the price has to be in ${n.currency} for one ordinary share. A paper sold in New York can stand for several of them.`] : []),
     `${title(x)} at ${price} ${n.currency} a share. Numbers for the twelve months to ${t.end}, from [this filing](${filingUrl(x.cik, t.accn)}) and the ones before it. The app did the sums.`,

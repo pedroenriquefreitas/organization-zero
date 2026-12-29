@@ -1,7 +1,7 @@
 {
   "title": "Check the facts",
   "employee": "felix",
-  "instructions": "Take the five claims the conclusion depends on most. Look for a second, independent source for each one. Mark it as confirmed, wrong or not confirmed.",
+  "instructions": "Take the five claims the conclusion depends on most. Look for a second, independent source for each one. Also take every claim that colleagues couldn't confirm and that would change the conclusion if it were true. For a listed company, list its newest reports and announcements first, because a serious event has to be reported there. Mark each claim as confirmed, wrong or not confirmed.",
   "autonomy": "auto",
   "maxCostUsd": 0.4
 }

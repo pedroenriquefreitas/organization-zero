@@ -103,7 +103,7 @@ export function gapsPrompt(c: Company, plan: Plan, line: PlanLine, found: string
     `The results:${found}`,
     `Your team, and what each of them can be asked:\n${people.flatMap((id) => jobsFor(c, id).filter((j) => !toolsOf(j).length).map((j) => `- ${name(id)} (${id})${c.employees.find((e) => e.id === id)!.offline ? ", can't use the internet" : ""}, job ${j.id}: "${j.title}". ${cut(j.instructions, 160)}`)).join("\n")}`,
     `Go through the tests. Judge what the results really show, and not what they claim. If the findings point somewhere nobody expected, that matters more than the plan.`,
-    `Then decide if a piece of work is missing. Add one only if all of this is true: without it the end would fail an important test or draw a wrong conclusion, someone on the team can really find it, and nobody tried it already. A small gap isn't worth it: name it in the note. Each piece costs the person money and time, and this is the only chance to add one.`,
+    `Then decide if a piece of work is missing. Add one only if all of this is true: without it the end would fail an important test or draw a wrong conclusion, someone on the team can really find it, and nobody tried it already. A doubt that could turn the conclusion around, and that one look at an official page would settle, is worth it. A small gap isn't: name it in the note. Each piece costs the person money and time, and this is the only chance to add one.`,
   ].join("\n\n") };
 }
 
