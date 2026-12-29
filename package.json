@@ -1,6 +1,6 @@
 {
   "name": "organization-zero",
-  "version": "0.37.0",
+  "version": "0.37.1",
   "description": "A swarm of AI agents for everything that isn't code. Build it like a company, and see what each agent did, why, and what it cost.",
   "keywords": [
     "ai-agents",

@@ -312,5 +312,5 @@ test("whoever writes the end knows what the person was told before, and the plan
   assert.doesNotMatch(promptFor(c, run({})), /hidden end/);
   c.runs = [run({ id: "a", status: "done", result: "# Halozyme first", costs: [{ at: new Date().toISOString(), usd: 2 }] })];
   c.dailyLimitUsd = 4.3;
-  assert.match(planPrompt(c, { id: "p", by: c.coordinator!, goal: "g", lines: [], talk: [], costs: [], status: "working", createdAt: "" } as any).prompt, /US\$2\.30 is left now.*about 5 lines before the last one/);
+  assert.match(planPrompt(c, { id: "p", by: c.coordinator!, goal: "g", lines: [], talk: [], costs: [], status: "working", createdAt: "" } as any).prompt, /US\$2\.30 is left now.*about 4 lines before the last one/);
 });

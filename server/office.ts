@@ -100,7 +100,7 @@ export class Office {
     // The text at the end stands on everything the others were paid for. It must not stop halfway because of a limit made for a normal job.
     // It also starts with a little less than its job allows, when that is what the day has left. Otherwise it would wait until tomorrow.
     const room = Math.floor((c.dailyLimitUsd - spentToday(c)) * 100) / 100;
-    const maxCostUsd = more.closes && room >= 0.3 ? Math.min(Math.max(job.maxCostUsd, FINAL_COST), room) : job.maxCostUsd;
+    const maxCostUsd = more.closes && room >= 0.3 ? Math.min(Math.max(job.maxCostUsd, FINAL_COST), Math.max(room - CHECK_COST / 2, 0.3)) : job.maxCostUsd;
     const run = this.newRun({
       job: job.id, title, employee: job.employee, trigger, request, depth,
       autonomy: job.autonomy, instructions, maxCostUsd, data: job.data, uses: job.uses, ...more,
@@ -253,7 +253,7 @@ export class Office {
         const own = (l: any) => c.jobs.find((j) => j.id === l?.job && j.employee === l.employee && !toolsOf(j).length) ?? c.jobs.find((j) => j.employee === l?.employee && !toolsOf(j).length && !missing(c, j).length);
         const first = Math.max(0, ...plan.lines.map((l) => Number(l.id) || 0)) + 1;
         const asked = (Array.isArray(value.lines) ? value.lines : []).slice(0, MORE).map((l: any, i: number) => ({ title: l?.title, employee: l?.employee, job: own(l)?.id, brief: l?.brief, why: l?.why, id: `${first + i}`, repeats: false }));
-        const more = cleanLines(c, plan.by, asked).filter((l) => l.job && mayPass(c, l, line));
+        const more = cleanLines(c, plan.by, asked).filter((l) => l.job && mayPass(c, l, line)).slice(0, this.roomForMore(costUsd));
         end({ at, text: str(value.say, 300), note: str(value.note, 2000) }, costUsd, more);
       } catch (e) {
         // The last part can do without this look, so it starts anyway. Not after a stop: then the person starts it.
@@ -264,6 +264,11 @@ export class Office {
     stop.signal.addEventListener("abort", () => { if (!this.closed) end({ at }, this.spent.get(key) ?? PLAN_COST, [], "You stopped this."); }, { once: true });
     this.jobsDone.push(look().finally(() => { this.busy.delete(key); this.spent.delete(key); this.tick(); }).catch((e) => console.error(e instanceof Error ? e.message : e)));
     return true;
+  }
+  /** How many pieces of research still fit into today's money, once the last part and its check have theirs. */
+  private roomForMore(spent: number) {
+    const c = this.company();
+    return Math.max(0, Math.floor((c.dailyLimitUsd - spentToday(c) - spent - FINAL_COST) / 0.3));
   }
   private startLine(planId: string, lineId: string) {
     const c = this.company();
