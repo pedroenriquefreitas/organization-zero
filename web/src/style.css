@@ -47,6 +47,9 @@ em { font-style: normal; }
 .top nav [aria-current] { background: var(--hi); color: var(--ink); }
 .top nav em, .node em { background: var(--coral); color: var(--dark); border-radius: 11px; font-size: 13px; font-weight: 700; padding: 1px 7px; margin-left: 7px; }
 .money { font-variant-numeric: tabular-nums; }
+.top > .row { flex-wrap: nowrap; white-space: nowrap; }
+@media (max-width: 1460px) { .top { column-gap: 12px; } .top nav button { padding-inline: 10px; } }
+@media (max-width: 1240px) { .money { display: none; } }
 #root { min-height: 100dvh; display: flex; flex-direction: column; }
 #root > .view { flex: 1; padding: var(--side); width: 100%; }
 #root > .view.on-board { display: grid; }

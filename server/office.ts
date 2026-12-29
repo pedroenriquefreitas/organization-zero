@@ -71,6 +71,8 @@ export class Office {
   }
 
   company(): Company { return readCompany(this.folder.read()); }
+  /** The person put this work on their blog. */
+  published(id: string, { url, live }: { url: string; live: boolean }) { const run = need(this.company().runs.find((r) => r.id === id), "This work doesn't exist anymore."); this.save({ ...run, published: { at: now(), url, live } }); }
   private save(run: Run) { this.folder.write(`runs/${run.id}.json`, run); }
   private run(id: unknown): Run { return need(this.company().runs.find((r) => r.id === id), "This work doesn't exist anymore."); }
 

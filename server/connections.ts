@@ -253,6 +253,12 @@ export function fromForm(d: any, there: Pick<Connection, "id" | "kind" | "accoun
     if (email && !/^[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+$/.test(email)) throw new Refused("This isn't an email address. Correct it, or leave it empty.");
     return { connection: { id: s.id, name: s.name, kind: s.kind }, secret: { url: s.places![0][1], headers: email ? { "user-agent": `Organization Zero ${email}` } : {} } };
   }
+  if (s?.kind === "blog") {
+    const user = str(d.user, 200), password = str(d.password, 200), typed = str(d.extra, 300), url = cleanUrl(/^https?:/.test(typed) ? typed : `https://${typed}`);
+    if (!user || !password) throw new Refused("Write your user name, and paste the application password.");
+    const base = `${url.origin}${url.pathname.replace(/\/(wp-admin|wp-login\.php).*$/, "").replace(/\/$/, "")}`;
+    return { connection: { id: s.id, name: s.name, kind: s.kind, account: base.replace(/^https?:\/\//, "") }, secret: { url: base, headers: { Authorization: `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}` } } };
+  }
   if (s?.kind === "google") {
     const property = str(d.extra, 40).replace(/^properties\//, "");
     if (property && !/^\d+$/.test(property)) throw new Refused("The number of the property has only digits. The one that begins with G- is another one.");

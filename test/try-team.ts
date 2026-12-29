@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readCompany } from "../shared/model.ts";
 import { lineState } from "../shared/plan.ts";
+import { pageOf } from "../shared/visual.ts";
 import { agent } from "../server/agent.ts";
 import { Folder } from "../server/folder.ts";
 import { Office } from "../server/office.ts";
@@ -37,6 +38,7 @@ async function team() {
   save("runs.md", c.runs.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((r) => [`# ${r.employee}: ${r.title}`, `${r.id}\n${r.kind}, ${r.status}${r.error ? `, ${r.error}` : ""}, US$${r.costs.reduce((s, x) => s + x.usd, 0).toFixed(3)}, ${r.createdAt} to ${r.finishedAt}`, r.activity.map((a) => `- ${JSON.stringify(a).slice(0, 300)}`).join("\n"), r.result ?? ""].join("\n\n")).join("\n\n---\n\n"));
   const last = p.lines.filter((l) => !p.lines.some((x) => [x.after ?? []].flat().includes(l.id))).map((l) => c.runs.find((r) => r.id === l.run));
   save("team.md", last.map((r) => r?.result ?? "Nothing.").join("\n\n---\n\n"));
+  for (const v of c.runs.flatMap((r) => r.visuals ?? [])) save(`visual-${v.id}.html`, pageOf(v));
   console.log(`Team: US$${costs.reduce((s, x) => s + x.usd, 0).toFixed(2)}, ${minutes(from)} minutes, ${c.runs.length} pieces of work, ${c.runs.filter((r) => r.status !== "done").length} not finished.`);
 }
 async function alone() {

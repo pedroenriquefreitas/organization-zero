@@ -3,6 +3,7 @@ import { useState } from "react";
 import { headline, siteOf, workOf, type Run } from "../../shared/model.ts";
 import { teamBehind, type Helper } from "../../shared/plan.ts";
 import { useOffice } from "./api.ts";
+import { ToBlog } from "./blog.tsx";
 import { EmailMe } from "./email.tsx";
 import { Face, Icon, nameOf, Text } from "./parts.tsx";
 
@@ -64,4 +65,4 @@ function Copy({ run }: { run: Run }) {
 }
 
 /** What to do with finished work. The app can't post or send it anywhere, so these are the ways out. */
-export const Take = ({ run }: { run: Run }) => (workOf(run).text ? <><Copy run={run} /><EmailMe run={run} /></> : null);
+export const Take = ({ run }: { run: Run }) => (workOf(run).text ? <><Copy run={run} /><EmailMe run={run} /><ToBlog run={run} /></> : null);

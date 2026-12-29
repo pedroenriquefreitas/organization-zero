@@ -3,6 +3,8 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
+import { articleOf } from "../shared/report.ts";
+import type { Publisher } from "./blog.ts";
 import { AIS, headline, readCompany, slug, workOf, type Ai, type Draft, type Me } from "../shared/model.ts";
 import type { Sender } from "./mailer.ts";
 import type { Brain } from "./agent.ts";
@@ -27,7 +29,7 @@ export type Options = {
   /** Where the keys of connected tools are kept. */
   secrets: string; /** Where the sign-in to ChatGPT is kept. */ signIn: string; tools: Record<Connection["kind"], ToolSource>;
   /** Sends a report to the person, from an inbox they connected. */
-  mail: Sender;
+  mail: Sender; /** Puts a finished text on the blog, only when the person presses the button. */ publish: Publisher;
 };
 
 const str = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
@@ -73,6 +75,7 @@ export function createApp(o: Options) {
     const known = (x: Connection) => { const s = secrets.get(id)?.[x.id]; return x.kind === "email" && !x.account && s && "host" in s ? s : undefined; };
     if (all.some(known)) folder.write("connections.json", all.map((x) => { const s = known(x), at = s && mailAt(s.host); return s ? { ...x, account: s.user, name: at?.name ?? `Email at ${s.user.split("@")[1]}`, ...(at ? { mail: at.id } : {}) } : x; }));
   };
+  const publishing = new Set<string>();
   const office = (id: string) => {
     if (!ids().includes(id)) throw new Refused("This company doesn't exist.");
     if (!offices.has(id)) offices.set(id, new Office(join(o.companies, id), o.brain, (d) => {
@@ -202,6 +205,21 @@ export function createApp(o: Options) {
           if (!c.me || !from || !secret) throw new Refused("The inbox that sends your reports isn't connected anymore. Choose another way in Settings.");
           await o.mail(secret, from.mail, { to: c.me.email, subject: `${headline(run)} (${c.name})`, ...work, foot: `Made by ${c.employees.find((e) => e.id === run.employee)?.name ?? "an employee"}, an AI employee at ${c.name}. You asked the app to send you this.` });
           return send(200, { to: c.me.email });
+        }
+        if (area === "companies" && action === "publish") {
+          // Only a finished text, only on the blog the person connected, and only once.
+          const c = office(id).company(), run = c.runs.find((r) => r.id === data.run), work = run && articleOf(workOf(run).text);
+          if (!run || run.status !== "done" || !work?.text) throw new Refused("Only finished work that you said yes to can go on the blog.");
+          if (run.published || publishing.has(run.id)) throw new Refused("This is already on your blog.");
+          const blog = c.connections.find((x) => x.kind === "blog"), secret = blog && secrets.get(id)?.[blog.id], title = str(data.title, 200);
+          if (!secret) throw new Refused("Connect your blog first, under Connections.");
+          if (!title) throw new Refused("Give it a title.");
+          publishing.add(run.id);
+          try {
+            const live = data.live === true, { url } = await o.publish(secret, { title, about: str(data.about, 400), text: work.text, live });
+            office(id).published(run.id, { url, live });
+            return send(200, { url });
+          } finally { publishing.delete(run.id); }
         }
         if (area === "companies" && action === "connection") {
           const { folder } = office(id);

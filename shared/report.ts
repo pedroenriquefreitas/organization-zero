@@ -74,3 +74,10 @@ export function honest(text: string, given: string) {
   });
   return { text: clean.replace(/\n{3,}/g, "\n\n"), out };
 }
+
+/** A text for a blog in its parts. The title is the first heading, and the description is a line in italics right below it. */
+export function articleOf(text: string): { title: string; about: string; text: string } {
+  const [, title = "", rest = text] = text.match(/^\s*#{1,2} +([^\n]+)\n([\s\S]*)$/) ?? [];
+  const [, about = "", body = rest] = rest.match(/^\s*(?:\*|_)(?![*_\s])([^\n]+?)(?:\*|_)[ \t]*(?:\n|$)([\s\S]*)$/) ?? [];
+  return { title: title.replace(/[*_`]/g, "").trim(), about: about.trim(), text: body.trim() };
+}

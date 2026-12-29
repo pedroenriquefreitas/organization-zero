@@ -4,11 +4,11 @@ import { slug, type Company, type Job } from "./model.ts";
 /** One thing a tool can look up. "about" comes from the tool itself. */
 export type Lookup = { name: string; about: string; on: boolean; /** The tool doesn't say that this only reads. */ unsure?: boolean; /** Long to explain, so it makes each job more expensive. */ heavy?: boolean };
 /** What the company's files say about a connection. The address and the key are kept somewhere else. */
-export type Connection = { id: string; name: string; kind: "mcp" | "api" | "email" | "open" | "google"; tools: Lookup[];
+export type Connection = { id: string; name: string; kind: "mcp" | "api" | "email" | "open" | "google" | /** Where the person puts finished texts. Employees never see it. */ "blog"; tools: Lookup[];
   /** For an inbox: which email company, and whose address. */ mail?: string; account?: string };
 
 export type Service = {
-  id: string; name: string; kind: "mcp" | "api" | "email" | "database" | "google" | /** Public: no key, and everyone with the internet can use it. */ "open"; /** What employees can do with it. */ what: string;
+  id: string; name: string; kind: "mcp" | "api" | "email" | "database" | "google" | "blog" | /** Public: no key, and everyone with the internet can use it. */ "open"; /** What employees can do with it. */ what: string;
   /** Other words people use for it. */ also?: RegExp;
   /** Where it is. With more than one place, the app tries them in this order. "{extra}" is replaced by what the person types. */
   places?: [name: string, url: string][]; extra?: { label: string; hint: string };
@@ -44,6 +44,14 @@ export const SERVICES: Service[] = [
       { text: "The service account has to be a Viewer of this property in Google Analytics.", link: "https://analytics.google.com/analytics/web/#/admin", when: /permission/i },
       { text: "The number must be the one of the property. It has only digits, and it isn’t the one that begins with G-.", link: "https://analytics.google.com/analytics/web/#/admin", when: /property/i },
       { text: "The key may be deleted. Create a new one for the same service account.", link: "https://console.cloud.google.com/iam-admin/serviceaccounts", when: /grant|jwt|signature|account not found/i },
+    ],
+  }, {
+    id: "wordpress", name: "WordPress blog", kind: "blog", what: "Put an article you approved on your blog, as a draft or public", also: /^(word ?press|wp|(our |my )?blog)( blog)?$/,
+    extra: { label: "Address of the blog", hint: "The page where it begins, such as https://example.com." },
+    steps: [["In WordPress, open Users, then Profile. Under Application Passwords, write any name and add one. It needs a user who can write posts."], ["Copy the password and paste it here, with your user name."]],
+    fixes: [
+      { text: "Use the application password, and not the one you sign in with. The user name is the one in your WordPress profile.", when: /password|incorrect|unknown user|not currently logged in/i },
+      { text: "Some hosts or security plugins switch application passwords or the REST API off. Look for it in their settings.", when: /disabled|forbidden|rest/i },
     ],
   }, {
     id: "posthog", name: "PostHog", kind: "mcp", what: "How people use your product", also: /^post ?(hog+|hawk|hug|hock?|hoc)s?$/,
@@ -164,5 +172,5 @@ export const isPrivate = (j: Pick<Job, "data" | "uses">) => toolsOf(j).length > 
 /** What a job still waits for. It can start when this is empty. */
 export const missing = (c: Has, j: Pick<Job, "data" | "uses">) => toolsOf(j).filter((id) => (id === "database" ? !c.database : !c.connections.some((x) => x.id === id)));
 /** What a job can be told to read. Public tools are there for everyone with the internet, so nobody has to choose them. */
-export const connected = (c: Has) => [...(c.database ? ["database"] : []), ...c.connections.filter((x) => (x as Connection).kind !== "open").map((x) => x.id)];
+export const connected = (c: Has) => [...(c.database ? ["database"] : []), ...c.connections.filter((x) => !["open", "blog"].includes((x as Connection).kind)).map((x) => x.id)];
 export const openTools = (c: { connections: Connection[] }) => c.connections.filter((x) => x.kind === "open" && x.tools.some((t) => t.on));

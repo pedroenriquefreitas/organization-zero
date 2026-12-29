@@ -4,7 +4,7 @@ import {
   below, COLORS, DAYS, handOver, leaders, planOf, reports, settle, SHAPES, slug, titleFrom,
   type Ai, type Autonomy, type Draft, type Employee, type Group, type Job,
 } from "../shared/model.ts";
-import { serviceNamed, toolName } from "../shared/connections.ts";
+import { serviceNamed, serviceOf, toolName } from "../shared/connections.ts";
 import type { Ask, Brain } from "./agent.ts";
 import { ready, Refused } from "./office.ts";
 
@@ -25,6 +25,7 @@ const schema = object({
     name: text, role: { ...text, description: "One to three words." },
     instructions: { ...text, description: 'Two or three sentences written to them ("You are ..."). Empty for someone who already works there and doesn\'t change.' },
     manager: { type: "boolean", description: "true for someone who leads other employees." },
+    visuals: { type: "boolean", description: "true only for someone whose work is finished pictures, such as ads or posts with an image." },
     reportsTo: { ...text, description: "Name of the manager above them. Empty if they report to the coordinator." },
   }), "Everyone who is new or changes. Leave out who stays the same."),
   coordinator: { ...text, description: "Name of the employee who coordinates everyone. Empty to leave it as it is." },
@@ -42,14 +43,14 @@ const schema = object({
   endingJobs: list(text, "Titles of jobs the person no longer wants. Only if the person asked for that. Usually empty."),
 });
 
-const connectedNames = (c: Now) => [...(c.database ? ["the company's database"] : []), ...(c.connections ?? []).map((x) => toolName(c, x.id))].join(", ");
+const connectedNames = (c: Now) => [...(c.database ? ["the company's database"] : []), ...(c.connections ?? []).filter((x) => serviceOf(x.id)?.kind !== "blog").map((x) => toolName(c, x.id))].join(", ");
 const nameOf = (c: Pick<Group, "employees">, id?: string) => c.employees.find((e) => e.id === id)?.name ?? "";
 /** The team in the same words the answer uses. */
 function asText(c: Now) {
   const lead = leaders(c);
   return JSON.stringify({
     coordinator: c.structure === "coordinator" || c.structure === "director" ? nameOf(c, c.coordinator) : "",
-    employees: c.employees.map((e) => ({ name: e.name, role: e.role, manager: !!e.leads, reportsTo: nameOf(c, e.manager), ...(e.offline ? { internet: false } : {}), instructions: e.instructions })),
+    employees: c.employees.map((e) => ({ name: e.name, role: e.role, manager: !!e.leads, reportsTo: nameOf(c, e.manager), ...(e.offline ? { internet: false } : {}), ...(e.draws ? { visuals: true } : {}), instructions: e.instructions })),
     jobs: c.jobs.filter((j) => !(lead.includes(j.employee) && planOf(c, j.employee)?.id === j.id)).map((j) => ({ title: j.title, employee: nameOf(c, j.employee), instructions: j.instructions, tools: [...(j.data ? ["Database"] : []), ...(j.uses ?? []).map((id) => toolName(c, id))] })),
     rules: c.rules.map((r) => r.text),
   });
@@ -134,7 +135,8 @@ export function toolIds(names: unknown[], now: Pick<Now, "connections">): string
   const ids = names.map((n) => exact(n) ?? str(n, 60).replace(/\s*\(.*\)$/, "").trim()).filter((n) => n && !/^(the )?(web|internet|google|google search|web search|browser|none|n\/a|forum)$/i.test(n)).map((n) => {
     return now.connections?.find((x) => same(x.name, n))?.id ?? serviceNamed(n)?.id ?? slug(n);
   });
-  return [...new Set(ids)].slice(0, 6);
+  // Public tools are there for everyone, and a blog can't be read.
+  return [...new Set(ids)].filter((id) => !["open", "blog"].includes(serviceOf(id)?.kind ?? "")).slice(0, 6);
 }
 
 /** Puts an answer on top of the team as it is. Whatever the answer doesn't mention stays. Nothing in it is trusted: unknown fields are ignored, and the rest is checked. */
@@ -147,11 +149,11 @@ export function merge(now: Now, v: any): Proposal {
   for (const e of said) {
     const old = find(e.name);
     if (old) {
-      employees = employees.map((x) => (x === old ? { ...x, role: str(e.role, 80) || x.role, instructions: str(e.instructions, 4000) || x.instructions, leads: e.manager === true || undefined } : x));
+      employees = employees.map((x) => (x === old ? { ...x, role: str(e.role, 80) || x.role, instructions: str(e.instructions, 4000) || x.instructions, leads: e.manager === true || undefined, ...(e.visuals === true ? { draws: true } : {}) } : x));
     } else {
       const n = employees.length;
       employees = [...employees, { id: slug(str(e.name, 60), [...now.employees, ...employees].map((x) => x.id)), name: str(e.name, 60), role: str(e.role, 80), instructions: str(e.instructions, 4000) || `You are ${str(e.name, 60)}.`,
-        color: COLORS[n % 6], shape: SHAPES[n % 6], ...(e.manager === true ? { leads: true } : {}) }];
+        color: COLORS[n % 6], shape: SHAPES[n % 6], ...(e.manager === true ? { leads: true } : {}), ...(e.visuals === true ? { draws: true } : {}) }];
     }
   }
   if (!employees.length) throw new Refused("There are no employees in this proposal.");

@@ -150,7 +150,7 @@ export const practiceTools: ToolSource = {
   look: async (secret, service) => {
     // To see what a refusal looks like, write "wrong" in the key.
     if ("url" in secret && Object.values(secret.headers).some((v) => /wrong/.test(v))) throw Object.assign(trouble("It didn't allow this key to connect.", "Practice: Missing required capabilities to access MCP server.", [{ text: "Copy the whole key again." }]), { denied: "access" });
-    return service === "sec" ? SEC_LOOKUPS : service === "google" ? GOOGLE_LOOKUPS : !("url" in secret) ? EMAIL_LOOKUPS : [
+    return service === "wordpress" ? [] : service === "sec" ? SEC_LOOKUPS : service === "google" ? GOOGLE_LOOKUPS : !("url" in secret) ? EMAIL_LOOKUPS : [
     { name: "read-data-schema", about: "Practice: see which events and properties exist", on: true }, { name: "execute-sql", about: "Practice: ask a question about the events", on: true },
     { name: "query-retention", about: "Practice: how many people come back", on: true }, { name: "query-funnel", about: "Practice: where people stop", on: false, heavy: true }, { name: "session-notes", about: "Practice: notes about visits", on: false, unsure: true },
     ];

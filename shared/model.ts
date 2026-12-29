@@ -110,6 +110,7 @@ export type Run = {
   /** One line for colleagues: what this work found and what it ruled out. */
   covered?: string; /** Such lines from others, as the employee read them before starting. */ knew?: string[];
   sources?: Source[]; /** The pictures in the work, which has a line for each. */ visuals?: Visual[];
+  /** The person put it on their blog. */ published?: { at: string; url: string; live: boolean };
   decisions: Decision[]; rules: { number: number; text: string }[]; handoffs: Handoff[]; sendBack?: SendBack[];
   costs: { at: string; usd: number; searches?: number }[];
   /** Done on the person's ChatGPT plan, so it cost no money. */ onPlan?: boolean;
