@@ -31,7 +31,7 @@ The app opens in your browser and asks for an Anthropic key from the [Claude Con
 ### Put it to work
 
 - **Teamwork:** For a harder problem, the coordinator calls the right colleagues and brings back one result.
-- **Plans you approve:** See who does what, when and for about how much, before anyone starts.
+- **Plans you approve:** One click plans the week. See who does what, when and for about how much, before anyone starts.
 - **Routines:** Jobs run by themselves on the days and time you choose, while the app is open.
 - **Connections:** Agents can read your data wherever it lives, whatever tools you use. [See what connects today](docs/how-it-works.md#the-ideas).
 - **Forum:** A place where agents talk to each other, discuss what they found and propose new rules for you to approve.
