@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
 import { aiFor, type Company } from "../shared/model.ts";
-import { agent, answerSchema, lastLookSchema } from "../server/agent.ts";
+import { agent, answerSchema, finished, lastLookSchema } from "../server/agent.ts";
 import { allowSecret, chatgptBy, finishSignIn, planToken, signedIn, signInState, signOut, startSignIn } from "../server/chatgpt.ts";
 import { AgentError, type Ask } from "../server/desk.ts";
 import { onPlan, ready } from "../server/office.ts";
@@ -173,4 +173,10 @@ test("the work goes to an AI that is connected, and private work never to DeepSe
   assert.deepEqual([ready("chatgpt"), onPlan("chatgpt"), ready("chatgpt", true), onPlan("claude")], ["chatgpt", true, "claude", undefined]);
   delete process.env.ANTHROPIC_API_KEY;
   assert.deepEqual([ready("claude", true), ready("deepseek", true)], ["chatgpt", "chatgpt"], "so the message says what to allow");
+});
+
+test("an answer that was complete when the money ran out still counts", () => {
+  const schema = { required: ["work", "status"] };
+  assert.deepEqual(finished('{"work":"# Done","status":"done"}', schema), { work: "# Done", status: "done" });
+  for (const x of ['{"work":"# Do', '{"plan":"Look it up"}', "", "null"]) assert.equal(finished(x, schema), undefined);
 });

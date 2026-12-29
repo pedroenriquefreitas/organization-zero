@@ -37,7 +37,7 @@ test("nothing starts before the yes, and after it one-off work starts and what r
   const { o, plan, states, rounds, jobs, looks } = office(t, () => ({ lines: [
     line("1"), line("2", { title: "Post", employee: "bia", job: "write-post", after: ["1"] }), line("3", { day: day(3), time: "09:00" }),
     line("4", { title: "Player questions", employee: "teo", job: "answer-player", repeats: true, days: ["Mon", "Thu"], time: "10:00" }),
-  ] }), ({ prompt }) => (/Brief 1/.test(prompt) && !/Post/.test(prompt) ? { work: "Porto play at 17:45", sources: [{ title: "", url: "https://a.com" }] } : { work: "# Post\n\nHi", needsYes: true }));
+  ] }), ({ prompt }) => (/Brief 1/.test(prompt) ? { work: "Porto play at 17:45", sources: [{ title: "", url: "https://a.com" }] } : { work: "# Post\n\nHi", needsYes: true }));
   o.do({ type: "plan", goal: "Help new players" });
   assert.throws(() => o.do({ type: "planApprove", plan: plan().id }), /being written/);
   await o.quiet();
@@ -53,8 +53,8 @@ test("nothing starts before the yes, and after it one-off work starts and what r
   await o.quiet();
   assert.deepEqual(states(), ["done", "asks", "later", "routine"]);
   assert.equal(jobs.length, 2);
-  assert.match(jobs[1].prompt, /Brief 2[\s\S]*What Nina brought for this, “Line 1”:\nPorto play at 17:45\nSources: +https:\/\/a\.com/);
-  assert.deepEqual([toRead(o.company()).length, inbox(o.company()).map((i) => i.run?.title), looks.length], [0, ["Post"], 1], "what another line builds on isn't a result of its own");
+  assert.match(jobs[1].prompt, /What Nina brought for this, “Line 1”:\nPorto play at 17:45\nSources: +https:\/\/a\.com[\s\S]*asked for:\n\nHelp new players[\s\S]*one part of it, and yours[\s\S]*Post\. Brief 2[\s\S]*set up[^\n]*Player questions/);
+  assert.deepEqual([toRead(o.company()).length, inbox(o.company()).map((i) => i.run?.title), looks.length], [0, ["Post"], 0], "what another line builds on isn't a result of its own");
   const added = o.company().jobs.find((j) => j.title === "Player questions")!;
   assert.deepEqual([added.schedule!.days, added.schedule!.time, added.instructions, o.company().jobs.length], [[1, 4], "10:00", "Brief 4", before + 1], "a job that asks for something can't repeat, so the yes makes a new one");
   o.do({ type: "respond", run: inbox(o.company())[0].id, answer: "approve" });
@@ -111,7 +111,7 @@ test("when something a line needs doesn't work out, it waits for the person", as
 });
 
 test("one piece that fails doesn't cost the person the rest", async (t) => {
-  const { o, plan, states, jobs } = office(t, () => ({ lines: [line("1"), line("2", { employee: "teo", job: "" }), line("3", { employee: "bia", job: "write-post", after: ["1", "2"] })] }), ({ prompt }) => { if (/Brief 1/.test(prompt) && !/Brief 3/.test(prompt)) throw new AgentError("Broken", 0.01); return { work: "Found two" }; });
+  const { o, plan, states, jobs } = office(t, () => ({ lines: [line("1"), line("2", { employee: "teo", job: "" }), line("3", { employee: "bia", job: "write-post", after: ["1", "2"] })] }), ({ prompt }) => { if (/Brief 1/.test(prompt) && !/<notes>/.test(prompt)) throw new AgentError("Broken", 0.01); return { work: "Found two" }; });
   o.do({ type: "plan", goal: "Week" });
   await o.quiet();
   o.do({ type: "planApprove", plan: plan().id });
@@ -215,7 +215,7 @@ test("a plan needs no words: whoever leads decides what matters most", async (t)
 test("the end of a plan gets the finished work of a manager's team, all of it, and shows everyone behind it", async (t) => {
   const long = `Every fact counts. ${"x".repeat(9000)} The last fact.`;
   const { o, plan, states, jobs, looks } = office(t, () => ({ lines: [line("1", { employee: "ernesto2", job: "" }), line("2", { title: "Report", employee: "bia", job: "write-post", after: ["1"] })] }), ({ prompt, onActivity }) =>
-    /Your job: Report/.test(prompt) ? { work: "# It holds\n\nUp 18% [Q3](https://a.com/q3) and [other](https://made.up).\n\n```chart\nbars: Growth\n| | Q2 | Q3 |\n| A | 12% | 18% |\n| B | 5% | 7% |\n```\n\n```chart\nbars: Invented\n| | Q2 |\n| A | 77% |\n| B | 5% |\n```" }
+    /You make what the person gets/.test(prompt) ? { work: "# It holds\n\nUp 18% [Q3](https://a.com/q3) and [other](https://made.up).\n\n```chart\nbars: Growth\n| | Q2 | Q3 |\n| A | 12% | 18% |\n| B | 5% | 7% |\n```\n\n```chart\nbars: Invented\n| | Q2 |\n| A | 77% |\n| B | 5% |\n```" }
       : /Everyone you asked has finished/.test(prompt) ? { work: `${long} 12% 18% 5% 7% [Q3](https://a.com/q3)` }
         : /Lead the team/.test(prompt) || /Brief 1/.test(prompt) && !/Your colleague/.test(prompt) && prompt.includes("as part of a plan") ? { work: "Nina is working on it.", handoffs: [{ job: "daily-matches", request: "Find it" }] } : (onActivity?.("read", "https://a.com/q3"), { work: "# Nina's facts\n\nFound in [Q3](https://a.com/q3)" }));
   o.folder.write("employees/ernesto2.md", "---\nname: Marta\nrole: Manager\ncolor: blue\nshape: box\nlevel: manager\n---\nYou lead.");
@@ -225,28 +225,27 @@ test("the end of a plan gets the finished work of a manager's team, all of it, a
   o.do({ type: "planApprove", plan: plan().id });
   await o.quiet();
   assert.deepEqual(states(), ["done", "done"]);
-  const last = jobs.filter((j) => /Your job: Report/.test(j.prompt));
+  const last = jobs.filter((j) => /You make what the person gets/.test(j.prompt));
   assert.equal(last.length, 1);
   assert.ok(last[0].prompt.includes(long) && !last[0].prompt.includes("Nina is working on it."), "it waits for the finished work, and nothing is cut");
-  assert.match(last[0].prompt, /You make what the person gets\./);
-  assert.deepEqual([last[0].ai, last[0].web, last[0].offline], ["opus", { most: 8 }, undefined], "the strongest AI writes the end, and can check what everything stands on");
-  assert.match(looks[0].prompt, /you are its judge/);
-  assert.deepEqual([looks[0].ai, looks[0].web], ["claude", undefined]);
+  assert.match(last[0].prompt, /What the person asked for:\n\nReport\n/);
+  assert.doesNotMatch(`${last[0].prompt}${last[0].system}`, /Brief 2|You may give work to|forum:/, "the person's own words, and not what the plan made of them");
+  assert.deepEqual([last[0].ai, last[0].web, last[0].offline], ["opus", { most: 10 }, undefined], "the strongest AI writes the end, and can check what everything stands on");
+  assert.deepEqual([last[0].effort, looks.length], ["high", 0]);
   const [report] = toRead(o.company());
-  assert.ok(report.maxCostUsd > o.company().jobs.find((j) => j.id === report.job)!.maxCostUsd && report.maxCostUsd <= 1.2, "the last text gets more room than its job");
+  assert.ok(report.maxCostUsd > o.company().jobs.find((j) => j.id === report.job)!.maxCostUsd && report.maxCostUsd <= 2, "the last text gets more room than its job");
   assert.ok(report.closes && /bars: Growth/.test(report.result!) && !/Invented|made\.up/.test(report.result!), "what nobody found is taken out");
   assert.deepEqual(report.sources!.map((s) => s.url), ["https://a.com/q3"]);
-  assert.deepEqual(teamBehind(o.company(), report).map((h) => [h.id, h.also ?? ""]), [["ernesto2", ""], ["nina", ""], ["bia", ""], ["ernesto", "both"]]);
+  assert.deepEqual(teamBehind(o.company(), report).map((h) => [h.id, h.also ?? ""]), [["ernesto2", ""], ["nina", ""], ["bia", ""], ["ernesto", "planned"]]);
   const n = jobs.length;
   o.do({ type: "planStart", plan: plan().id, line: "2" });
   await o.quiet();
-  assert.deepEqual([jobs.length, /Your job: Report/.test(jobs.at(-1)!.prompt)], [n + 1, true], "written again from the same findings");
+  assert.deepEqual([jobs.length, /You make what the person gets/.test(jobs.at(-1)!.prompt)], [n + 1, true], "written again from the same findings");
   assert.throws(() => o.do({ type: "planStart", plan: plan().id, line: "1" }), /already running/);
-  // What the day has left decides: enough for both, too little for the check, and too little for the text itself.
+  // What the day has left decides.
   const spent = spentToday(o.company()), again = async (left: number) => { o.folder.write("company.json", { ...JSON.parse(o.folder.read()["company.json"]), dailyLimitUsd: spentToday(o.company()) + left }); const l = looks.length, j = jobs.length; o.do({ type: "planStart", plan: plan().id, line: "2" }); await o.quiet(); return [jobs.length - j, looks.length - l]; };
   assert.ok(spent > 0);
-  const cost = o.company().runs.find((r) => r.closes)!.costs[0].usd;
-  assert.deepEqual(await again(cost + 0.45), [1, 1]);
+  assert.deepEqual(await again(0.75), [1, 0]);
   assert.deepEqual(await again(0.305), [1, 0]);
   assert.deepEqual(await again(0.1), [0, 0]);
 });
@@ -280,10 +279,10 @@ test("before the end, the leader looks at what came in, and what is missing gets
   await o.quiet();
   assert.equal(asked.length, 1, "it looks once");
   assert.match(asked[0].prompt, /Help new players[\s\S]*compares three matches[\s\S]*Brief 3[\s\S]*What Nina brought for this[\s\S]*What Téo brought for this/);
-  for (const j of jobs) assert.match(j.prompt, /What all of this is for: Choose one match to watch\nThe result at the end is only good if:\n- It compares three/);
+  for (const j of jobs.slice(0, 3)) assert.match(j.prompt, /What all of this is for: Choose one match to watch\nThe result at the end is only good if:\n- It compares three/);
   assert.deepEqual(plan().lines.map((l) => [l.id, l.title]), [["1", "Line 1"], ["2", "Line 2"], ["4", "Check the tickets"], ["3", "Post"]]);
   assert.match(jobs[2].prompt, /Are there tickets\?/);
-  assert.match(jobs[3].prompt, /Both point to Porto[\s\S]*What Nina brought for this, “Check the tickets”/);
+  assert.match(jobs[3].prompt, /What Nina brought for this, “Check the tickets”[\s\S]*Both point to Porto[\s\S]*asked for:\n\nHelp new players/);
   assert.deepEqual(plan().lines[3].gaps!.added, ["4"]);
   assert.equal(states().at(-1), "done");
   assert.ok(plan().costs.some((x) => x.usd === 0.04), "the look counts for the day");
@@ -326,13 +325,16 @@ test("whoever writes the end knows what the person was told before, and the plan
   assert.match(planPrompt(c, { id: "p", by: c.coordinator!, goal: "g", lines: [], talk: [], costs: [], status: "working", createdAt: "" } as any).prompt, /US\$2\.30 is left now.*about 4 lines before the last one/);
 });
 
-test("the end of a plan is checked by the coordinator, also when a manager wrote it", () => {
+test("the end of a plan isn't written twice, but the end that a manager's team made, and pictures, are looked at", () => {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
   cpSync("examples/marketing-agency", dir, { recursive: true });
   const o = new Office(dir, (async () => ({ value: {}, costUsd: 0 })) as any), c = o.company();
   const manager = leaders(c).find((id) => id !== c.coordinator)!;
-  const looked = (employee: string, over: object) => (o as any).needsLook({ id: "r", employee, trigger: { by: "you", plan: "p", line: "1" }, handoffs: [], ...over }, { status: "done", work: "Work", handoffs: [] });
-  assert.equal(looked(manager, { closes: true }), true);
+  o.folder.write("plans/p.json", { id: "p", by: c.coordinator, at: "2026-12-29T10:00:00Z", goal: "g", summary: "", lines: [], status: "approved", talk: [], costs: [] });
+  const looked = (employee: string, over: object, work = "Work") => (o as any).needsLook({ id: "r", employee, trigger: { by: "you", plan: "p", line: "1" }, handoffs: [], ...over }, { status: "done", work, handoffs: [] });
+  assert.equal(looked(manager, { closes: true }), false);
+  assert.equal(looked(manager, { closes: true }, "![A](visual:1a2b)"), true);
+  assert.equal(looked(manager, { closes: true, trigger: { by: "you", plan: "p", line: "1", wrapUp: true } }), true);
   assert.equal(looked(manager, {}), false);
   assert.equal(looked(manager, { closes: true, trigger: { by: "you" } }), false);
   assert.equal(looked(c.coordinator!, { closes: true }), false);

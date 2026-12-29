@@ -120,7 +120,7 @@ export type Run = {
 /** One thing somebody will do: once on a day, or again and again as a routine. */
 export type PlanLine = {
   id: string; title: string; employee: string; /** Their job for this. Without one, the yes creates it. */ job?: string;
-  brief: string; why: string; repeats: boolean; /** For what repeats. */ days: number[]; /** Only when the person wants a certain day: 2026-01-31. Otherwise it starts as soon as it can. */ day: string; time: string;
+  brief: string; /** The person wrote or changed the brief. */ edited?: boolean; why: string; repeats: boolean; /** For what repeats. */ days: number[]; /** Only when the person wants a certain day: 2026-01-31. Otherwise it starts as soon as it can. */ day: string; time: string;
   /** The lines whose results this one builds on. It starts when they are done. Plans from before v0.26 have a single id here: read it with "needs". */ after?: string[] | string;
   /** The piece of work, once it started. */ run?: string;
   /** Why it couldn't start. */ problem?: string; removed?: boolean;

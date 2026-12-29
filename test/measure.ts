@@ -6,7 +6,7 @@
 // Run it with: npx tsx test/measure.ts <folder for the results> [people, with commas, or "fresh"] [team,alone,judge]
 // What is already in the folder isn't done again, so a stopped run can go on.
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readCompany } from "../shared/model.ts";
@@ -154,11 +154,17 @@ async function again(dir: string, name: string) {
   for (const f of ["alone.md", "alone.json"]) cpSync(join(earlier, name, f), join(dir, f));
   cpSync(join(earlier, name, existsSync(join(earlier, name, "base.json")) ? "base.json" : "verdict.json"), join(dir, "base.json"));
   const path = join(root, readdirSync(root)[0]), folder = new Folder(path);
-  const was = readCompany(folder.read()), pl = was.plans[0], line = pl.lines.find((l) => closes(pl, l));
+  let was = readCompany(folder.read());
+  const pl = was.plans[0], line = pl.lines.find((l) => closes(pl, l));
   if (!line) throw new Error("This plan has no last part that joins the others.");
+  // The end that was written then goes away, or the new writer would read it.
+  for (const r of was.runs.filter((r) => r.trigger.plan === pl.id && r.trigger.line === line.id)) rmSync(join(path, "runs", `${r.id}.json`));
+  const { run: _, problem: __, ...open } = line;
+  writeFileSync(join(path, "plans", `${pl.id}.json`), JSON.stringify({ ...pl, lines: pl.lines.map((l) => (l.id === line.id ? open : l)) }, null, 2));
+  was = readCompany(folder.read());
   const old = [...was.plans.flatMap((x) => x.costs), ...was.runs.flatMap((r) => r.costs)].reduce((s, x) => s + x.usd, 0);
   // The money of that day is gone, so this gets the room that a last part normally has.
-  writeFileSync(join(path, "company.json"), JSON.stringify({ ...JSON.parse(read(join(path, "company.json"))), dailyLimitUsd: old + 1.8 }, null, 2));
+  writeFileSync(join(path, "company.json"), JSON.stringify({ ...JSON.parse(read(join(path, "company.json"))), dailyLimitUsd: old + 2.1 }, null, 2));
   const o = new Office(path, watched);
   await o.quiet();
   const state = lineState(o.company(), o.company().plans[0], line);

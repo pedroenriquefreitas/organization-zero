@@ -8,7 +8,7 @@ import {
   type Ai, type Company, type Database, type Employee, type Group, type Job, type OldRoutine, type Plan, type PlanLine, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { chatgptBy, signedIn } from "./chatgpt.ts";
-import { AgentError, answerSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type LastLook } from "./agent.ts";
+import { AgentError, answerSchema, atEnd, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type LastLook } from "./agent.ts";
 import { Folder } from "./folder.ts";
 import { beforeIt, coveredFor, coveredNow } from "./covered.ts";
 import { cleanLines, gapsPrompt, gapsSchema, mayPass, MORE, planPrompt, planSchema } from "./plan.ts";
@@ -32,7 +32,9 @@ const maxChain = (c: Company) => 4 + 2 * Math.max(0, levels(c) - (c.structure ==
 /** How much of the results somebody gets to build on, in characters. Reading costs little, and what is cut here is lost for the report. */
 const GIVEN = 80_000;
 /** What the text that joins everyone's work may cost, if the day still has the money. */
-const FINAL_COST = 1.2;
+const FINAL_COST = 2;
+/** What it usually costs. */
+const FINAL_USUAL = 1;
 /** The check of that text reads everything again, and can write it anew. */
 const CHECK_COST = 0.6;
 /** What a usual last text and its check really cost, in US$. Kept back when money gets short. */
@@ -283,20 +285,21 @@ export class Office {
   /** How many pieces of research still fit into today's money, once the last part and its check have theirs. */
   private roomForMore(spent: number) {
     const c = this.company();
-    return Math.max(0, Math.floor((c.dailyLimitUsd - spentToday(c) - spent - FINAL_COST) / 0.3));
+    return Math.max(0, Math.floor((c.dailyLimitUsd - spentToday(c) - spent - FINAL_USUAL) / 0.3));
   }
   private startLine(planId: string, lineId: string) {
     const c = this.company();
     const plan = this.plan(planId, "approved");
     const line = need(linesOf(plan).find((l) => l.id === lineId && !l.repeats), "This line isn't in the plan anymore.");
     const { got, found } = this.foundFor(c, plan, line);
-    const about = [purpose(plan), line.gaps?.note && `${c.employees.find((e) => e.id === plan.by)?.name ?? "The coordinator"} read all the results first, and thinks:\n${line.gaps.note}\nCheck this against the results. They count more.`].filter(Boolean).map((x) => `\n\n${x}`).join("");
+    const end = closes(plan, line) && got.length > 0, alone = end && !isPrivate(c.jobs.find((j) => j.id === line.job) ?? {});
+    const about = [!alone && purpose(plan), line.gaps?.note && `${c.employees.find((e) => e.id === plan.by)?.name ?? "The coordinator"} read all the results first, and thinks:\n${line.gaps.note}\nCheck this against the results. They count more.`].filter(Boolean).map((x) => `\n\n${x}`).join("");
     const save = (x: Partial<PlanLine>) => { const p = this.plan(planId, "approved"); this.savePlan({ ...p, lines: p.lines.map((l) => (l.id === lineId ? { ...l, problem: undefined, ...x } : l)) }); };
     try {
       need(line.job, "This line has no job.");
       // Marked before it starts, so it can never start twice.
       save({ run: "starting" });
-      save({ run: this.start(line.job!, { by: "you", plan: planId, line: lineId }, `${line.brief}${about}${found}`, 0, { title: line.title, ...(got.length && closes(plan, line) ? { closes: true } : {}) }) });
+      save({ run: this.start(line.job!, { by: "you", plan: planId, line: lineId }, alone ? `${found}${about}`.trim() : `${line.brief}${about}${found}`, 0, { title: line.title, ...(end ? { closes: true } : {}) }) });
     } catch (e) { save({ run: undefined, problem: e instanceof Error ? e.message : String(e) }); }
   }
 
@@ -363,6 +366,8 @@ export class Office {
     const lead = coordinatorOf(c);
     const more = !isPrivate(run) && this.nextUp(c, { ...run, handoffs: answer.handoffs }).some((x) => x.begin); // Then the last look comes when those results are in.
     if (!lead || answer.status !== "done" || run.review || more || run.employee === lead) return false;
+    // The end of a plan is written by the strongest AI, with the web open. In our measurements a second reader made it longer, and not better.
+    if (atEnd(c, run) && !/\]\(visual:/.test(answer.work)) return false;
     // Managers check their own people. But the text at the end of a plan is what the person gets, so somebody else reads it first, whoever wrote it.
     if (leaders(c).includes(run.employee) && !(run.closes && askedFor(c, run).trigger.plan)) return false;
     // Nobody further on can change a picture, so pictures are judged as soon as they are made, wherever they go next.
@@ -449,7 +454,7 @@ export class Office {
       else if (/\]\(visual:/.test(`${run.request}${run.draft}`)) kits.push(viewer(this.folder, c.runs.flatMap((r) => r.visuals ?? []), (what) => { if (!signal.aborted) { run.activity.push({ at: now(), kind: "step", text: `Looking at ${what}` }); this.save(run); } }, signal));
       if (signal.aborted) throw new Error("Stopped.");
       const { value, costUsd, searches } = await this.brain({
-        ai: run.ai, effort: "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
+        ai: run.ai, effort: atEnd(c, run) ? "high" : "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
         ...(run.data ? { data: { ...webFor(c, run), ask } } : {}), ...(kits.length ? { kits: { ...webFor(c, run), list: kits } } : {}), ...(isPrivate(run) ? {} : run.offline ? { offline: true } : { web: webFor(c, run) }), maxCostUsd: run.maxCostUsd, signal,
         onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); },
         colleagues: () => coveredNow(this.company(), run),
@@ -823,7 +828,7 @@ export class Office {
         const first = line.repeats ? [] : linesOf(p).filter((l) => wants.includes(l.id) && !l.repeats && !leadsTo(p, l, old.id));
         const kept = first.find((l) => !mayPass(c, l, line));
         if (kept) throw new Refused(`“${kept.title}” reads a connected tool, so its result can only go to a manager, or to somebody who reads one too.`);
-        return this.savePlan({ ...p, lines: p.lines.map((l) => (l === old ? { ...line, id: old.id, ...(first.length ? { after: first.map((x) => x.id) } : {}) } : line.repeats && needs(l).includes(old.id) ? { ...l, after: needs(l).filter((x) => x !== old.id) } : l)) });
+        return this.savePlan({ ...p, lines: p.lines.map((l) => (l === old ? { ...line, id: old.id, ...(old.edited || line.brief !== old.brief ? { edited: true } : {}), ...(first.length ? { after: first.map((x) => x.id) } : {}) } : line.repeats && needs(l).includes(old.id) ? { ...l, after: needs(l).filter((x) => x !== old.id) } : l)) });
       }
       // While the plan runs, only what hasn't started can still go.
       case "planRemove": {

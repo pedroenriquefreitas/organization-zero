@@ -4,7 +4,7 @@ import type { Kit, Shown } from "./connections.ts";
 
 export type Ask = {
   system: string; prompt: string; schema: object; maxCostUsd: number;
-  effort: "low" | "medium"; /** Claude, unless something else is chosen. */ ai?: Ai;
+  effort: "low" | "medium" | "high"; /** Claude, unless something else is chosen. */ ai?: Ai;
   /** Opens the web, after the employee planned and chose how deep to go. "most" lowers what any depth allows. DeepSeek has no such limits. */
   web?: { most: number };
   /** Has nothing to open. The person can still follow the steps. */

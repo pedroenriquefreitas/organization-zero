@@ -93,7 +93,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     for (let n = 0; n < json.length + 60; n += 60) { onPartial?.(json.slice(0, n)); await wait(220); }
     return { costUsd: 0, value };
   }
-  const title = prompt.match(/^Your job: (.*)$/m)?.[1] ?? "";
+  const title = prompt.match(/^Your job: (.*)$/m)?.[1] ?? titleFrom(prompt.match(/What the person asked for:\n\n(.*)/)?.[1] ?? "");
   const rules = [...system.matchAll(/^Rule (\d+): (.*)$/gm)].map((m) => ({ number: Number(m[1]), text: m[2] }));
   const empty = { status: "done", question: "", work: "", decisions: [], handoffs: [] as unknown[], posts: [] as unknown[] };
   await wait(800);
