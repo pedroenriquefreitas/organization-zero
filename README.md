@@ -33,7 +33,7 @@ The app opens in your browser and asks which AI you want to use: ChatGPT, with y
 ### Put it to work
 
 - **Teamwork:** For a harder problem, the coordinator calls the right colleagues and brings back one result.
-- **Plans you approve:** Make a plan with one click, talk it over with the coordinator, and see who does what, after whom and for about how much before anyone starts.
+- **Plans you approve:** The plan says what a good result needs, who does what and for about how much, and you can talk it over before anyone starts.
 - **Reports you can check:** The team's work becomes one report that takes a position, with the source next to each claim, tables, charts and everyone who worked on it.
 - **Routines:** Jobs run by themselves on the days and time you choose, while the app is open.
 - **Connections:** Agents can read your data wherever it lives, whatever tools you use. [See what connects today](docs/how-it-works.md#the-ideas).
