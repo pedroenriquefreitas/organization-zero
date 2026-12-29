@@ -3,7 +3,7 @@
 // and the settings the app proposes, and approve the plan. One strong AI answers the same alone.
 // Then an AI from another maker reads both without knowing which is which, each alone and side by side, and checks facts on the web.
 // It costs money: up to US$3 per team, US$1.50 per single AI, and about US$0.30 for judging (OPENROUTER_API_KEY).
-// Run it with: npx tsx test/measure.ts <folder for the results> [people, with commas] [team,alone,judge]
+// Run it with: npx tsx test/measure.ts <folder for the results> [people, with commas, or "fresh"] [team,alone,judge]
 // What is already in the folder isn't done again, so a stopped run can go on.
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -19,8 +19,8 @@ import { Office } from "../server/office.ts";
 import { createCompany } from "../server/onboarding.ts";
 import { suggestTeam } from "../server/team.ts";
 
-/** Made-up people with everyday work, on purpose far from each other. Don't write prompts for them: a fix has to help everyone. */
-export const PEOPLE: Record<string, { name: string; about: string; asks: string }> = {
+/** Made-up people with everyday work, on purpose far from each other. We read their results to find out what goes wrong. Don't write prompts for them: a fix has to help everyone. */
+const PRACTICE: Record<string, { name: string; about: string; asks: string }> = {
   offsite: {
     name: "Tidemark", about: "Tidemark is a software company with 22 people who all work from home, in Portugal, Germany and Poland. I run the office and the people side. We have no travel agency.",
     asks: "Plan our two-day company offsite in May 2027 for 22 people, near Lisbon. The budget is €14,000 for everything except flights. I want to send the plan to my boss tomorrow and start booking.",
@@ -46,6 +46,34 @@ export const PEOPLE: Record<string, { name: string; about: string; asks: string 
     asks: "Find me ten companies in or near Utrecht that could become regular customers, tell me why each one fits and who to contact, and write the first message for each so that I can send it this week.",
   },
 };
+/** Only for the score. They show whether a fix helps people it wasn't made for, so nobody reads their results to find fixes. Once somebody did, they move up to the others, and new people take their place. Run them with "fresh". */
+const FRESH: typeof PRACTICE = {
+  posts: {
+    name: "Casa Passo", about: "Casa Passo is a small dance school for adults in Recife, Brazil, with 4 teachers and about 90 students. Most new students come through friends. I look after everything that isn't dancing.",
+    asks: "In February many people decide to start something new. Think of a campaign that brings us 20 new beginners in March, and make what we need to start it.",
+  },
+  shares: {
+    name: "Lindqvist Savings", about: "My sister and I invest our family's savings ourselves, from Malmö, Sweden. We buy few companies and keep them for many years. We aren't professionals.",
+    asks: "Which of the big listed companies that make and maintain elevators has the strongest business, and is its share expensive today? We want to decide this weekend whether to look closer at one of them.",
+  },
+  letter: {
+    name: "Riverside Rowing Club", about: "A rowing club in Chester, UK, with 140 members, run by volunteers. I'm the treasurer.",
+    asks: "Our yearly fee goes up from £310 to £365 in April because insurance and boat repairs got more expensive. Write the email to our members, so that they understand it and stay.",
+  },
+  grant: {
+    name: "Lantern Theatre", about: "Lantern Theatre is a company of five in Glasgow, UK. We make plays with and for teenagers. We are a registered charity and live mostly from ticket sales and workshops.",
+    asks: "Find money we can apply for before the summer to run a year of free drama workshops for teenagers in the east of the city, and write the application for the best one.",
+  },
+  laundry: {
+    name: "Bright Spin", about: "Two friends in Toronto, Canada. We have CA$180,000 together and want to leave our office jobs. Bright Spin would be our self-service laundry. Nothing is signed yet.",
+    asks: "Is opening a self-service laundry in the east end of Toronto a good idea for us? Show us what it would cost, what it could earn, and what we should do instead if it isn't.",
+  },
+  returns: {
+    name: "Fjell Socks", about: "Fjell Socks sells hiking socks online from Bergen, Norway, to customers in Norway and Sweden. We are three people and sell about 900 pairs a month.",
+    asks: "Too many customers send their socks back: 14 of 100 orders, and most say that the size was wrong. Find out what we can do about it, and make the first thing so that we can put it on our website on Monday.",
+  },
+};
+const PEOPLE = { ...PRACTICE, ...FRESH };
 
 // "again" takes the companies of an earlier round, from the folder named last, and only makes the end of each plan again. It shows what the last step does, for a third of the money.
 const [out, only = "", parts = "team,alone,judge", earlier = ""] = process.argv.slice(2);
@@ -197,7 +225,7 @@ function table(ids: string[]) {
   console.log(text);
 }
 
-const ids = only ? only.split(",") : Object.keys(PEOPLE);
+const ids = only === "fresh" ? Object.keys(FRESH) : only ? only.split(",") : Object.keys(PRACTICE);
 for (const id of ids) if (!PEOPLE[id]) throw new Error(`Nobody here is called ${id}. There are: ${Object.keys(PEOPLE).join(", ")}.`);
 // Two people at a time, so that a computer at home and the AI's limits can keep up.
 const queue = [...ids];
