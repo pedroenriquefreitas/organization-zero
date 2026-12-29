@@ -32,6 +32,8 @@ const maxChain = (c: Company) => 4 + 2 * Math.max(0, levels(c) - (c.structure ==
 const GIVEN = 80_000;
 /** What the text that joins everyone's work may cost, if the day still has the money. */
 const FINAL_COST = 1;
+/** The check of that text reads everything again, and can write it anew. */
+const CHECK_COST = 0.6;
 /** The pages behind a result that its text doesn't link. */
 const sourcesOf = (run: Run) => { const { sources } = workOf(run); return sources.length ? `\nSources: ${sources.map((s) => `${s.title} ${s.url}`).join(" | ")}` : ""; };
 const now = () => new Date().toISOString();
@@ -350,7 +352,7 @@ export class Office {
     say(`Taking a last look at the work of ${name(run.employee)}`);
     try {
       // What was read in a private tool never goes to DeepSeek here either.
-      const { value, costUsd } = await this.brain({ ai: ready(aiFor(c, lead, run), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? 0.3 : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run)) });
+      const { value, costUsd } = await this.brain({ ai: ready(aiFor(c, lead, run), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? CHECK_COST : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run)) });
       if (signal.aborted) return answer;
       this.spent.delete(run.id);
       run.costs.push({ at: now(), usd: costUsd });
