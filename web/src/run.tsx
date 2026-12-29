@@ -47,6 +47,21 @@ export function Why({ run }: { run: Run }) {
   );
 }
 
+/** Sends work back with what should be different, before the yes or after it. */
+export function Change({ run, onDone, onBack }: { run: Run; onDone?: (did: string) => void; onBack: () => void }) {
+  const { c, act } = useOffice();
+  const [text, setText] = useState("");
+  const [rule, setRule] = useState(false);
+  const [sending, setSending] = useState(false);
+  const name = nameOf(c, run.employee);
+  return (
+    <form className="answer" onSubmit={async (e) => { e.preventDefault(); setSending(true); const ok = await act({ type: "respond", run: run.id, answer: "change", text, saveAsRule: rule }); setSending(false); if (ok) onDone?.(`Sent to ${name}`); }}>
+      <Write autoFocus rows={3} value={text} onText={(text) => setText(text)} aria-label="What should change" placeholder="What should change?" />
+      <label className="tick"><input type="checkbox" checked={rule} onChange={(e) => setRule(e.target.checked)} />Also save this as a rule for {name}, so it doesn’t happen again</label>
+      <div className="row"><button className="btn main" disabled={sending || !text.trim()}>Send back to {name}</button><button type="button" className="btn" onClick={onBack}>Back</button></div>
+    </form>
+  );
+}
 export function Answer({ run, onDone }: { run: Run; onDone?: (did: string) => void }) {
   const { c, act } = useOffice();
   const [text, setText] = useState("");
@@ -80,13 +95,7 @@ export function Answer({ run, onDone }: { run: Run; onDone?: (did: string) => vo
         {w.kind === "prepare" && work === undefined && <button type="button" className="btn" onClick={() => setWork(run.draft)}>Start from what {name} prepared</button>}{stop}</div>
     </form>
   );
-  if (changing) return (
-    <form className="answer" onSubmit={(e) => { e.preventDefault(); send({ answer: "change", text, saveAsRule: rule }); }}>
-      <Write autoFocus rows={3} value={text} onText={(text) => setText(text)} aria-label="What should change" placeholder="What should change?" />
-      <label className="tick"><input type="checkbox" checked={rule} onChange={(e) => setRule(e.target.checked)} />Also save this as a rule for {name}, so it doesn’t happen again</label>
-      <div className="row"><button className="btn main" disabled={sending || !text.trim()}>Send back to {name}</button><button type="button" className="btn" onClick={() => setChanging(false)}>Back</button></div>
-    </form>
-  );
+  if (changing) return <Change run={run} onDone={onDone} onBack={() => setChanging(false)} />;
   if (work !== undefined) return (
     <form className="answer" onSubmit={(e) => { e.preventDefault(); send({ answer: "approve", work }); }}>
       <Write rows={14} value={work} onText={(text) => setWork(text)} aria-label="Edit the work" />

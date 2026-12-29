@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { askerOf, inbox, leaders, readCompany, spentToday, toRead, wayDown } from "../shared/model.ts";
 import { logOf } from "../shared/log.ts";
-import { lineState, progress, teamBehind } from "../shared/plan.ts";
+import { lineState, planMinutes, progress, teamBehind } from "../shared/plan.ts";
 import { chartOf, numberIn, unfounded, withTables } from "../shared/report.ts";
 import { AgentError, answerSchema, lastLookSchema, promptFor, type Ask } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
@@ -337,4 +337,26 @@ test("the end of a plan is checked by the coordinator, also when a manager wrote
   assert.equal(looked(manager, { closes: true, trigger: { by: "you" } }), false);
   assert.equal(looked(c.coordinator!, { closes: true }), false);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("a finished result can still be changed, and a plan says how long it takes", async (t) => {
+  let n = 0;
+  const { o, plan, states, jobs } = office(t, () => ({ lines: [line("1"), line("2", { employee: "teo", job: "" }), line("3", { employee: "bia", job: "write-post", after: ["1", "2"] })] }), () => ({ work: `Version ${++n}`, needsYes: false }));
+  o.do({ type: "plan", goal: "Week" });
+  await o.quiet();
+  assert.equal(planMinutes(o.company(), plan()), 12, "two at the same time, and then the end");
+  o.do({ type: "planApprove", plan: plan().id });
+  await o.quiet();
+  for (const r of o.company().runs.filter((x) => x.status === "waiting")) o.do({ type: "respond", run: r.id, answer: "approve" });
+  await o.quiet();
+  assert.deepEqual(states(), ["done", "done", "done"]);
+  const [end] = o.company().runs.filter((r) => r.closes), part = o.company().runs.find((r) => r.trigger.line === "1")!;
+  assert.throws(() => o.do({ type: "respond", run: part.id, answer: "change", text: "More" }), /already used/);
+  assert.throws(() => o.do({ type: "respond", run: end.id, answer: "change", text: " " }), /what should change/);
+  o.do({ type: "respond", run: end.id, answer: "change", text: "Half as long" });
+  await o.quiet();
+  assert.match(jobs.at(-1)!.prompt, new RegExp(`${end.result}[\\s\\S]*Person: Half as long[\\s\\S]*does what the person last asked`));
+  const after = o.company().runs.find((r) => r.id === end.id)!;
+  assert.notEqual(after.draft, end.result);
+  assert.equal(o.company().runs.filter((r) => r.closes).length, 1, "the same piece of work, with a new version");
 });

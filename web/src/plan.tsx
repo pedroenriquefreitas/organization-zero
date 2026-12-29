@@ -1,7 +1,7 @@
 // The plan: what the team will do, when and why. It sits on top of the board, and nothing in it starts before the person says yes.
 import { useEffect, useState } from "react";
 import { aiFor, below, clock, coordinatorOf, DAYS, leaders, moment, needs, type Company, type Employee, type Plan, type PlanLine } from "../../shared/model.ts";
-import { ANY_GOAL, before, closes, leadsTo, lineCost, linesOf, lineState, planCost, progress } from "../../shared/plan.ts";
+import { ANY_GOAL, before, closes, leadsTo, lineCost, linesOf, lineState, planCost, planMinutes, progress } from "../../shared/plan.ts";
 import { useOffice } from "./api.ts";
 import { DAY_NAMES, Dialog, Face, Field, Icon, nameOf, usd, when } from "./parts.tsx";
 import { daysText } from "./routines.tsx";
@@ -52,12 +52,20 @@ function NewPlan({ by, replaces, onClose }: { by: string; replaces?: Plan; onClo
   );
 }
 
+const around = (m: number) => (m < 4 ? "a few minutes" : `${Math.round(m / 5) * 5 || 5} minutes`);
+/** Nobody watches for a quarter of an hour. So the computer says when something arrives, if the person wants that. */
+function TellMe() {
+  const can = typeof Notification !== "undefined";
+  const [is, set] = useState(can ? Notification.permission : "denied");
+  if (is === "granted") return <small>Your computer tells you when it’s ready.</small>;
+  return is === "default" ? <button className="btn" onClick={() => Notification.requestPermission().then(set)}>Tell me when it’s ready</button> : null;
+}
 const STATE = { routine: "Repeats", off: "Routine deleted", next: "In line", working: "Working", asks: "Needs you", done: "Done", failed: "Couldn’t finish", stopped: "Stopped", problem: "Couldn’t start", ended: "Not started", blocked: "On hold", later: "" };
 const list = (names: string[]) => new Intl.ListFormat("en").format([...new Set(names)]);
 
 /** The leader says in a few words how it will work. The full list is one click away, and the conversation is below. */
 export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
-  const { c, act, open, onPlan } = useOffice();
+  const { c, act, open, now, onPlan } = useOffice();
   const free = onPlan && plan.lines.every((l) => l.removed || aiFor(c, l.employee, { closes: closes(plan, l) }) === "chatgpt");
   const name = nameOf(c, plan.by);
   const lines = linesOf(plan), gone = plan.lines.filter((l) => l.removed);
@@ -70,8 +78,11 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
   const left = lines.some((l) => !c.employees.some((e) => e.id === l.employee));
   // The list opens by itself only when something in it needs the person.
   const trouble = left || (approved && !plan.endedAt && lines.some((l) => ["blocked", "problem", "failed"].includes(lineState(c, plan, l).is)));
-  const [shown, setShown] = useState(trouble);
-  useEffect(() => { if (trouble) setShown(true); }, [trouble]);
+  // While they work, this is where the person sees how far everyone is.
+  const going = approved && !plan.endedAt && lines.some((l) => ["next", "working", "later"].includes(lineState(c, plan, l).is));
+  const [shown, setShown] = useState(trouble || going);
+  useEffect(() => { if (trouble || going) setShown(true); }, [trouble, going]);
+  const minutes = planMinutes(c, plan), rest = Math.ceil(minutes - (+now - +new Date(plan.approvedAt ?? now)) / 60_000);
 
   if (busy && !plan.talk.length) return (
     <div className="writing" role="status"><Face e={faceOf(c, plan.by)} size={56} working /><div><h2>{name} is writing the plan</h2><p className="soft">{plan.goal}</p></div>
@@ -86,7 +97,8 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
       {!closed && <>
         {plan.summary && lines.length > 0 && <p className="tweet">{plan.summary}</p>}
         <p className="asked" title={plan.goal}>{plan.goal === ANY_GOAL ? `You left the choice to ${name}` : `You asked for: ${plan.goal}`}</p>
-        {results.map(({ l, s }) => <div key={l.id} className="first"><span><b>{s.is === "asks" ? "Your result needs you." : "Your result is ready."}</b> {s.run!.title}</span><button className="btn main" onClick={() => open(`inbox/${s.run!.id}`)}>{s.is === "asks" ? "Open it" : "Read it"}</button></div>)}
+        {going && <div className="wait"><p><b>{rest > 0 ? `Ready in about ${around(rest)}.` : "It takes a little longer than usual."}</b> You can do something else meanwhile. Only keep the app open and your computer awake.</p><TellMe /></div>}
+        {results.map(({ l, s }) => <div key={l.id} className="first"><span><b>{s.is !== "asks" ? "Your result is ready." : s.run!.waiting?.kind === "question" ? `${nameOf(c, s.run!.employee)} has a question.` : "Your result is ready for your yes."}</b> {s.run!.title}</span><button className="btn main" onClick={() => open(`inbox/${s.run!.id}`)}>{s.run!.waiting?.kind === "question" ? "Answer" : "Read it"}</button></div>)}
         {plan.error && <p className="banner" role="alert">{plan.error} {ready && <button className="link" onClick={() => act({ type: "planAgain", plan: plan.id })}>Try again</button>}</p>}
         {lines.length > 0 && <details className="parts" open={shown} onToggle={(e) => setShown(e.currentTarget.open)}>
           <summary><b>What each person does</b><span className="faces" aria-hidden="true">{people.slice(0, 6).map((id) => <Face key={id} e={faceOf(c, id)} size={24} />)}</span><small>{lines.length} {lines.length === 1 ? "part" : "parts"}, {people.length} {people.length === 1 ? "person" : "people"}</small></summary>
@@ -98,7 +110,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
         {ready && <>
           <div className="decide">{lines.length > 0 && <button className="btn main big" disabled={left || busy} onClick={() => act({ type: "planApprove", plan: plan.id })}>Approve the plan</button>}
             <button className="btn quiet" disabled={busy} onClick={() => act({ type: "planDrop", plan: plan.id })}>Drop it</button>
-            {lines.length > 0 && <p>{free ? "It uses your ChatGPT plan" : <>About {cost.once > 0 && usd(cost.once)}{cost.once > 0 && cost.weekly > 0 && ", and then about "}{cost.weekly > 0 && `${usd(cost.weekly)} a week for what repeats`}</>}.{lost > 0 && ` It replaces the current plan, so ${lost === 1 ? "one thing there that hasn’t started won’t start" : `${lost} things there that haven’t started won’t start`}.`}{ready && !!plan.good?.length && lines.some((l) => closes(plan, l) && needs(l).length > 1) && ` Before the last part, ${name} checks if something is missing, and can add up to two pieces of work.`}{left && " Someone in it left the team, so change that part first."}</p>}</div>
+            {lines.length > 0 && <p>{free ? "It uses your ChatGPT plan" : <>About {cost.once > 0 && usd(cost.once)}{cost.once > 0 && cost.weekly > 0 && ", and then about "}{cost.weekly > 0 && `${usd(cost.weekly)} a week for what repeats`}</>}{minutes > 0 && `, and ready in about ${around(minutes)}`}.{lost > 0 && ` It replaces the current plan, so ${lost === 1 ? "one thing there that hasn’t started won’t start" : `${lost} things there that haven’t started won’t start`}.`}{ready && !!plan.good?.length && lines.some((l) => closes(plan, l) && needs(l).length > 1) && ` Before the last part, ${name} checks if something is missing, and can add up to two pieces of work.`}{left && " Someone in it left the team, so change that part first."}</p>}</div>
           <Talk plan={plan} busy={busy} />
         </>}
         {approved && plan.talk.length > 0 && <details className="older"><summary>What you and {name} said</summary><Said plan={plan} /></details>}

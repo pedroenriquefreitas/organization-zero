@@ -7,7 +7,7 @@ export const ANY_GOAL = "What matters most now";
 /** What a line will probably cost each time. "guess" when nobody did this job before. */
 export function lineCost(c: Company, line: PlanLine, plan?: Plan): { usd: number; guess: boolean } {
   // The report at the end is written by the better AI, so what this job cost with the other one says too little.
-  if (plan && (c.ai !== c.leadAi || c.leadAi === "claude") && closes(plan, line)) return { usd: Math.max(0.6, usual(c, line).usd), guess: true };
+  if (plan && (c.ai !== c.leadAi || c.leadAi === "claude") && closes(plan, line)) return { usd: Math.max(0.8, usual(c, line).usd), guess: true };
   return usual(c, line);
 }
 function usual(c: Company, line: PlanLine): { usd: number; guess: boolean } {
@@ -15,13 +15,25 @@ function usual(c: Company, line: PlanLine): { usd: number; guess: boolean } {
   const known = job && usualCost(c, job);
   if (known !== undefined) return { usd: known, guess: false };
   const theirs = c.runs.filter((r) => r.employee === line.employee && r.status === "done" && costOf(r) > 0).slice(0, 5);
-  return { usd: theirs.length ? theirs.reduce((s, r) => s + costOf(r), 0) / theirs.length : 0.15, guess: true };
+  return { usd: theirs.length ? theirs.reduce((s, r) => s + costOf(r), 0) / theirs.length : 0.3, guess: true };
 }
 /** What happens once, and what repeats, for each week. */
 export const planCost = (c: Company, plan: Plan) => {
   const sum = (repeats: boolean) => linesOf(plan).filter((l) => l.repeats === repeats).reduce((s, l) => s + lineCost(c, l, plan).usd * (repeats ? l.days.length : 1), 0);
   return { once: sum(false), weekly: sum(true) };
 };
+/** About how many minutes until everything that happens once is done: the longest way through the plan, because the rest happens at the same time. */
+export function planMinutes(c: Company, plan: Plan): number {
+  const once = linesOf(plan).filter((l) => !l.repeats && !l.day);
+  const took = (l: PlanLine) => {
+    const past = c.runs.filter((r) => r.employee === l.employee && r.job === l.job && r.status === "done" && r.startedAt && r.finishedAt && !!r.closes === closes(plan, l) && !r.talk.length).slice(0, 3).map((r) => (+new Date(r.finishedAt!) - +new Date(r.startedAt!)) / 60_000);
+    return past.length ? past.reduce((a, b) => a + b, 0) / past.length : closes(plan, l) ? 7 : 5;
+  };
+  const until = (l: PlanLine): number => took(l) + Math.max(0, ...before(plan, l).map(until));
+  // One person does one thing at a time.
+  const each = once.map((l) => once.filter((x) => x.employee === l.employee).reduce((sum, x) => sum + took(x), 0));
+  return once.length ? Math.max(1, ...once.map(until), ...each) : 0;
+}
 export const linesOf = (plan: Plan) => plan.lines.filter((l) => !l.removed);
 /** The lines this one builds on, that are still in the plan. */
 export const before = (plan: Plan, line: PlanLine) => linesOf(plan).filter((l) => needs(line).includes(l.id) && !l.repeats);

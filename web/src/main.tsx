@@ -37,7 +37,7 @@ function Shell({ office, view, item, left, right, home, unread = 0, id = "", onK
   const shown = view === "work" ? behind : view;
   const run = view === "work" ? c.runs.find((r) => r.id === item) : undefined;
   const waiting = inbox(c).length;
-  const arrived = useArrivals(c);
+  const arrived = useArrivals(c, open);
   return (
     <OfficeContext.Provider value={office}>
       <header className="top">
@@ -80,6 +80,7 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
   const [seen, setSeen] = useState(() => localStorage.getItem(`forum-${id}`) ?? "");
   const newest = latest.at(-1) ?? "";
   useEffect(() => { if (view === "forum" && newest > seen) { localStorage.setItem(`forum-${id}`, newest); setSeen(newest); } }, [view, newest, seen, id]);
+  useEffect(() => { localStorage.setItem("last", id); }, [id]);
   const unread = latest.filter((at) => at > seen).length;
   const message = problem || error;
   const alert = message && <div className="toast" role="alert"><span>{message}</span>{problem && <button className="x" onClick={() => setProblem("")} aria-label="Dismiss">×</button>}</div>;
@@ -87,7 +88,7 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
   const wanted = new Set(company?.employees.map((e) => aiFor(company, e.id)).map((ai) => (ai === "opus" ? "claude" : ai)));
   const lacking = [...wanted].filter((ai) => !home[ai]);
   const instead = home.claude ? "Claude Sonnet" : home.chatgpt ? "ChatGPT" : undefined;
-  if (!office) return <main className="empty">{alert || <p className="soft">Opening</p>}{error && <button className="btn" onClick={() => { location.hash = ""; }}>See all companies</button>}</main>;
+  if (!office) return <main className="empty">{alert || <p className="soft">Opening</p>}{error && <button className="btn" onClick={() => { location.hash = "new"; }}>See all companies</button>}</main>;
   return (
     <>
       {home.practice && <p className="strip">Practice mode. The work is made up, and nothing costs money.</p>}
@@ -115,6 +116,9 @@ function App() {
   const load = useCallback(() => call<Home>("companies").then((h) => { setHome(h); setError(""); }).catch((e) => setError(e.message)), []);
   useEffect(() => { load(); }, [load, id]);
   if (!home) return <main className="empty"><p>{error}</p></main>;
+  // Whoever comes back wants to go on where they were.
+  const last = home.companies.find((x) => x.id === localStorage.getItem("last"));
+  if (!id && last) { location.replace(`#${last.id}`); return null; }
   if (home.companies.some((x) => x.id === id)) return <><PlanHello home={home} /><Live key={id} home={home} id={id} view={view} item={rest.join("/") || undefined} reload={load} /></>;
   return <><PlanHello home={home} /><Welcome home={home} onOpen={async (x, view) => { await load(); location.hash = view ? `${x}/${view}` : x; }} onKey={load} /></>;
 }

@@ -4,10 +4,10 @@ import { askedFor, askerOf, forColleague, headline, inbox, isResult, needs, part
 import { useOffice } from "./api.ts";
 import { RuleEditor } from "./editors.tsx";
 import { Icon, nameOf, team, Text, when, Who } from "./parts.tsx";
-import { closes, linesOf, teamBehind } from "../../shared/plan.ts";
+import { before, closes, linesOf, lineState, teamBehind } from "../../shared/plan.ts";
 import { Paper, Take, Team } from "./paper.tsx";
 import { PlanView } from "./plan.tsx";
-import { Answer, Checked, waitingFor } from "./run.tsx";
+import { Answer, Change, Checked, waitingFor } from "./run.tsx";
 
 type Handled = { id: string; did: string; what: string; run?: Run };
 
@@ -53,7 +53,7 @@ export function Inbox({ id }: { id?: string }) {
           : item ? item.run ? <NeedsYou key={item.id} run={item.run} onDone={(did) => setHandled({ id: item.id, did, what: headline(item.run!), run: item.run })} />
             : item.plan ? <PlanView key={item.id} plan={item.plan} />
             : <Proposal key={item.id} rule={item.rule!} onDone={(did) => setHandled({ id: item.id, did, what: item.rule!.text })} />
-            : report ? <Report key={report.id} run={report} />
+            : report ? <Report key={report.id} run={report} onDone={(did) => setHandled({ id: report.id, did, what: headline(report), run: report })} />
               : <p className="soft">This item was already answered. Choose another one from the list.</p>}
       </section>
     </div>
@@ -141,10 +141,13 @@ function NeedsYou({ run, onDone }: { run: Run; onDone: (did: string) => void }) 
   );
 }
 
-function Report({ run }: { run: Run }) {
+function Report({ run, onDone }: { run: Run; onDone: (did: string) => void }) {
   const { c, act, open } = useOffice();
+  const [changing, setChanging] = useState(false);
   const failed = partsOf(c, run).filter((r) => r.status === "failed" && r.id !== run.id);
   const plan = c.plans.find((p) => p.id === run.trigger.plan && p.status === "approved"), line = plan && linesOf(plan).find((l) => l.id === run.trigger.line);
+  // The result came without these parts.
+  const lost = plan && line ? before(plan, line).filter((l) => lineState(c, plan, l).is === "failed") : [];
   const others = run.status === "failed" ? partsOf(c, run).filter((r) => r.status === "done" && r.result) : [];
   return (
     <>
@@ -152,9 +155,10 @@ function Report({ run }: { run: Run }) {
       {run.status === "failed" && <div className="needs bad"><h3>{nameOf(c, run.employee)} couldn’t finish</h3><p>{run.error}</p>
         {others.length > 0 && <p>What was done until then: {others.map((r) => <button key={r.id} className="link" onClick={() => open(`work/${r.id}`)}>{headline(r)}</button>)}</p>}</div>}
       {run.status === "done" && failed.map((r) => <p key={r.id} className="soft">{nameOf(c, r.employee)} couldn’t finish “{r.title}”, so that part is missing. <button className="link" onClick={() => open(`work/${r.id}`)}>See why</button></p>)}
+      {run.status === "done" && lost.map((l) => <p key={l.id} className="soft">{nameOf(c, l.employee)} couldn’t finish “{l.title}”, so this was made without it. <button className="link" onClick={() => open("board")}>Try that part again</button></p>)}
       <Checked run={run} />
-      <div className="row"><Take run={run} />{run.unread && <button className="btn" onClick={() => act({ type: "read", run: run.id })}>Mark as read</button>}
-        {line && closes(plan!, line) && run.status === "done" && <button className="btn quiet" title={`${nameOf(c, run.employee)} writes a new version from what the team already found. Nobody searches again.`} onClick={() => act({ type: "planStart", plan: plan!.id, line: line.id })}>Write it again</button>}</div>
+      {changing ? <Change run={run} onDone={onDone} onBack={() => setChanging(false)} /> : <div className="row"><Take run={run} />{run.status === "done" && !run.published && <button className="btn" onClick={() => setChanging(true)}>Ask for a change</button>}{run.unread && <button className="btn" onClick={() => act({ type: "read", run: run.id })}>Mark as read</button>}
+        {line && closes(plan!, line) && run.status === "done" && <button className="btn quiet" title={`${nameOf(c, run.employee)} writes a new version from what the team already found. Nobody searches again.`} onClick={() => act({ type: "planStart", plan: plan!.id, line: line.id })}>Write it again</button>}</div>}
       <Paper run={run} />
       <Team run={run} />
     </>

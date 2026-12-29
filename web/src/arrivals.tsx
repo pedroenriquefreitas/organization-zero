@@ -7,13 +7,17 @@ import { waitingFor } from "./run.tsx";
 
 const landed = (c: Company) => [...toRead(c), ...inbox(c).flatMap((i) => (i.run ? [i.run] : []))];
 /** The work that arrived in the last seconds. What was already there when the page opened doesn't count. */
-export function useArrivals(c: Company): Run[] {
+export function useArrivals(c: Company, open: (view: string) => void): Run[] {
   const seen = useRef<Set<string>>(undefined);
   const [fresh, setFresh] = useState<Run[]>([]);
   useEffect(() => {
     const now = landed(c), key = (r: Run) => `${r.id} ${r.status} ${r.waiting?.at ?? ""}`;
     const came = seen.current ? now.filter((r) => !seen.current!.has(key(r))) : [];
     seen.current = new Set([...(seen.current ?? []), ...now.map(key)]);
+    if (came.length && document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
+      const r = came[0], note = new Notification(r.status === "waiting" ? waitingFor(c, r) : r.status === "failed" ? `${nameOf(c, r.employee)} couldn’t finish` : `${nameOf(c, r.employee)} finished`, { body: headline(r), tag: r.id });
+      note.onclick = () => { focus(); open(`inbox/${r.id}`); note.close(); };
+    }
     if (came.length && came.length < 4) setFresh((old) => [...came, ...old.filter((r) => !came.some((x) => x.id === r.id))].slice(0, 3));
   }, [c]);
   useEffect(() => { if (!fresh.length) return; const t = setTimeout(() => setFresh([]), 9000); return () => clearTimeout(t); }, [fresh]);

@@ -4,7 +4,7 @@ import { isPrivate, missing, openTools, toolName, toolsOf, type Connection, type
 import type { Kit } from "./connections.ts";
 import type { Desk } from "./database.ts";
 import {
-  aiFor, AIS, askedFor, below, canMove, coordinatorOf, canTalk, clock, forColleague, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, needs, outcome, overLimit, PLAN_COST, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, stopsWith, tidy, titleFrom, workOf, writeCard,
+  aiFor, AIS, isResult, askedFor, below, canMove, coordinatorOf, canTalk, clock, forColleague, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, needs, outcome, overLimit, PLAN_COST, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, stopsWith, tidy, titleFrom, workOf, writeCard,
   type Ai, type Company, type Database, type Employee, type Group, type Job, type OldRoutine, type Plan, type PlanLine, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { chatgptBy, signedIn } from "./chatgpt.ts";
@@ -629,6 +629,15 @@ export class Office {
 
   private respond(a: any) {
     const run = this.run(a.run);
+    // A finished result can still be changed, as long as it's the person who has it.
+    if (run.status === "done" && a.answer === "change") {
+      need(isResult(this.company(), run) && !run.published, "This work is already used somewhere, so it can't be changed anymore. Ask for a new one instead.");
+      run.talk.push({ by: "you", at: now(), text: need(str(a.text), "Say what should change.") });
+      if (a.saveAsRule) this.addRule({ text: str(a.text), appliesTo: [run.employee], by: "you", status: "active" });
+      run.redo = true; run.unread = undefined; run.finishedAt = undefined; run.status = "next";
+      this.save(run);
+      return this.tick();
+    }
     const kind = need(run.status === "waiting" && run.waiting, "This was already answered.").kind;
     const text = str(a.text);
     if (a.answer === "stop") return this.stop(run.id);
