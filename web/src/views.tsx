@@ -77,7 +77,7 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
   const about = useAbout();
   const [chosen, choose] = useState(links(c)[0]?.[1]);
   const [edit, setEdit] = useState<{ employee?: Employee; job?: Job; structure?: boolean; build?: boolean }>({});
-  const working = [...c.runs.filter((r) => r.status === "working").map(atWork), ...c.plans.filter((p) => p.status === "working").map((p) => p.by)];
+  const working = [...c.runs.filter((r) => r.status === "working").map(atWork), ...c.plans.filter((p) => p.status === "working" || p.lines.some((l) => l.gaps?.open)).map((p) => p.by)];
   // Everyone who had a part in something finished keeps a tick until the person reads it.
   const ready = useMemo(() => [...new Set(toRead(c).flatMap((r) => (r.status === "done" ? teamBehind(c, r).map((h) => h.id) : [r.employee])))], [c]);
   const recent = (iso?: string) => !!iso && +now - +new Date(iso) < 12000 && +now >= +new Date(iso);

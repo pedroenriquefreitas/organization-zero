@@ -10,7 +10,7 @@ import { lineState, progress, teamBehind } from "../shared/plan.ts";
 import { chartOf, numberIn, unfounded, withTables } from "../shared/report.ts";
 import { AgentError, answerSchema, lastLookSchema, type Ask } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
-import { cleanLines, planSchema } from "../server/plan.ts";
+import { cleanLines, gapsSchema, planSchema } from "../server/plan.ts";
 
 const day = (n = 0) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const line = (id: string, over: object = {}) => ({ id, title: `Line ${id}`, employee: "nina", job: "daily-matches", brief: `Brief ${id}`, why: "Because", repeats: false, days: [], day: "", time: "", after: [], ...over });
@@ -238,4 +238,56 @@ test("charts: read, refused when the numbers don't compare, and a table everywhe
   assert.equal(withTables("Hi\n\n```chart\nline: Sales\n| | A |\n| Q1 | 1 |\n| Q2 | 2 |\n```\n\nBye"), "Hi\n\n**Sales**\n\n|   | A |\n| --- | --- |\n| Q1 | 1 |\n| Q2 | 2 |\n\n\nBye");
   assert.deepEqual([numberIn("1.234,5"), numberIn("US$1,234"), numberIn("2,5%")], [1234.5, 1234, 2.5]);
   assert.deepEqual(unfounded("In 2026, 3 of 40.4% and 157.39 and 41%", "40.42% and 41.2%"), ["157.39"]);
+});
+
+const GOOD = { aim: "Choose one match to watch", good: ["It compares three matches on the same measure"] };
+function withGaps(t: TestContext, gaps: (ask: Ask) => any, extra: object = {}) {
+  const asked: Ask[] = [];
+  const x = office(t, () => ({ ...GOOD, lines: [line("1"), line("2", { employee: "teo" }), line("3", { title: "Post", employee: "bia", job: "write-post", after: ["1", "2"] })], ...extra }));
+  const brain = (x.o as any).brain;
+  (x.o as any).brain = async (ask: Ask) => (ask.schema === gapsSchema ? (asked.push(ask), { value: { tests: [], note: "", lines: [], say: "", ...await gaps(ask) }, costUsd: 0.04 }) : brain(ask));
+  return { ...x, asked };
+}
+
+test("before the end, the leader looks at what came in, and what is missing gets done first", async (t) => {
+  const { o, plan, states, jobs, asked } = withGaps(t, () => ({ note: "Both point to Porto", say: "Nobody looked at the tickets", lines: [
+    { title: "Check the tickets", employee: "nina", job: "nothing-like-it", brief: "Are there tickets?", why: "It decides" }, { title: "Bad", employee: "nobody", job: "", brief: "x", why: "" }, { title: "Third", employee: "nina", job: "", brief: "x", why: "" }] }));
+  o.do({ type: "plan", goal: "Help new players" });
+  await o.quiet();
+  assert.deepEqual([plan().aim, plan().good], [GOOD.aim, GOOD.good]);
+  o.do({ type: "planApprove", plan: plan().id });
+  await until(() => jobs.length === 4);
+  await o.quiet();
+  assert.equal(asked.length, 1, "it looks once");
+  assert.match(asked[0].prompt, /Help new players[\s\S]*compares three matches[\s\S]*Brief 3[\s\S]*What Nina brought for this[\s\S]*What Téo brought for this/);
+  for (const j of jobs) assert.match(j.prompt, /What all of this is for: Choose one match to watch\nThe result at the end is only good if:\n- It compares three/);
+  assert.deepEqual(plan().lines.map((l) => [l.id, l.title]), [["1", "Line 1"], ["2", "Line 2"], ["4", "Check the tickets"], ["3", "Post"]]);
+  assert.match(jobs[2].prompt, /Are there tickets\?/);
+  assert.match(jobs[3].prompt, /Both point to Porto[\s\S]*What Nina brought for this, “Check the tickets”/);
+  assert.deepEqual(plan().lines[3].gaps!.added, ["4"]);
+  assert.equal(states().at(-1), "done");
+  assert.ok(plan().costs.some((x) => x.usd === 0.04), "the look counts for the day");
+});
+
+test("the end still comes when that look fails, finds nothing, isn't needed, or gets stopped", async (t) => {
+  const failed = withGaps(t, () => { throw new Error("No"); });
+  failed.o.do({ type: "plan", goal: "A" }); await failed.o.quiet(); failed.o.do({ type: "planApprove", plan: failed.plan().id });
+  await until(() => failed.jobs.length === 3); await failed.o.quiet();
+  assert.deepEqual([failed.asked.length, failed.plan().lines.length, failed.states()], [1, 3, ["done", "done", "done"]]);
+
+  const old = withGaps(t, () => ({}), { good: [] });
+  old.o.do({ type: "plan", goal: "A" }); await old.o.quiet(); old.o.do({ type: "planApprove", plan: old.plan().id });
+  await until(() => old.jobs.length === 3); await old.o.quiet();
+  assert.deepEqual([old.asked.length, old.states().at(-1)], [0, "done"]);
+
+  const stopped = withGaps(t, ({ signal }) => new Promise((_, no) => signal!.addEventListener("abort", () => no(new Error("stopped")))));
+  stopped.o.do({ type: "plan", goal: "A" }); await stopped.o.quiet(); stopped.o.do({ type: "planApprove", plan: stopped.plan().id });
+  await until(() => stopped.asked.length === 1);
+  assert.equal(stopped.plan().lines[2].gaps!.open, true);
+  stopped.o.do({ type: "stop", run: "all" });
+  await stopped.o.quiet();
+  assert.deepEqual([stopped.jobs.length, stopped.states()], [2, ["done", "done", "problem"]], "nothing starts after a stop");
+  stopped.o.do({ type: "planStart", plan: stopped.plan().id, line: "3" });
+  await stopped.o.quiet();
+  assert.deepEqual(stopped.states(), ["done", "done", "done"]);
 });

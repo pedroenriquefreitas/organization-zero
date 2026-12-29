@@ -6,7 +6,7 @@ import { agent, answerSchema, lastLookSchema } from "../server/agent.ts";
 import { allowSecret, chatgptBy, finishSignIn, planToken, signedIn, signInState, signOut, startSignIn } from "../server/chatgpt.ts";
 import { AgentError, type Ask } from "../server/desk.ts";
 import { onPlan, ready } from "../server/office.ts";
-import { planSchema } from "../server/plan.ts";
+import { gapsSchema, planSchema } from "../server/plan.ts";
 import { answer, call, page, pretendOpenAi, search } from "./pretend-openai.ts";
 
 const work = { status: "done", question: "", work: "Real plumbing", needsYes: false, covered: "", sendBack: [], sources: [], decisions: [], handoffs: [], posts: [] };
@@ -90,7 +90,7 @@ test("every form of answer fits OpenAI's strict rules", () => {
     if (s.type === "object") { assert.equal(s.additionalProperties, false, at); assert.deepEqual([...s.required].sort(), Object.keys(s.properties).sort(), at); for (const [k, v] of Object.entries(s.properties)) check(v, `${at}.${k}`); }
     if (s.type === "array") check(s.items, `${at}[]`);
   };
-  check(answerSchema, "answer"); check(lastLookSchema, "look"); check(planSchema, "plan");
+  check(answerSchema, "answer"); check(lastLookSchema, "look"); check(planSchema, "plan"); check(gapsSchema, "gaps");
 });
 
 test("signing in with a ChatGPT plan: safe, refreshed one at a time, and ended on request", async (t) => {

@@ -77,10 +77,12 @@ export function teamBehind(c: Company, run: Run): Helper[] {
 }
 /** What happens once starts as soon as the work it builds on is there. Only a line with a certain day also waits for that. */
 export const isDue = (c: Company, plan: Plan, line: PlanLine, now: Date) => {
-  if (line.repeats) return false;
+  if (line.repeats || line.gaps?.open) return false;
   const s = lineState(c, plan, line);
   return s.is === "later" && !s.after && (!line.day || moment(c.timezone, line.day, line.time) <= now);
 };
+/** What each person on the team is told about the whole, so they can judge what matters in their part. */
+export const purpose = (plan: Plan) => (plan.aim ? `What all of this is for: ${plan.aim}${plan.good?.length ? `\nThe result at the end is only good if:\n${plan.good.map((g) => `- ${g}`).join("\n")}` : ""}` : "");
 /** How far a plan is. What repeats has no end, so it doesn't count. */
 export function progress(c: Company, plan: Plan) {
   const once = linesOf(plan).filter((l) => !l.repeats).map((l) => lineState(c, plan, l).is);

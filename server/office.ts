@@ -1,5 +1,5 @@
 // Runs a company: who works on what, when to stop for the person, and what happens after each answer.
-import { isPrivate, missing, toolName, type Connection, type Trouble } from "../shared/connections.ts";
+import { isPrivate, missing, toolName, toolsOf, type Connection, type Trouble } from "../shared/connections.ts";
 import type { Kit } from "./connections.ts";
 import type { Desk } from "./database.ts";
 import {
@@ -10,9 +10,9 @@ import { chatgptBy, signedIn } from "./chatgpt.ts";
 import { AgentError, answerSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type LastLook } from "./agent.ts";
 import { Folder } from "./folder.ts";
 import { coveredFor, coveredNow } from "./covered.ts";
-import { cleanLines, mayPass, planPrompt, planSchema } from "./plan.ts";
+import { cleanLines, gapsPrompt, gapsSchema, mayPass, MORE, planPrompt, planSchema } from "./plan.ts";
 import { honest, linksIn } from "../shared/report.ts";
-import { ANY_GOAL, before, closes, isDue, leadsTo, linesOf, lineState } from "../shared/plan.ts";
+import { ANY_GOAL, before, closes, isDue, leadsTo, linesOf, lineState, purpose } from "../shared/plan.ts";
 
 /** A problem the person can understand and fix. */
 export class Refused extends Error {
@@ -62,6 +62,8 @@ export class Office {
       this.save(run);
     }
     for (const p of this.company().plans.filter((p) => p.status === "working")) this.savePlan({ ...p, status: "ready", error: "The app was closed before the plan was ready.", costs: [...p.costs, { at: now(), usd: p.onPlan ? 0 : PLAN_COST }] });
+    // A look at the results that never ended doesn't hold up the last part.
+    for (const p of this.company().plans.filter((p) => p.lines.some((l) => l.gaps?.open))) this.savePlan({ ...p, lines: p.lines.map((l) => (l.gaps?.open ? { ...l, gaps: { at: l.gaps.at } } : l)), costs: [...p.costs, { at: now(), usd: p.onPlan ? 0 : PLAN_COST }] });
     // Employees used to answer each other in the forum. Answers still in line from then are dropped.
     for (const run of this.company().runs.filter((r) => r.kind === "discuss" && r.status === "next")) this.save({ ...run, status: "stopped", finishedAt: now() });
   }
@@ -122,7 +124,7 @@ export class Office {
       c = this.company();
     }
     for (const plan of c.plans.filter((p) => p.status === "approved" && !p.endedAt)) for (const line of linesOf(plan)) {
-      if (isDue(c, plan, line, date)) { this.startLine(plan.id, line.id); c = this.company(); }
+      if (isDue(c, plan, line, date)) { if (!this.checkGaps(plan.id, line.id)) this.startLine(plan.id, line.id); c = this.company(); }
     }
   }
   /** Gives each free employee their next job, and starts the routines that are due. */
@@ -167,7 +169,8 @@ export class Office {
       const lines = cleanLines(this.company(), plan.by, value.lines);
       const reply = str(value.reply, 2000);
       // An answer without lines is a question, so what was there stays.
-      this.savePlan({ ...plan, status: "ready", error: undefined, summary: str(value.summary, 400) || plan.summary, lines: lines.length ? [...lines, ...plan.lines.filter((l) => l.removed && !lines.some((x) => x.id === l.id))] : plan.lines,
+      const good = (Array.isArray(value.good) ? value.good : []).map((g: unknown) => str(g, 300)).filter(Boolean).slice(0, 6);
+      this.savePlan({ ...plan, status: "ready", error: undefined, aim: str(value.aim, 600) || plan.aim, good: good.length ? good : plan.good, summary: str(value.summary, 400) || plan.summary, lines: lines.length ? [...lines, ...plan.lines.filter((l) => l.removed && !lines.some((x) => x.id === l.id))] : plan.lines,
         talk: [...plan.talk, ...(reply ? [{ by: "employee" as const, at: now(), text: reply }] : [])], costs: [...plan.costs, { at: now(), usd: costUsd }] });
     } catch (e) {
       if (stop.signal.aborted) return;
@@ -207,18 +210,60 @@ export class Office {
     this.savePlan({ ...plan, status: "approved", approvedAt: now(), error: undefined });
     this.tick();
   }
+  /** What a line builds on, as text. */
+  private foundFor(c: Company, plan: Plan, line: PlanLine) {
+    const got = before(plan, line).map((l) => ({ l, ...lineState(c, plan, l) })).filter((x) => x.is === "done" && x.run?.result);
+    const found = got.map(({ l, run }) => `\n\nWhat ${c.employees.find((e) => e.id === l.employee)?.name ?? "a colleague"} brought for this, “${l.title}”:\n${run!.result!.slice(0, Math.max(6000, Math.floor(GIVEN / got.length)))}${sourcesOf(run!)}`).join("");
+    return { got, found };
+  }
+  /** Before the last line of a plan starts, the leader looks once at what came in. They can add a little work, inside what the person was told. False when there is nothing to look at. */
+  private checkGaps(planId: string, lineId: string): boolean {
+    const c = this.company(), plan = this.plan(planId, "approved"), line = linesOf(plan).find((l) => l.id === lineId)!;
+    const { got, found } = this.foundFor(c, plan, line);
+    // What was read in a private tool never becomes a question for someone who searches the web, so there the plan stays as it is.
+    if (!plan.good?.length || line.gaps || line.problem || got.length < 2 || !closes(plan, line) || got.some((x) => isPrivate(x.run!)) || spentToday(c) + PLAN_COST > c.dailyLimitUsd) return false;
+    const key = `${planId}/${lineId}`, stop = new AbortController(), at = now();
+    this.busy.set(key, stop);
+    this.savePlan({ ...plan, lines: plan.lines.map((l) => (l.id === lineId ? { ...l, gaps: { at, open: true } } : l)) });
+    const end = (gaps: NonNullable<PlanLine["gaps"]>, usd: number, more: PlanLine[] = [], problem?: string) => {
+      const p = need(this.company().plans.find((x) => x.id === planId), "This plan doesn't exist anymore.");
+      // The person may have started, removed or ended it meanwhile. Then nothing gets added.
+      const now_ = p.lines.find((l) => l.id === lineId), still = p.status === "approved" && !p.endedAt && now_ && !now_.removed && !now_.run;
+      const add = still ? more : [];
+      this.savePlan({ ...p, costs: [...p.costs, { at: now(), usd }], lines: p.lines.flatMap((l) => (l.id === lineId ? [...add, { ...l, ...(problem ? { problem } : {}), gaps: { ...gaps, ...(add.length ? { added: add.map((x) => x.id) } : {}) }, after: [...needs(l), ...add.map((x) => x.id)] }] : [l])) });
+    };
+    const look = async () => {
+      try {
+        const uses = ready(aiFor(c, plan.by));
+        const { value, costUsd } = await this.brain({ ai: uses, effort: "medium", maxCostUsd: PLAN_COST, schema: gapsSchema, ...gapsPrompt(c, plan, line, found), signal: stop.signal, onCost: (usd) => this.spent.set(key, usd) });
+        if (stop.signal.aborted) return;
+        const own = (l: any) => c.jobs.find((j) => j.id === l?.job && j.employee === l.employee && !toolsOf(j).length) ?? c.jobs.find((j) => j.employee === l?.employee && !toolsOf(j).length && !missing(c, j).length);
+        const first = Math.max(0, ...plan.lines.map((l) => Number(l.id) || 0)) + 1;
+        const asked = (Array.isArray(value.lines) ? value.lines : []).slice(0, MORE).map((l: any, i: number) => ({ title: l?.title, employee: l?.employee, job: own(l)?.id, brief: l?.brief, why: l?.why, id: `${first + i}`, repeats: false }));
+        const more = cleanLines(c, plan.by, asked).filter((l) => l.job && mayPass(c, l, line));
+        end({ at, text: str(value.say, 300), note: str(value.note, 2000) }, costUsd, more);
+      } catch (e) {
+        // The last part can do without this look, so it starts anyway. Not after a stop: then the person starts it.
+        if (stop.signal.aborted) return;
+        end({ at }, e instanceof AgentError ? e.costUsd : 0);
+      }
+    };
+    stop.signal.addEventListener("abort", () => { if (!this.closed) end({ at }, this.spent.get(key) ?? PLAN_COST, [], "You stopped this."); }, { once: true });
+    this.jobsDone.push(look().finally(() => { this.busy.delete(key); this.spent.delete(key); this.tick(); }).catch((e) => console.error(e instanceof Error ? e.message : e)));
+    return true;
+  }
   private startLine(planId: string, lineId: string) {
     const c = this.company();
     const plan = this.plan(planId, "approved");
     const line = need(linesOf(plan).find((l) => l.id === lineId && !l.repeats), "This line isn't in the plan anymore.");
-    const got = before(plan, line).map((l) => ({ l, ...lineState(c, plan, l) })).filter((x) => x.is === "done" && x.run?.result);
-    const found = got.map(({ l, run }) => `\n\nWhat ${c.employees.find((e) => e.id === l.employee)?.name ?? "a colleague"} brought for this, “${l.title}”:\n${run!.result!.slice(0, Math.max(6000, Math.floor(GIVEN / got.length)))}${sourcesOf(run!)}`).join("");
+    const { got, found } = this.foundFor(c, plan, line);
+    const about = [purpose(plan), line.gaps?.note && `${c.employees.find((e) => e.id === plan.by)?.name ?? "The coordinator"} read all the results first, and thinks:\n${line.gaps.note}\nCheck this against the results. They count more.`].filter(Boolean).map((x) => `\n\n${x}`).join("");
     const save = (x: Partial<PlanLine>) => { const p = this.plan(planId, "approved"); this.savePlan({ ...p, lines: p.lines.map((l) => (l.id === lineId ? { ...l, problem: undefined, ...x } : l)) }); };
     try {
       need(line.job, "This line has no job.");
       // Marked before it starts, so it can never start twice.
       save({ run: "starting" });
-      save({ run: this.start(line.job!, { by: "you", plan: planId, line: lineId }, `${line.brief}${found}`, 0, { title: line.title, ...(got.length && closes(plan, line) ? { closes: true } : {}) }) });
+      save({ run: this.start(line.job!, { by: "you", plan: planId, line: lineId }, `${line.brief}${about}${found}`, 0, { title: line.title, ...(got.length && closes(plan, line) ? { closes: true } : {}) }) });
     } catch (e) { save({ run: undefined, problem: e instanceof Error ? e.message : String(e) }); }
   }
 
@@ -569,6 +614,7 @@ export class Office {
   private stopAll() {
     const c = this.company();
     for (const p of c.plans.filter((p) => p.status === "working")) this.stopPlan(p);
+    for (const p of c.plans) for (const l of p.lines) if (l.gaps?.open) this.busy.get(`${p.id}/${l.id}`)?.abort();
     for (const status of ["next", "working"]) for (const run of c.runs.filter((r) => r.status === status)) this.end(run);
   }
 
@@ -695,7 +741,7 @@ export class Office {
         return this.tick();
       }
       // What already runs goes on, and so do the routines.
-      case "planEnd": return this.savePlan({ ...this.plan(a.plan, "approved"), endedAt: now() });
+      case "planEnd": { this.savePlan({ ...this.plan(a.plan, "approved"), endedAt: now() }); for (const [key, stop] of this.busy) if (key.startsWith(`${a.plan}/`)) stop.abort(); return; }
       case "planStart": { const s = this.plan(a.plan, "approved"); const l = need(s.lines.find((x) => x.id === a.line), "This line isn't in the plan anymore."); const is = lineState(c, s, l).is;
         // The text at the end can be written again from the same findings, which is much cheaper than the whole plan.
         need(["later", "blocked", "problem", "failed", "stopped"].includes(is) || (is === "done" && closes(s, l)), "This is already running."); return this.startLine(s.id, l.id); }

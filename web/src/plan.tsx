@@ -91,10 +91,12 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
           <Lines plan={plan} lines={lines} free={ready && !busy} />
           {ready && gone.length > 0 && <p className="soft">You removed {gone.map((l, i) => <span key={l.id}>{i > 0 && ", "}“{l.title}” <button className="link" disabled={busy} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id, back: true })}>Bring back</button></span>)}</p>}
         </details>}
+        {!!plan.good?.length && lines.length > 0 && <details className="parts tests"><summary><b>What makes it a good result</b><small>{plan.good.length} {plan.good.length === 1 ? "test" : "tests"} it has to pass</small></summary>
+          {plan.aim && <p>{plan.aim}</p>}<ul>{plan.good.map((g) => <li key={g}>{g}</li>)}</ul>{ready && <p className="soft">Something else matters more to you? Tell {name} below.</p>}</details>}
         {ready && <>
           <div className="decide">{lines.length > 0 && <button className="btn main big" disabled={left || busy} onClick={() => act({ type: "planApprove", plan: plan.id })}>Approve the plan</button>}
             <button className="btn quiet" disabled={busy} onClick={() => act({ type: "planDrop", plan: plan.id })}>Drop it</button>
-            {lines.length > 0 && <p>{free ? "It uses your ChatGPT plan" : <>About {cost.once > 0 && usd(cost.once)}{cost.once > 0 && cost.weekly > 0 && ", and then about "}{cost.weekly > 0 && `${usd(cost.weekly)} a week for what repeats`}</>}.{lost > 0 && ` It replaces the current plan, so ${lost === 1 ? "one thing there that hasn’t started won’t start" : `${lost} things there that haven’t started won’t start`}.`}{left && " Someone in it left the team, so change that part first."}</p>}</div>
+            {lines.length > 0 && <p>{free ? "It uses your ChatGPT plan" : <>About {cost.once > 0 && usd(cost.once)}{cost.once > 0 && cost.weekly > 0 && ", and then about "}{cost.weekly > 0 && `${usd(cost.weekly)} a week for what repeats`}</>}.{lost > 0 && ` It replaces the current plan, so ${lost === 1 ? "one thing there that hasn’t started won’t start" : `${lost} things there that haven’t started won’t start`}.`}{ready && !!plan.good?.length && lines.some((l) => closes(plan, l) && needs(l).length > 1) && ` Before the last part, ${name} checks if something is missing, and can add up to two pieces of work.`}{left && " Someone in it left the team, so change that part first."}</p>}</div>
           <Talk plan={plan} busy={busy} />
         </>}
         {approved && plan.talk.length > 0 && <details className="older"><summary>What you and {name} said</summary><Said plan={plan} /></details>}
@@ -126,13 +128,13 @@ function Lines({ plan, lines, free }: { plan: Plan; lines: PlanLine[]; /** The p
         const again = s && !plan.endedAt && ["later", "blocked", "problem", "failed", "stopped"].includes(s.is);
         return (
           <div role="row" key={l.id} className={s?.is}>
-            <span role="cell" className="what"><b>{l.title}</b><small>{l.why}</small>{l.problem && s?.is === "problem" && <small className="bad">{l.problem}</small>}
+            <span role="cell" className="what"><b>{l.title}</b><small>{l.why}</small>{lines.some((x) => x.gaps?.added?.includes(l.id)) && <small className="added">Added after the first results</small>}{l.gaps?.text && <small>{nameOf(c, plan.by)}: {l.gaps.text}</small>}{l.problem && s?.is === "problem" && <small className="bad">{l.problem}</small>}
               <details><summary>What {nameOf(c, l.employee)} is asked</summary><p>{l.brief}</p>{!l.job && !approved && <p className="soft">This is new for {nameOf(c, l.employee)}. Your yes adds it to their jobs.</p>}</details></span>
             <span role="cell" className="who"><Face e={faceOf(c, l.employee)} size={28} />{nameOf(c, l.employee)}</span>
             <span role="cell" className="when"><b className={l.repeats ? "again" : ""}>{start}</b>{more && <small>{more}</small>}</span>
             <span role="cell" className="how">{s ? s.run ? <button className={`state ${s.is}`} onClick={() => open(s.is === "asks" ? `inbox/${s.run!.id}` : `work/${s.run!.id}`)}>{s.is === "done" && <Icon name="check" size={15} />}{STATE[s.is]}</button>
                 : s.is === "routine" ? <button className="state" onClick={() => open("routines")}>Repeats</button>
-                  : <span className={`state ${s.is}`}>{s.is === "later" ? (s.after ? `Waits for ${nameOf(c, s.after.employee)}` : "Not yet") : STATE[s.is]}</span>
+                  : <span className={`state ${s.is}`}>{s.is === "later" && l.gaps?.open ? `${nameOf(c, plan.by)} checks the results` : s.is === "later" ? (s.after ? `Waits for ${nameOf(c, s.after.employee)}` : "Not yet") : STATE[s.is]}</span>
               : <span title={cost.guess ? "A guess, because nobody did this before" : "What it cost the last times"}>{onPlan && aiFor(c, l.employee, { closes: closes(plan, l) }) === "chatgpt" ? "On your plan" : usd(cost.usd)}{l.repeats && l.days.length > 1 ? <small>{l.days.length} times a week</small> : null}</span>}
               {s?.is === "blocked" && <small>“{s.after!.title}” didn’t work out</small>}</span>
             <span role="cell" className="tools">{!approved && <><button className="icon plain" disabled={!free} title="Change" aria-label={`Change “${l.title}”`} onClick={() => setEdit(l)}><Icon name="pencil" size={16} /></button><button className="icon plain" disabled={!free} title="Remove" aria-label={`Remove “${l.title}”`} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id })}><Icon name="trash" size={16} /></button></>}

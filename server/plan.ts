@@ -1,19 +1,19 @@
 // Writes a plan, and changes it while the person talks about it. Each round is one short answer from the AI, without the web.
 import { aiFor, below, clock, DAYS, leaders, needs, planOf, titleFrom, type Company, type Plan, type PlanLine, rulesFor } from "../shared/model.ts";
 import { isPrivate, missing, toolName, toolsOf } from "../shared/connections.ts";
-import { ANY_GOAL, lineCost, linesOf, lineState } from "../shared/plan.ts";
+import { ANY_GOAL, lineCost, linesOf, lineState, purpose } from "../shared/plan.ts";
 
 const text = { type: "string" };
 export const planSchema = {
-  type: "object", additionalProperties: false, required: ["reply", "summary", "lines"], properties: {
-    reply: { ...text, description: "Your message in the conversation below the plan, in one to three short sentences: the answer to what the person just said. With a first plan, only what you left out or aren't sure about, and the one thing about the person that would change the result most, as a question, with what you assume until they answer. Never repeat the summary. If you can't plan without knowing something, ask it here and leave the lines empty." },
-    summary: { ...text, description: "The first thing the person reads, and often the only one, so they can say yes from it alone. Tell them how the plan will work, like one short post of at most 280 characters, in your own voice: who starts with what, who builds on it, and what the person has in the end. Plain words, names of people, no list, no greeting." },
+  type: "object", additionalProperties: false, required: ["aim", "good", "lines", "summary", "reply"], properties: {
+    aim: { ...text, description: "What the person will be able to do, decide or use at the end, in one or two sentences. Sharper than they said it, but still what they want." },
+    good: { type: "array", items: text, description: "Three to five tests that the result must pass to be worth it, each in one short sentence that can be checked by reading the result." },
     lines: { type: "array", items: { type: "object", additionalProperties: false, required: ["id", "title", "employee", "job", "brief", "why", "repeats", "days", "day", "time", "after"], properties: {
       id: { ...text, description: "A short number, such as 1. A line that stays keeps its id." },
       title: { ...text, description: "What the person gets, in two to eight words, starting with a verb." },
       employee: { ...text, description: "The id of who does it." },
       job: { ...text, description: "The id of their job that fits. Empty if none of their jobs fits: then the yes creates a new one from the brief. When it repeats, the job is done the way it is already written, so choose one only if it fits exactly." },
-      brief: { ...text, description: "The question to answer, and why it matters for the goal; what to deliver; which comparisons or numbers would settle it; for a text, who reads it and why they'd care; and what you already know that helps. Leave how to do it to them. A length only if the person wanted one. The employee sees only this. No personal details of anyone." },
+      brief: { ...text, description: "The question to answer, and why it matters for the goal; what to deliver; which comparisons or numbers would settle it; for a text, who reads it and why they'd care; and what you already know that helps. Leave how to do it to them. A length only if the person wanted one. The employee sees this, the aim and the tests, but not the other lines. No personal details of anyone." },
       why: { ...text, description: "Why this helps the goal, in one short sentence, with the fact behind it if there is one." },
       repeats: { type: "boolean", description: "true if it should happen again every week, as a routine. false if once is enough." },
       days: { type: "array", items: { type: "string", enum: DAYS }, description: "Only when it repeats: on which days." },
@@ -21,6 +21,8 @@ export const planSchema = {
       time: { ...text, description: "Like 09:00. Only when it repeats, or together with a date. Otherwise empty." },
       after: { type: "array", items: text, description: "The ids of the earlier lines whose results this one needs. It starts when all of them are done, and gets the results. Empty if it needs none. Not for lines that repeat." },
     } } },
+    reply: { ...text, description: "Your message in the conversation below the plan, in one to three short sentences: the answer to what the person just said. With a first plan, only what you left out or aren't sure about, and the one thing about the person that would change the result most, as a question, with what you assume until they answer. Never repeat the summary. If you can't plan without knowing something, ask it here and leave the lines empty." },
+    summary: { ...text, description: "The first thing the person reads, and often the only one, so they can say yes from it alone. Tell them how the plan will work, like one short post of at most 280 characters, in your own voice: who starts with what, who builds on it, and what the person has in the end. Plain words, names of people, no list, no greeting." },
   },
 };
 
@@ -58,16 +60,49 @@ export function planPrompt(c: Company, plan: Plan, now = new Date()) {
     ...(before ? [`The plan before this one:\n${linesOf(before).map((l) => `- ${l.title}, ${name(l.employee)}, ${l.repeats ? "repeats" : lineState(c, before, l).is}`).join("\n")}\nWhat hasn't started there won't start once the person approves the new plan, so take over what still matters.`] : []),
     ...(notes ? [`The person once wrote this about how you lead. Use it only where it fits: what they want now comes first, and it never limits the plan to one task.\n${cut(notes, 1200)}`] : []),
     `There is no calendar to fill. After the yes, everything that needs nothing else starts at the same time, and each other line starts the moment what it needs is done, so the whole plan takes hours and not days. The only order is "after": name every line whose result is needed. Give a date only if the person asked for one.`,
-    `First turn the wish into a question worth a whole team. Ask yourself what the person will decide with the answer, what a single AI would say about it in one minute, and what would make this team's answer clearly better: a comparison nobody made, numbers from the original source, an uncomfortable fact, a reason why the obvious answer is wrong. Plan for that. A list of what passes a filter isn't an answer. If the person leaves it open, choose a sharp question yourself, and say in "reply" which one.
-When they want ideas, picks or a choice, start wide: many more candidates than they need, found in different ways and not only the famous ones. Then compare them on the same measures, including the one that really decides, such as the price for what you get. Then drop most of them, and say why. What stays needs a reason that most people miss.`,
-    `Work gets better when it builds up. First the facts, by people who each look at a different side. Then somebody who tries to prove the first conclusions wrong, with the facts in hand, if someone on the team can do that. Then one last line that joins it all into a text that takes a position, and that builds on every line it needs, above all on the critic's. When several people work on one question, always end with that one line.`,
-    `A good plan covers the goal, and not only the easiest part of it. Go through everybody on the team and ask what they could add. Use whoever really helps, and leave out who doesn't. Start from what the team already found. When one thing needs another first, such as a text that needs facts, make two lines and connect them with "after". Never let two lines look up the same thing. Whoever reads a connected tool or the database can only hand their result to a manager, or to somebody who reads one too. Three to eight lines are usually right. Give a line to a manager only when it needs several of their people together.`,
-    `Every line must end in something the person can read or use. Nothing gets posted or sent by itself, so never promise that. Don't add lines for proofreading or approving, because that always happens. Somebody who tries to prove the conclusions wrong is real work, and worth a line. What already runs as a routine goes on by itself: add it only to change its days or time. Let something repeat only if it's really useful every time, because every line costs money. The company can spend US$${c.dailyLimitUsd.toFixed(2)} a day, and what happens once usually all happens today.`,
-    ...(plan.lines.length ? [`Your plan so far. The person may have changed it:\n${JSON.stringify(linesOf(plan).map(({ problem, removed, days, ...l }) => ({ ...l, after: needs(l), days: days.map((d) => DAYS[d]) })))}`,
+    `Work backwards from the person. What will they do with the result: decide something, use or publish something, understand something, or keep an eye on something? Write that in "aim". Then write "good": the tests that the result must pass. Someone who knows the subject should call a result that passes them useful, and a quick answer from a single AI should fail at least two. A good test is about the substance of this goal: a question that must be answered, things that must be compared and on which measure, evidence it must stand on, a doubt that must be settled. "Clear", "complete" and "has sources" are not tests. One test is about what really decides the matter, even if the person didn't mention it. One is about what people usually forget. Only ask for what this team can find out or make.`,
+    `Then choose the way of working that fits this goal. They are quite different:
+- To choose something or find ideas: start with many more candidates than needed, found in different ways and not only the obvious ones. Compare them on the same measures. Drop most of them, and say why.
+- To find out why or whether something is so: write down the few explanations that could be true, and look for the facts that tell them apart.
+- To make something people read or use: find out who it is for, what they care about now and what they have seen too often. Then one strong idea, and only then the thing itself. Facts serve the idea. If it helps, let two people try different ideas, and one choose.
+- To reach something, such as more customers: find what holds it back now, what worked for others in the same situation and why, and what this company can really do. The result is a few steps in order, with how to notice if they work.
+- To keep an eye on something: decide which few signs would make the person act, and from which point. This usually repeats.
+Many goals are a mix, and a small goal needs only one or two lines. Never make a plan bigger than the goal.`,
+    `Now the lines. Go through your tests one by one: which line brings what it takes to pass each of them? If none does, the plan has a hole. Go through the team too: who sees something the others don't? Use whoever really helps, and leave out who doesn't. Never let two lines look up the same thing. If the result is a judgment that could be wrong, let somebody with the facts in hand try to prove it wrong before the end, and not the person who brought those facts. When several people work toward one result, end with one line that joins it all and builds on every line it needs.`,
+    `Write each brief for somebody good at their work: the question, why it matters for the whole, and what would settle it. Give them what you already know, and tell them what others do, if they could overlap. Don't tell them the answer you expect.`,
+    `Start from what the team already found. When one thing needs another first, make two lines and connect them with "after". Whoever reads a connected tool or the database can only hand their result to a manager, or to somebody who reads one too. More than eight lines are rarely worth it. Give a line to a manager only when it needs several of their people together.`,
+    `Every line must end in something the person or a colleague can use. Nothing gets posted or sent by itself, so never promise that. Don't add lines for proofreading or approving, because that always happens. Before the last line starts, you will see everything that came in, and can add a piece of work if something is missing. So plan for the likely case, and not for every case. What already runs as a routine goes on by itself: add it only to change its days or time. Let something repeat only if it's really useful every time, because every line costs money. The company can spend US$${c.dailyLimitUsd.toFixed(2)} a day, and what happens once usually all happens today.`,
+    ...(plan.lines.length ? [`${plan.aim ? `The aim so far: ${plan.aim}\nThe tests so far:\n${(plan.good ?? []).map((g) => `- ${g}`).join("\n")}\n\n` : ""}Your plan so far. The person may have changed it:\n${JSON.stringify(linesOf(plan).map(({ problem, removed, gaps, days, ...l }) => ({ ...l, after: needs(l), days: days.map((d) => DAYS[d]) })))}`,
       ...(plan.lines.some((l) => l.removed) ? [`The person took these out. Don't bring them back unless they ask: ${plan.lines.filter((l) => l.removed).map((l) => l.title).join("; ")}.`] : [])] : []),
     ...(plan.talk.length ? [`What you two said:\n${plan.talk.slice(-12).map((t) => `${t.by === "you" ? "Person" : "You"}: ${t.text}`).join("\n")}\n\nAnswer the last thing the person said, and give the complete plan again. Change only what follows from it. If they only asked something, leave the lines as they are.`] : []),
   ].join("\n\n");
   return { system, prompt, ai, secret };
+}
+
+/** Nobody can plan for what the team will find. So before the last line starts, the leader looks at what came in, and can add what is missing. */
+export const MORE = 2;
+export const gapsSchema = {
+  type: "object", additionalProperties: false, required: ["tests", "note", "lines", "say"], properties: {
+    tests: { type: "array", items: { type: "object", additionalProperties: false, required: ["test", "passes", "why"], properties: { test: text, passes: { type: "boolean" }, why: { ...text, description: "In one sentence: what in the results is enough, or what exactly is missing." } } }, description: "Each test, judged only by what is in the results now." },
+    note: { ...text, description: "For whoever writes the end, at most 150 words: what the results say together that none says alone, where they disagree and which one is more solid, which first idea turned out wrong, and what stays open. No instructions about form." },
+    lines: { type: "array", items: { type: "object", additionalProperties: false, required: ["title", "employee", "job", "brief", "why"], properties: {
+      title: { ...text, description: "What it brings, in two to eight words, starting with a verb." }, employee: { ...text, description: "The id of who does it." }, job: { ...text, description: "The id of the job of theirs that comes closest." },
+      brief: { ...text, description: "The one question to answer, what would settle it, and every fact from the results they need for it, with its link. They see nothing else of the results." }, why: { ...text, description: "What the end would lack without it, in one short sentence." } } }, description: `Usually empty. At most ${MORE}.` },
+    say: { ...text, description: "One short sentence for the person: that nothing is missing, or what you added and why." },
+  },
+};
+export function gapsPrompt(c: Company, plan: Plan, line: PlanLine, found: string) {
+  const { system } = planPrompt(c, plan), people = team(c, plan.by);
+  const name = (id: string) => c.employees.find((e) => e.id === id)?.name ?? id;
+  return { system, prompt: [
+    `You planned this work, and the person said yes. The results are in, and only the last part is left: “${line.title}”, by ${name(line.employee)}. Before it starts, look at what came in.`,
+    `What the person wants:\n${plan.goal}\n\n${purpose(plan)}`,
+    `What the last part has to do:\n${line.brief}`,
+    `The results:${found}`,
+    `Your team, and what each of them can be asked:\n${people.flatMap((id) => jobsFor(c, id).filter((j) => !toolsOf(j).length).map((j) => `- ${name(id)} (${id})${c.employees.find((e) => e.id === id)!.offline ? ", can't use the internet" : ""}, job ${j.id}: "${j.title}". ${cut(j.instructions, 160)}`)).join("\n")}`,
+    `Go through the tests. Judge what the results really show, and not what they claim. If the findings point somewhere nobody expected, that matters more than the plan.`,
+    `Then decide if a piece of work is missing. Add one only if all of this is true: without it the end would fail an important test or draw a wrong conclusion, someone on the team can really find it, and nobody tried it already. A small gap isn't worth it: name it in the note. Each piece costs the person money and time, and this is the only chance to add one.`,
+  ].join("\n\n") };
 }
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");

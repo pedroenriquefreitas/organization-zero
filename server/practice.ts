@@ -15,6 +15,12 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     await wait(800);
     return { costUsd: 0, value: { title: titleFrom(prompt.split("\n\n")[1]), needs: "" } };
   }
+  if (prompt.startsWith("You planned this work")) {
+    await wait(3500);
+    const [, who, job] = [...prompt.matchAll(/^- .*? \(([\w-]+)\)(?:, can't use the internet)?, job ([\w-]+):/gm)].at(-1) ?? [];
+    return { costUsd: 0, value: { tests: [], note: "Practice note: both results point to the first week.", say: "Practice: nobody asked the customers who stayed, so I added that.",
+      lines: who ? [{ title: "Ask the customers who stayed", employee: who, job, brief: "Practice brief: find out what the customers who stayed did in their first week.", why: "Practice reason: without them, nobody knows if the first week really makes the difference." }] : [] } };
+  }
   if (system.startsWith("You plan the work")) {
     await wait(3500);
     const talk = prompt.includes("What you two said:"), now = prompt.match(/Your plan so far[^\n]*\n(.*)/)?.[1];
@@ -26,7 +32,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     const nameIn = (id: string) => people.find((p) => p[2] === id)?.[1] ?? id;
     const first = jobs.slice(0, 3).map((j, i) => ({ id: `${i + 1}`, title: j[2], employee: j[3], job: j[1], brief: `Practice brief: do “${j[2]}” with new customers in mind, in under 200 words. The reader has never heard of us.`, why: "Practice reason: new customers leave most often in their first week.", repeats: false, days: [], day: "", time: "", after: i === 2 ? ["1", "2"] : [] }));
     const [, , last] = people.at(-1) ?? [];
-    return { costUsd: 0, value: { reply: "Practice answer: I left out what already runs as a routine. I’m not sure if new customers matter more to you than old ones, so tell me.", summary: `Practice plan: ${[...new Set(first.slice(0, 2).map((l) => nameIn(l.employee)))].join(" and ")} start right away, each on their own part.${first[2] ? ` ${nameIn(first[2].employee)} puts both together.` : ""} In the end you know why some new customers leave, and what to tell them in their first week.`,
+    return { costUsd: 0, value: { aim: "Decide what to change in the first week, so that more new customers stay.", good: ["It says which moment in the first week loses the most customers.", "It compares those who left with those who stayed.", "It names one change to start with, and how to notice if it works."], reply: "Practice answer: I left out what already runs as a routine. I’m not sure if new customers matter more to you than old ones, so tell me.", summary: `Practice plan: ${[...new Set(first.slice(0, 2).map((l) => nameIn(l.employee)))].join(" and ")} start right away, each on their own part.${first[2] ? ` ${nameIn(first[2].employee)} puts both together.` : ""} In the end you know why some new customers leave, and what to tell them in their first week.`,
       lines: [...first, ...(last ? [{ id: "4", title: "Sum up what new customers ask", employee: last, job: "", brief: "Practice brief: list the five most common questions of the week, and what would answer each of them.", why: "Practice reason: it shows where people get stuck.", repeats: true, days: ["Mon", "Thu"], day: "", time: "09:00", after: [] }] : [])] } };
   }
   if (prompt.includes("you take the last look")) {

@@ -118,10 +118,14 @@ export type PlanLine = {
   /** The lines whose results this one builds on. It starts when they are done. Plans from before v0.26 have a single id here: read it with "needs". */ after?: string[] | string;
   /** The piece of work, once it started. */ run?: string;
   /** Why it couldn't start. */ problem?: string; removed?: boolean;
+  /** Before the last line starts, the leader compares what came in with what a good result needs. */
+  gaps?: { at: string; /** Still looking. */ open?: boolean; /** What they said about it. */ text?: string; /** For whoever writes the end. */ note?: string; /** The lines this added. */ added?: string[] };
 };
 export const needs = (line?: Pick<PlanLine, "after">): string[] => [line?.after ?? []].flat();
 export type Plan = {
   id: string; at: string; by: string; goal: string; summary: string; lines: PlanLine[];
+  /** What the whole team works toward, sharper than the goal, and what the result must have to be worth it. Plans from before v0.30 have neither. */
+  aim?: string; good?: string[];
   /** ready: it waits for the person's yes. */
   status: "working" | "ready" | "approved" | "dropped";
   talk: { by: "you" | "employee"; at: string; text: string }[]; costs: { at: string; usd: number }[]; /** Written on the person's ChatGPT plan. */ onPlan?: boolean;
