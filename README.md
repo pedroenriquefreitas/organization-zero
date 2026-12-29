@@ -18,7 +18,7 @@ With [Node.js](https://nodejs.org) 20.19 or newer, paste this line into your ter
 git clone https://github.com/pedroenriquefreitas/organization-zero.git && cd organization-zero && npm install && npm start
 ```
 
-The app opens in your browser and asks for an Anthropic key from the [Claude Console](https://platform.claude.com). Next time, `npm start` is enough. To look around without a key, with made-up work, use `npm run practice`. The app comes with two [example companies](examples), and you create your own next to them.
+The app opens in your browser and asks which AI you want to use: ChatGPT, with your Plus or Pro plan or an [OpenAI key](https://platform.openai.com/api-keys), or Claude, with a key from the [Claude Console](https://platform.claude.com). One is enough. Next time, `npm start` is enough. To look around without a key, with made-up work, use `npm run practice`. The app comes with two [example companies](examples), and you create your own next to them.
 
 ## Features
 
@@ -28,7 +28,7 @@ The app opens in your browser and asks for an Anthropic key from the [Claude Con
 - **Drag and drop:** Change who reports to whom at any time.
 - **Different structures:** One coordinator, managers on several levels, everyone talking to everyone, or only you.
 - **Editable agents:** Each one has its own instructions, jobs and rules, and you choose if it can use the internet.
-- **Your choice of AI:** Use the model that works best for you. Claude and DeepSeek are ready to use, and you can [add any other](CONTRIBUTING.md#add-another-ai) in your own copy.
+- **Your choice of AI:** Use the model that works best for you. Claude, ChatGPT and DeepSeek are ready to use, and you can [add any other](CONTRIBUTING.md#add-another-ai) in your own copy.
 
 ### Put it to work
 
@@ -117,7 +117,7 @@ Seven agents work for one client, a neighborhood bakery. Research comes first, a
 
 ## Good to know
 
-This is a young project. Agents can be wrong, so read their work before you use it. Costs are estimates, so set a spending limit in the Claude Console too. The app never posts anything for you.
+This is a young project. Agents can be wrong, so read their work before you use it. Costs are estimates, so set a spending limit at your AI provider too. ChatGPT support is new, so tell us if something doesn't work. The app never posts anything for you.
 
 ## Contribute
 
@@ -125,4 +125,4 @@ Ideas, bug reports and pull requests are welcome. Start with [CONTRIBUTING.md](C
 
 ## License
 
-[MIT](LICENSE). The app uses Anthropic's Claude Agent SDK, which npm installs separately under [Anthropic's own terms](https://code.claude.com/docs/en/legal-and-compliance). This project isn't made or endorsed by Anthropic, DeepSeek or the tools it connects to.
+[MIT](LICENSE). The app uses Anthropic's Claude Agent SDK, which npm installs separately under [Anthropic's own terms](https://code.claude.com/docs/en/legal-and-compliance). This project isn't made or endorsed by Anthropic, OpenAI, DeepSeek or the tools it connects to.
