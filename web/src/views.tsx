@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { atWork, costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, toRead, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
 import { useAbout, call, useOffice } from "./api.ts";
 import { Kind, OrgChart, STRUCTURES } from "./chart.tsx";
+import { ANY_WEEK } from "../../shared/plan.ts";
 import { missing, toolName } from "../../shared/connections.ts";
 import { needsText, readsText, waitingFor as waitingTools } from "./connections.tsx";
 import { AboutButton, EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } from "./editors.tsx";
@@ -25,7 +26,11 @@ export function StartButton({ job, small }: { job: Job; small?: boolean }) {
   useEffect(() => { if (sent) { const t = setTimeout(() => setSent(false), 2500); return () => clearTimeout(t); } }, [sent]);
   if (!live) return null;
   // A leader starts with a plan, and nobody works before the person said yes to it.
-  if (leaders(c).includes(job.employee) && planOf(c, job.employee)?.id === job.id) return <button className="btn main" onClick={() => open(`board/plan-${job.employee}`)}>Make a plan</button>;
+  if (leaders(c).includes(job.employee) && planOf(c, job.employee)?.id === job.id) {
+    if (c.plans.some((p) => p.status === "working" || p.status === "ready")) return <button className="btn main" onClick={() => open("board")}>See the plan</button>;
+    // One click is enough. Who wants something special writes it on the board.
+    return <button className="btn main" disabled={sent} onClick={async () => { setSent(true); if (await act({ type: "plan", by: job.employee })) open("board"); }}>{ANY_WEEK}</button>;
+  }
   const [waits] = missing(c, job);
   if (waits) return <button className="btn" onClick={() => open(`connections/${waits}`)}>Connect</button>;
   const go = async (request = "") => { const r = await act({ type: "run", job: job.id, request }); if (r) { setAsking(false); setText(""); setSent(true); } };

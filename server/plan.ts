@@ -1,7 +1,7 @@
 // Writes a plan, and changes it while the person talks about it. Each round is one short answer from the AI, without the web.
 import { aiFor, below, clock, DAYS, leaders, planOf, titleFrom, type Company, type Plan, type PlanLine, rulesFor } from "../shared/model.ts";
 import { isPrivate, missing, toolName, toolsOf } from "../shared/connections.ts";
-import { lineCost, linesOf, lineState } from "../shared/plan.ts";
+import { ANY_WEEK, lineCost, linesOf, lineState } from "../shared/plan.ts";
 
 const text = { type: "string" };
 export const planSchema = {
@@ -50,7 +50,7 @@ export function planPrompt(c: Company, plan: Plan, now = new Date()) {
   ].join("\n\n");
   const prompt = [
     `It is ${DAYS[weekday]}, ${day}, ${time} (${c.timezone}). Nobody works yet. You only write the plan, and the person says yes, changes it, or talks it over with you.`,
-    `What the person wants:\n${plan.goal}\n\nIf they don't name a period, plan the next seven days.`,
+    `What the person wants:\n${plan.goal}\n\nIf they don't name a period, plan the next seven days.${plan.goal === ANY_WEEK ? ` They left the choice to you. Decide what would help the company most this week, from the text about the company, what each person on the team can do, what they found lately and what is still open from the plan before. Say in "reply" in one sentence what you put first and why.` : ""}`,
     `Your team:\n${people.map((id) => { const e = c.employees.find((x) => x.id === id)!; return `${e.name} (${id}), ${e.role}${e.offline ? ", can't use the internet" : ""}${lead.includes(id) ? `, leads ${new Intl.ListFormat("en").format(team(c, id).map(name))}` : ""}`; }).join("\n")}`,
     `Their jobs:\n${people.flatMap((id) => jobsFor(c, id)).map((j) => `- ${j.id}: "${j.title}", done by ${name(j.employee)}${toolsOf(j).length ? `, reads ${toolsOf(j).map((t) => (t === "database" ? "the company's database" : toolName(c, t))).join(" and ")}, and has no web` : ""}${j.schedule?.on ? `, already a routine on ${j.schedule.days.map((d) => DAYS[d]).join(", ")} at ${j.schedule.time}` : ""}${j.ask ? ", needs something each time, so it can't repeat" : ""}. About US$${lineCost(c, { job: j.id, employee: j.employee } as PlanLine).usd.toFixed(2)}. ${cut(j.instructions, 220)}`).join("\n") || "None."}`,
     `What the team found in the last two weeks:\n${known.map((r) => `- ${name(r.employee)}, "${r.title}", ${clock(c.timezone, new Date(r.createdAt)).day}: ${cut(r.result!, 700)}`).join("\n") || "Nothing yet."}`,

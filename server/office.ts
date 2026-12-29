@@ -10,7 +10,7 @@ import { AgentError, answerSchema, lastLook, lastLookSchema, promptFor, systemFo
 import { Folder } from "./folder.ts";
 import { coveredFor, coveredNow } from "./covered.ts";
 import { cleanLines, planPrompt, planSchema } from "./plan.ts";
-import { isDue, linesOf, lineState } from "../shared/plan.ts";
+import { ANY_WEEK, isDue, linesOf, lineState } from "../shared/plan.ts";
 
 /** A problem the person can understand and fix. */
 export class Refused extends Error {
@@ -617,7 +617,7 @@ export class Office {
         const by = need(leaders(c).find((id) => id === a.by) ?? coordinatorOf(c), "Someone has to lead the team to make a plan. Choose a coordinator on the Team page.");
         need(below(c, by).length, "There is nobody on this team yet.");
         need(!c.plans.some((p) => p.status === "working" || p.status === "ready"), "There is already a plan waiting for you. Decide about that one first.");
-        const plan: Plan = { id: stamp(), at: now(), by, goal: need(str(a.goal, 4000), "Say what the plan is for."), summary: "", lines: [], status: "working", talk: [], costs: [] };
+        const plan: Plan = { id: stamp(), at: now(), by, goal: str(a.goal, 4000) || ANY_WEEK, summary: "", lines: [], status: "working", talk: [], costs: [] };
         this.planning(plan);
         return plan.id;
       }

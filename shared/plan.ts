@@ -1,6 +1,9 @@
 // A plan: what the team will do, written by whoever leads it. Nothing in it starts before the person says yes.
 import { costOf, moment, outcome, partsOf, usualCost, type Company, type Plan, type PlanLine, type Run } from "./model.ts";
 
+/** What a plan is for when the person writes nothing. */
+export const ANY_WEEK = "Plan my week";
+
 /** What a line will probably cost each time. "guess" when nobody did this job before. */
 export function lineCost(c: Company, line: PlanLine): { usd: number; guess: boolean } {
   const job = c.jobs.find((j) => j.id === line.job);

@@ -130,3 +130,15 @@ test("nothing in an answer is trusted", (t) => {
   // What comes out of a private tool doesn't go straight to somebody with the web.
   assert.equal(cleanLines(c, "ernesto", [line("1"), line("2", { employee: "bia", job: "write-post", after: "1" })])[1].after, undefined);
 });
+
+test("a plan needs no words: whoever leads decides what matters most", async (t) => {
+  const { o, plan, rounds } = office(t, () => ({ lines: [line("1")] }));
+  o.do({ type: "plan", goal: "  " });
+  await o.quiet();
+  assert.deepEqual([plan().goal, plan().status, o.company().runs.length], ["Plan my week", "ready", 0]);
+  assert.match(rounds[0].prompt, /They left the choice to you/);
+  o.do({ type: "planDrop", plan: plan().id });
+  o.do({ type: "plan", goal: "Focus on new players" });
+  await o.quiet();
+  assert.doesNotMatch(rounds[1].prompt, /They left the choice to you/);
+});

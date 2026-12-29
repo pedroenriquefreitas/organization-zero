@@ -1,7 +1,7 @@
 // The plan: what the team will do, when and why. It sits on top of the board, and nothing in it starts before the person says yes.
 import { useEffect, useState } from "react";
 import { below, clock, coordinatorOf, DAYS, leaders, moment, type Company, type Employee, type Plan, type PlanLine } from "../../shared/model.ts";
-import { lineCost, linesOf, lineState, planCost, progress } from "../../shared/plan.ts";
+import { ANY_WEEK, lineCost, linesOf, lineState, planCost, progress } from "../../shared/plan.ts";
 import { useOffice } from "./api.ts";
 import { DAY_NAMES, Dialog, Face, Field, Icon, nameOf, usd, when } from "./parts.tsx";
 import { daysText } from "./routines.tsx";
@@ -44,8 +44,8 @@ function NewPlan({ by, replaces, onClose }: { by: string; replaces?: Plan; onClo
   return (
     <form className="newplan" onSubmit={async (e) => { e.preventDefault(); setBusy(true); const ok = await act({ type: "plan", by: who, goal }); setBusy(false); if (ok) onClose?.(); }}>
       <h2>What should the team get done this week?</h2>
-      <div className="composer"><Write required rows={2} value={goal} onText={setGoal} aria-label="What the plan is for" placeholder="Plan my week, focus on new customers" />
-        <div className="tools"><button className="btn main" disabled={busy || !goal.trim()}>Make a plan</button>
+      <div className="composer"><Write rows={2} value={goal} onText={setGoal} aria-label="What the plan is for" placeholder={`Leave it empty and ${nameOf(c, who)} decides what matters most. Or say what to focus on, such as new customers.`} />
+        <div className="tools"><button className="btn main" disabled={busy}>{goal.trim() ? "Make a plan" : ANY_WEEK}</button>
           {able.length > 1 && <select className="chip" aria-label="Who plans" value={who} onChange={(e) => setWho(e.target.value)}>{able.map((id) => <option key={id} value={id}>{nameOf(c, id)} plans</option>)}</select>}
           {onClose && <button type="button" className="btn quiet" onClick={onClose}>Cancel</button>}
           <small>{replaces ? "The current plan goes on until you approve the new one." : "You read it first. Nobody starts before your yes."}</small></div></div>
