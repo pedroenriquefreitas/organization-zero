@@ -1,7 +1,7 @@
 // The plan: what the team will do, when and why. It sits on top of the board, and nothing in it starts before the person says yes.
 import { useEffect, useState } from "react";
 import { aiFor, below, clock, coordinatorOf, DAYS, leaders, moment, needs, type Company, type Employee, type Plan, type PlanLine } from "../../shared/model.ts";
-import { ANY_GOAL, before, leadsTo, lineCost, linesOf, lineState, planCost, progress } from "../../shared/plan.ts";
+import { ANY_GOAL, before, closes, leadsTo, lineCost, linesOf, lineState, planCost, progress } from "../../shared/plan.ts";
 import { useOffice } from "./api.ts";
 import { DAY_NAMES, Dialog, Face, Field, Icon, nameOf, usd, when } from "./parts.tsx";
 import { daysText } from "./routines.tsx";
@@ -58,7 +58,7 @@ const list = (names: string[]) => new Intl.ListFormat("en").format([...new Set(n
 /** The leader says in a few words how it will work. The full list is one click away, and the conversation is below. */
 export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
   const { c, act, onPlan } = useOffice();
-  const free = onPlan && plan.lines.every((l) => l.removed || aiFor(c, l.employee) === "chatgpt");
+  const free = onPlan && plan.lines.every((l) => l.removed || aiFor(c, l.employee, { closes: closes(plan, l) }) === "chatgpt");
   const name = nameOf(c, plan.by);
   const lines = linesOf(plan), gone = plan.lines.filter((l) => l.removed);
   const busy = plan.status === "working", ready = plan.status === "ready" || busy, approved = plan.status === "approved";
@@ -122,7 +122,7 @@ function Lines({ plan, lines, free }: { plan: Plan; lines: PlanLine[]; /** The p
       <div role="row" className="head"><span role="columnheader">What and why</span><span role="columnheader">Who</span><span role="columnheader">When</span><span role="columnheader">{approved ? "How it’s going" : "About"}</span><span role="columnheader" aria-label="Change or remove" /></div>
       {lines.map((l) => {
         const s = approved ? lineState(c, plan, l) : undefined;
-        const cost = lineCost(c, l), [start, more] = starts(l);
+        const cost = lineCost(c, l, plan), [start, more] = starts(l);
         const again = s && !plan.endedAt && ["later", "blocked", "problem", "failed", "stopped"].includes(s.is);
         return (
           <div role="row" key={l.id} className={s?.is}>
@@ -133,7 +133,7 @@ function Lines({ plan, lines, free }: { plan: Plan; lines: PlanLine[]; /** The p
             <span role="cell" className="how">{s ? s.run ? <button className={`state ${s.is}`} onClick={() => open(s.is === "asks" ? `inbox/${s.run!.id}` : `work/${s.run!.id}`)}>{s.is === "done" && <Icon name="check" size={15} />}{STATE[s.is]}</button>
                 : s.is === "routine" ? <button className="state" onClick={() => open("routines")}>Repeats</button>
                   : <span className={`state ${s.is}`}>{s.is === "later" ? (s.after ? `Waits for ${nameOf(c, s.after.employee)}` : "Not yet") : STATE[s.is]}</span>
-              : <span title={cost.guess ? "A guess, because nobody did this before" : "What it cost the last times"}>{onPlan && aiFor(c, l.employee) === "chatgpt" ? "On your plan" : usd(cost.usd)}{l.repeats && l.days.length > 1 ? <small>{l.days.length} times a week</small> : null}</span>}
+              : <span title={cost.guess ? "A guess, because nobody did this before" : "What it cost the last times"}>{onPlan && aiFor(c, l.employee, { closes: closes(plan, l) }) === "chatgpt" ? "On your plan" : usd(cost.usd)}{l.repeats && l.days.length > 1 ? <small>{l.days.length} times a week</small> : null}</span>}
               {s?.is === "blocked" && <small>“{s.after!.title}” didn’t work out</small>}</span>
             <span role="cell" className="tools">{!approved && <><button className="icon plain" disabled={!free} title="Change" aria-label={`Change “${l.title}”`} onClick={() => setEdit(l)}><Icon name="pencil" size={16} /></button><button className="icon plain" disabled={!free} title="Remove" aria-label={`Remove “${l.title}”`} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id })}><Icon name="trash" size={16} /></button></>}
               {again && <button className="link" onClick={() => act({ type: "planStart", plan: plan.id, line: l.id })}>{s!.is === "failed" || s!.is === "stopped" ? "Try again" : "Start now"}</button>}

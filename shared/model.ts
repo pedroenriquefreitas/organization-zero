@@ -2,6 +2,7 @@
 // The server reads the files from disk. The screen gets the same files.
 
 import { isPrivate, missing, type Connection, type Guide } from "./connections.ts";
+import { linksIn, withTables } from "./report.ts";
 
 export type Files = Record<string, string>;
 
@@ -94,6 +95,8 @@ export type Run = {
   went?: Depth;
   /** The employee couldn't use the internet when this work was done. */
   offline?: boolean;
+  /** The last part of a plan, which joins what the others found into what the person reads. */
+  closes?: boolean;
   ai?: Ai;
   data?: boolean; uses?: string[];
   activity: { at: string; kind: "step" | "search" | "read" | "data" | "tool" | "app"; text: string; /** The exact question sent to the database or a tool. */ detail?: string; /** Someone else than the employee, such as the coordinator who checks the work. */ who?: string }[];
@@ -309,9 +312,9 @@ export function moveUnder<T extends Group>(c: T, id: string, boss: string): T {
   return { ...c, employees: c.employees.map((e) => (e.id === id ? { ...e, manager: boss === "you" || boss === top(c).lead ? undefined : boss } : e.id === boss && !lead.includes(boss) ? { ...e, leads: true } : e)) };
 }
 
-/** Which AI an employee should use for this work. The server looks for another one when it isn't connected. What comes out of the database or a connected tool never goes to DeepSeek. */
-export function aiFor(c: Company, employee: string, work: Pick<Job, "data" | "uses"> = {}): Ai {
-  const ai = leaders(c).includes(employee) ? c.leadAi : c.ai;
+/** Which AI an employee should use for this work. The report that joins everyone's work is worth the better one. The server looks for another one when it isn't connected. What comes out of the database or a connected tool never goes to DeepSeek. */
+export function aiFor(c: Company, employee: string, work: Pick<Run, "data" | "uses" | "closes"> = {}): Ai {
+  const ai = work.closes || leaders(c).includes(employee) ? c.leadAi : c.ai;
   return isPrivate(work) && ai === "deepseek" ? (c.leadAi === "chatgpt" ? "chatgpt" : "claude") : ai;
 }
 
@@ -416,13 +419,16 @@ export function tidy(text: string, sources: Source[] = []): { text: string; sour
     })];
   }
   const seen = new Set<string>();
-  return { text, sources: all.filter((s) => /^https?:\/\//.test(s.url) && !seen.has(s.url) && seen.add(s.url)).slice(0, 20) };
+  return { text, sources: all.filter((s) => /^https?:\/\//.test(s.url) && !seen.has(s.url) && seen.add(s.url)).slice(0, 40) };
 }
-/** What there is to read of a piece of work. Work from older versions of the app gets the same treatment. */
-export const workOf = (run: Run) => tidy(run.result ?? run.draft, run.sources);
+/** What there is to read of a piece of work, and the pages it used without linking them where they matter. Work from older versions of the app gets the same treatment. */
+export const workOf = (run: Run) => {
+  const { text, sources } = tidy(run.result ?? run.draft, run.sources), linked = linksIn(text).map((s) => s.url);
+  return { text, sources: sources.filter((s) => !linked.includes(s.url)) };
+};
 /** The same for places that show no formatting, such as an email program: links with their address behind them, and the sources at the end. */
 export const plain = ({ text, sources }: ReturnType<typeof tidy>) => [
-  text.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)").replace(/^#{1,6}\s+/gm, "").replace(/\*\*([^*\n]+)\*\*/g, "$1"),
+  withTables(text).replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)").replace(/^#{1,6}\s+/gm, "").replace(/\*\*([^*\n]+)\*\*/g, "$1"),
   ...(sources.length ? [`Sources\n${sources.map((s) => `- ${s.title || siteOf(s.url)}: ${s.url}`).join("\n")}`] : []),
 ].join("\n\n");
 

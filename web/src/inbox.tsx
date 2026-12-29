@@ -4,7 +4,8 @@ import { askedFor, askerOf, forColleague, headline, inbox, isResult, needs, part
 import { useOffice } from "./api.ts";
 import { RuleEditor } from "./editors.tsx";
 import { Icon, nameOf, team, Text, when, Who } from "./parts.tsx";
-import { Paper, Take } from "./paper.tsx";
+import { closes, linesOf, teamBehind } from "../../shared/plan.ts";
+import { Paper, Take, Team } from "./paper.tsx";
 import { PlanView } from "./plan.tsx";
 import { Answer, Checked, waitingFor } from "./run.tsx";
 
@@ -86,7 +87,7 @@ const list = (names: string[]) => new Intl.ListFormat("en").format(names);
 function About({ run }: { run: Run }) {
   const { c, open } = useOffice();
   // The others who had a part in it. Their versions are on the board.
-  const others = [...new Set(partsOf(c, run).filter((r) => r.status === "done" && r.employee !== run.employee).map((r) => nameOf(c, r.employee)))];
+  const others = teamBehind(c, run).filter((h) => h.id !== run.employee).map((h) => nameOf(c, h.id));
   return <p className="soft">By {nameOf(c, run.employee)}{others.length > 0 && `, with ${list(others)}`}, {when(c, run.finishedAt ?? run.waiting?.at ?? run.createdAt)}. <button className="link" onClick={() => open(`work/${run.id}`)}>See how it was done</button></p>;
 }
 
@@ -113,9 +114,9 @@ function Long({ text }: { text: string }) {
 
 /** Who did what to the version that is about to be approved. */
 function madeBy(c: Company, run: Run) {
-  const parts = partsOf(c, run).filter((r) => r.status === "done" || r.id === run.id);
+  const parts = partsOf(c, run).filter((r) => r.status === "done" || r.id === run.id), behind = teamBehind(c, run).flatMap((h) => (h.run ? [h.id] : []));
   const checkers = [...new Set([...parts.filter((r) => r.trigger.wrapUp).map((r) => r.employee), ...(run.review ? [run.review.by] : [])])];
-  const makers = [...new Set(parts.map((r) => r.employee))].filter((id) => !checkers.includes(id));
+  const makers = [...new Set([...parts.map((r) => r.employee), ...behind])].filter((id) => !checkers.includes(id));
   return `${makers.length ? `made by ${list(makers.map((id) => nameOf(c, id)))}` : `made by ${nameOf(c, run.employee)}`}${makers.length && checkers.length ? ` and checked by ${list(checkers.map((id) => nameOf(c, id)))}` : ""}`;
 }
 
@@ -135,7 +136,7 @@ function NeedsYou({ run, onDone }: { run: Run; onDone: (did: string) => void }) 
       {run.waiting!.text && <div className="question"><Text>{run.waiting!.text}</Text></div>}
       {kind === "human" && <Text>{run.instructions}</Text>}
       {/* With something to read, the buttons stay in view while you scroll. */}
-      {run.draft ? <><Checked run={run} /><div className="stick"><Answer run={run} onDone={onDone} /></div><Paper run={run} />{kind !== "question" && <div className="row"><Take run={run} /></div>}</> : <Answer run={run} onDone={onDone} />}
+      {run.draft ? <><Checked run={run} /><div className="stick"><Answer run={run} onDone={onDone} /></div><Paper run={run} />{kind !== "question" && <div className="row"><Take run={run} /></div>}<Team run={run} /></> : <Answer run={run} onDone={onDone} />}
     </>
   );
 }
@@ -143,6 +144,7 @@ function NeedsYou({ run, onDone }: { run: Run; onDone: (did: string) => void }) 
 function Report({ run }: { run: Run }) {
   const { c, act, open } = useOffice();
   const failed = partsOf(c, run).filter((r) => r.status === "failed" && r.id !== run.id);
+  const plan = c.plans.find((p) => p.id === run.trigger.plan && p.status === "approved"), line = plan && linesOf(plan).find((l) => l.id === run.trigger.line);
   const others = run.status === "failed" ? partsOf(c, run).filter((r) => r.status === "done" && r.result) : [];
   return (
     <>
@@ -151,8 +153,10 @@ function Report({ run }: { run: Run }) {
         {others.length > 0 && <p>What was done until then: {others.map((r) => <button key={r.id} className="link" onClick={() => open(`work/${r.id}`)}>{headline(r)}</button>)}</p>}</div>}
       {run.status === "done" && failed.map((r) => <p key={r.id} className="soft">{nameOf(c, r.employee)} couldn’t finish “{r.title}”, so that part is missing. <button className="link" onClick={() => open(`work/${r.id}`)}>See why</button></p>)}
       <Checked run={run} />
-      <div className="row"><Take run={run} />{run.unread && <button className="btn" onClick={() => act({ type: "read", run: run.id })}>Mark as read</button>}</div>
+      <div className="row"><Take run={run} />{run.unread && <button className="btn" onClick={() => act({ type: "read", run: run.id })}>Mark as read</button>}
+        {line && closes(plan!, line) && run.status === "done" && <button className="btn quiet" title={`${nameOf(c, run.employee)} writes a new version from what the team already found. Nobody searches again.`} onClick={() => act({ type: "planStart", plan: plan!.id, line: line.id })}>Write it again</button>}</div>
       <Paper run={run} />
+      <Team run={run} />
     </>
   );
 }

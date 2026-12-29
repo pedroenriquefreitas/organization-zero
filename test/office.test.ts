@@ -645,8 +645,9 @@ test("no last look for routines, for the coordinator, or without a coordinator",
   o.do({ type: "run", job: "plan-the-day" });
   await o.quiet();
   assert.equal(looks.length, 0);
-  o.do({ type: "saveRoutine", job: "daily-matches", days: [0, 1, 2, 3, 4, 5, 6], time: "23:30" });
-  o.tick(new Date("2027-01-05T02:31:00Z")); // 23:31 in São Paulo.
+  const later = new Date(Math.floor(Date.now() / 60_000) * 60_000 + 3 * 3_600_000); // Never close to now, whenever the test runs.
+  o.do({ type: "saveRoutine", job: "daily-matches", days: [0, 1, 2, 3, 4, 5, 6], time: later.toISOString().slice(11, 16) });
+  o.tick(new Date(+later + 3 * 3_600_000 + 60_000)); // São Paulo is three hours behind.
   await o.quiet();
   assert.deepEqual([o.company().runs.filter((r) => r.job === "daily-matches").length, looks.length], [1, 0]);
   o.do({ type: "saveCompany", changes: { structure: "direct" } });

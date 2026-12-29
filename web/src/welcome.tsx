@@ -126,7 +126,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
         <h1>How do they work together?</h1>
         <p className="lead">The app follows this chart. Employees only give work to the people they’re connected to.</p>
         <StructurePicker employees={d.employees} value={d} onChange={(t) => propose({ ...d, ...t })} onMove={(id, boss) => propose(moveUnder(d, id, boss))} />
-        {d.employees.length > 1 && <p className="soft">Drag someone onto a colleague to change who they report to.</p>}
+        {d.employees.length > 1 && <p className="soft tip">Drag someone onto a colleague to change who they report to.</p>}
         <div className="row"><button className="btn main big" onClick={() => go(3)}>Next</button><button className="btn big" onClick={() => go(1)}>Back</button></div>
       </>}
 

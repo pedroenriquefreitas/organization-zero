@@ -1,5 +1,5 @@
 // The screens of a company.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { askerOf, atWork, costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, toRead, type Employee, type Job, type Rule, type Run, type Structure, usualCost, wayDown } from "../../shared/model.ts";
 import { useAbout, call, useOffice, type Home } from "./api.ts";
 import { Kind, OrgChart, STRUCTURES } from "./chart.tsx";
@@ -14,6 +14,7 @@ import { RoutinesOf } from "./routines.tsx";
 import { YourEmail } from "./email.tsx";
 import { Write } from "./voice.tsx";
 import { BuildTeam } from "./wants.tsx";
+import { teamBehind } from "../../shared/plan.ts";
 import { Plans } from "./plan.tsx";
 import { startedBy, statusOf, waitingFor } from "./run.tsx";
 
@@ -77,8 +78,8 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
   const [chosen, choose] = useState(links(c)[0]?.[1]);
   const [edit, setEdit] = useState<{ employee?: Employee; job?: Job; structure?: boolean; build?: boolean }>({});
   const working = [...c.runs.filter((r) => r.status === "working").map(atWork), ...c.plans.filter((p) => p.status === "working").map((p) => p.by)];
-  // Whoever finished something keeps a tick until the person reads it.
-  const ready = [...new Set(toRead(c).map((r) => r.employee))];
+  // Everyone who had a part in something finished keeps a tick until the person reads it.
+  const ready = useMemo(() => [...new Set(toRead(c).flatMap((r) => (r.status === "done" ? teamBehind(c, r).map((h) => h.id) : [r.employee])))], [c]);
   const recent = (iso?: string) => !!iso && +now - +new Date(iso) < 12000 && +now >= +new Date(iso);
   const moving = [
     ...c.runs.filter((r) => r.kind === "job" && r.trigger.by !== "schedule" && (r.status === "working" || recent(r.createdAt))).flatMap((r): [string, string][] => (r.checking ? [[r.employee, r.checking]] : r.redo && r.review?.asked && r.status === "working" ? [[r.review.by, r.employee]]

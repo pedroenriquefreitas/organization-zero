@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { askerOf, inbox, spentToday, toRead, wayDown } from "../shared/model.ts";
 import { logOf } from "../shared/log.ts";
-import { lineState, progress } from "../shared/plan.ts";
+import { lineState, progress, teamBehind } from "../shared/plan.ts";
+import { chartOf, numberIn, unfounded, withTables } from "../shared/report.ts";
 import { AgentError, answerSchema, lastLookSchema, type Ask } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
 import { cleanLines, planSchema } from "../server/plan.ts";
@@ -198,4 +199,42 @@ test("a plan needs no words: whoever leads decides what matters most", async (t)
   o.do({ type: "plan", goal: "Focus on new players" });
   await o.quiet();
   assert.doesNotMatch(rounds[1].prompt, /They left the choice to you/);
+});
+
+test("the end of a plan gets the finished work of a manager's team, all of it, and shows everyone behind it", async (t) => {
+  const long = `Every fact counts. ${"x".repeat(9000)} The last fact.`;
+  const { o, plan, states, jobs, looks } = office(t, () => ({ lines: [line("1", { employee: "ernesto2", job: "" }), line("2", { title: "Report", employee: "bia", job: "write-post", after: ["1"] })] }), ({ prompt, onActivity }) =>
+    /Your job: Report/.test(prompt) ? { work: "# It holds\n\nUp 18% [Q3](https://a.com/q3) and [other](https://made.up).\n\n```chart\nbars: Growth\n| | Q2 | Q3 |\n| A | 12% | 18% |\n| B | 5% | 7% |\n```\n\n```chart\nbars: Invented\n| | Q2 |\n| A | 77% |\n| B | 5% |\n```" }
+      : /Everyone you asked has finished/.test(prompt) ? { work: `${long} 12% 18% 5% 7% [Q3](https://a.com/q3)` }
+        : /Lead the team/.test(prompt) || /Brief 1/.test(prompt) && !/Your colleague/.test(prompt) && prompt.includes("as part of a plan") ? { work: "Nina is working on it.", handoffs: [{ job: "daily-matches", request: "Find it" }] } : (onActivity?.("read", "https://a.com/q3"), { work: "# Nina's facts\n\nFound in [Q3](https://a.com/q3)" }));
+  o.folder.write("employees/ernesto2.md", "---\nname: Marta\nrole: Manager\ncolor: blue\nshape: box\nlevel: manager\n---\nYou lead.");
+  o.do({ type: "move", id: "nina", boss: "ernesto2" });
+  o.do({ type: "plan", goal: "Report" });
+  await o.quiet();
+  o.do({ type: "planApprove", plan: plan().id });
+  await o.quiet();
+  assert.deepEqual(states(), ["done", "done"]);
+  const last = jobs.filter((j) => /Your job: Report/.test(j.prompt));
+  assert.equal(last.length, 1);
+  assert.ok(last[0].prompt.includes(long) && !last[0].prompt.includes("Nina is working on it."), "it waits for the finished work, and nothing is cut");
+  assert.match(last[0].prompt, /You write what joins everyone's work/);
+  assert.match(looks[0].prompt, /you are its judge/);
+  const [report] = toRead(o.company());
+  assert.ok(report.closes && /bars: Growth/.test(report.result!) && !/Invented|made\.up/.test(report.result!), "what nobody found is taken out");
+  assert.deepEqual(report.sources!.map((s) => s.url), ["https://a.com/q3"]);
+  assert.deepEqual(teamBehind(o.company(), report).map((h) => [h.id, h.also ?? ""]), [["ernesto2", ""], ["nina", ""], ["bia", ""], ["ernesto", "both"]]);
+  const n = jobs.length;
+  o.do({ type: "planStart", plan: plan().id, line: "2" });
+  await o.quiet();
+  assert.deepEqual([jobs.length, /Your job: Report/.test(jobs.at(-1)!.prompt)], [n + 1, true], "written again from the same findings");
+  assert.throws(() => o.do({ type: "planStart", plan: plan().id, line: "1" }), /already running/);
+});
+
+test("charts: read, refused when the numbers don't compare, and a table everywhere else", () => {
+  const chart = (rows: string, first = "bars: Growth") => `${first}\n${rows}\n`;
+  assert.deepEqual(chartOf(chart("| | Q2 | Q3 |\n|---|---|---|\n| A | −1.5% | 1,200% |\n| B | – | 7% |"))?.rows.map((r) => r.cells.map((c) => c.value)), [[-1.5, 1200], [undefined, 7]]);
+  assert.equal(chartOf(chart("| | Q2 |\n| A | $3tn |\n| B | $800bn |")), undefined, "two units");
+  assert.equal(withTables("Hi\n\n```chart\nline: Sales\n| | A |\n| Q1 | 1 |\n| Q2 | 2 |\n```\n\nBye"), "Hi\n\n**Sales**\n\n|   | A |\n| --- | --- |\n| Q1 | 1 |\n| Q2 | 2 |\n\n\nBye");
+  assert.deepEqual([numberIn("1.234,5"), numberIn("US$1,234"), numberIn("2,5%")], [1234.5, 1234, 2.5]);
+  assert.deepEqual(unfounded("In 2026, 3 of 40.4% and 157.39 and 41%", "40.42% and 41.2%"), ["157.39"]);
 });

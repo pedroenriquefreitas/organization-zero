@@ -7,6 +7,7 @@ import remarkGfm from "remark-gfm";
 import { MAILS } from "../shared/connections.ts";
 import { plain, siteOf, type Source } from "../shared/model.ts";
 import type { Secret } from "./connections.ts";
+import { withTables } from "../shared/report.ts";
 import { Refused } from "./office.ts";
 
 export type Letter = { to: string; subject: string; /** Markdown. */ text: string; sources: Source[]; /** One line under the report. */ foot: string };
@@ -23,7 +24,7 @@ export const page = ({ text, sources, foot }: Pick<Letter, "text" | "sources" | 
     th: ({ children }) => createElement("th", style("border:1px solid #d5d4d8;padding:7px 10px;textAlign:left"), children),
     td: ({ children }) => createElement("td", style("border:1px solid #d5d4d8;padding:7px 10px;textAlign:left"), children),
   },
-}, text))}${sources.length ? `<p style="color:#6b6a75;font-size:13px;margin-top:28px">${renderToStaticMarkup(createElement("span", null, "Sources: ", ...sources.flatMap((s, i) => [i ? ", " : "", createElement("a", { href: s.url, style: { color: "#6b6a75" } }, s.title || siteOf(s.url))])))}</p>` : ""}<p style="color:#6b6a75;font-size:13px;margin-top:28px">${renderToStaticMarkup(createElement("span", null, foot))}</p></div></body>`;
+}, withTables(text)))}${sources.length ? `<p style="color:#6b6a75;font-size:13px;margin-top:28px">${renderToStaticMarkup(createElement("span", null, "Sources: ", ...sources.flatMap((s, i) => [i ? ", " : "", createElement("a", { href: s.url, style: { color: "#6b6a75" } }, s.title || siteOf(s.url))])))}</p>` : ""}<p style="color:#6b6a75;font-size:13px;margin-top:28px">${renderToStaticMarkup(createElement("span", null, foot))}</p></div></body>`;
 
 /** Where each email company takes mail, for the same app password that reads it. */
 export async function deliver(server: { host: string; port: number; secure: boolean; requireTLS?: boolean }, auth: { user: string; pass: string }, { to, subject, text, sources, foot }: Letter) {

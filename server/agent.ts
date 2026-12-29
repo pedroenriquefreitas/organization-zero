@@ -7,8 +7,9 @@ import { createSdkMcpServer, query, tool, type McpServerConfig } from "@anthropi
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { AIS, askerOf, below, bosses, canTalk, clock, DEPTHS, FORUM_READ, leaders, reports, rulesFor, type Ai, type Company, type Decision, type Handoff, type Run, type SendBack, type Source } from "../shared/model.ts";
+import { AIS, askerOf, below, bosses, canTalk, clock, DEPTHS, forColleague, FORUM_READ, leaders, reports, rulesFor, type Ai, type Company, type Decision, type Handoff, type Run, type SendBack, type Source } from "../shared/model.ts";
 import { isPrivate, missing, toolName, toolsOf } from "../shared/connections.ts";
+import { unfounded } from "../shared/report.ts";
 import { AgentError, openDesk, TOO_EXPENSIVE, WORDS, type Ask, type Brain } from "./desk.ts";
 import { chatgpt } from "./openai.ts";
 
@@ -37,7 +38,7 @@ export const answerSchema = object({
     job: { ...text, description: "The id of the colleague's job." },
     request: { ...text, description: "A good brief, in a few short paragraphs: what to find or make and how long; for a text, who will read it, where, and why they would care; and every fact you already have with its source, so they don't search for it again. They can't see your work. Say what you want to achieve, and leave the angle and the words to them. No long list of things not to do." },
   })), description: "Work to give to colleagues. The results come back to you, and you finish with them. Each one costs money, so involve only who is really needed. Usually empty." },
-  sources: { ...list(object({ title: { ...text, description: "The name of the page or the site, in a few words." }, url: text })), description: "The pages the facts in this work come from, if any. The app shows them next to the work." },
+  sources: { ...list(object({ title: { ...text, description: "The name of the page or the site, in a few words." }, url: text })), description: "Only pages you used that aren't linked in the work itself. Usually empty for a report, because each source stands right behind its claim there." },
   covered: { ...text, description: "One line for colleagues, at most 40 words, so nobody looks this up again: the main facts you found, and what you looked for and couldn't find or ruled out. Never personal details. Empty if you looked nothing up." },
   sendBack: { ...list(object({
     work: { ...text, description: "The work id of the colleague's result." },
@@ -57,9 +58,10 @@ export const lastLookSchema = object({
   work: { ...text, description: "Only if you improved it: the complete final version, in Markdown. Otherwise empty." },
   note: { ...text, description: "One or two sentences for the person, only if they help: what to look at first, or how sure this is. Otherwise empty." },
 });
-export function lastLook(c: Company, run: Run, lead: string, work: string) {
+export function lastLook(c: Company, run: Run, lead: string, work: string, /** Everything the writer had, if they looked nothing up themselves. */ given?: string) {
   const name = (id: string) => c.employees.find((e) => e.id === id)?.name ?? id;
   const me = c.employees.find((e) => e.id === lead)!;
+  const odd = given ? unfounded(work, given).slice(0, 25) : [];
   const asked = [run.instructions || run.title, ...(run.request ? [`The person added:\n${run.request}`] : [])].join("\n\n");
   return {
     system: [
@@ -74,8 +76,10 @@ export function lastLook(c: Company, run: Run, lead: string, work: string) {
       `What was asked:\n${asked}`,
       `What ${name(run.employee)} did, step by step:\n${run.activity.filter((a) => !a.who).slice(-40).map((a) => `- ${a.kind}: ${cut(a.text, 200)}${a.detail ? ` ${cut(a.detail.replace(/\s+/g, " "), 300)}` : ""}`).join("\n") || "Nothing was looked up."}`,
       `The work:\n${work}`,
+      ...(odd.length ? [`The app compared the numbers. These are in the work, but not in anything ${name(run.employee)} was given: ${odd.join(", ")}. Some can be sums. Do each sum again. What you can't find or work out has to go.`] : []),
+      ...(run.closes ? [`If this is a text to publish or send, judge it the way its reader would, and skip this part. Otherwise: this is the report that joins the team's work, and you are its judge, not its proofreader. The person could have asked one AI the same question and got a decent answer in a minute. This one is only worth its price if it's clearly better. So ask: does it take a clear position, with a reason that isn't obvious? Does each conclusion stand on a number, compared with something, with its source right behind it? Is the strongest thing the team found against its conclusions there, and answered? Did something important in the findings get lost? Would a person who knows the subject learn something? If the findings hold a better answer than this text, write that better text in "work", with the same links and charts, or say in "missing" what has to change. A list of what passed a filter isn't an answer. Take out sentences about the team or how the work was done: the app shows that next to it.`] : []),
       `Check four things. Does it answer what was asked? Do the numbers and conclusions agree with each other? Does it say how sure it is? And did it stop because something was missing, although the data it had allows another useful comparison?`,
-      `If something essential is missing or wrong, put it in "missing". ${name(run.employee)} then delivers a new version. That costs money and works only once, so don't do it for small things. Improve small things yourself in "work". If it's a text for others, read it the way its reader would, and rewrite it if they wouldn't care. Other small things: a clearer beginning, a better order, a sum that is wrong. Never add a fact or a number that isn't there. If the work is good as it is, leave all three empty.`,
+      `If something essential is missing or wrong, put it in "missing". ${name(run.employee)} then delivers a new version. That costs money and works only once, so don't do it for small things. Improve small things yourself in "work". If it's a text for others, read it the way its reader would, and rewrite it if they wouldn't care. Other small things: a clearer beginning, a better order, a sum that is wrong. Never add a fact or a number that isn't there, and keep the links and the charts. If the work is good as it is, leave all three empty.`,
     ].join("\n\n"),
   };
 }
@@ -154,12 +158,43 @@ export function promptFor(c: Company, run: Run, now = new Date()) {
     parts.push(`Find out early what you can really get. If the sources or the data don't cover everything the job asks for, such as an earlier period to compare with, don't stop there and don't fill the work with what is missing. Change your plan to the most useful answer that what you have allows. For example, with only seven days of data, compare the last day with the days before it, or the first half with the second. Say in one line at the beginning what you compared instead and why, and then draw your conclusions, as sure or unsure as the data allows.`);
     parts.push(`The person follows you live. After the plan, each time you begin a step, call the "progress" tool with one short, concrete sentence, such as "Comparing the kickoff times on two sites". Call it together with the first ${run.uses?.length ? "lookup" : run.data ? "question" : "search or page"} of that step, so it costs no extra time. No more than four in total.`);
   }
-  parts.push(`Keep the work short: at most about 500 words, unless the job asks for another length.`);
+  if (run.closes) parts.push(FINAL);
+  else {
+    // What goes to a colleague is material. What gets shortened here is lost for everyone after.
+    parts.push(forColleague(c, run) ? `A colleague builds on this, so it's material, not a finished text. Give them everything that matters: each finding with its number, its period, what it compares to and its link, what surprised you, what speaks against the easy conclusion, and what you think it means. Use tables. Leave out introductions and what everybody knows. At most about 1,200 words.`
+      : `Keep the work as short as the job allows: about 500 words is usually enough, and a report with real findings can take up to 1,200.`);
+  }
   if (run.autonomy === "prepare") parts.push(`The person will do the final work themselves. Prepare everything they need to do it well.`);
   parts.push(`If the work is a text for others to read, such as a post, an article or a message, think first of who reads it and why they'd stop for it. Think of three quite different ways in, choose the best one, and deliver only that one. Build it on one idea, told the way people talk. A row of facts isn't a text, and a fact that doesn't help the idea stays out.`);
-  parts.push(`Put the complete work in "work". It is what the person sees and uses as it is, so no comments about how you made it, and no notes. Never write a web address in it: pages go in "sources", also when a rule or the job asks for links. If the reader needs a link in the text, put it on a few words, like [the fixture list](https://...).`);
+  parts.push(`Put the complete work in "work". It is what the person sees and uses as it is, so no comments about how you made it, and no notes.`);
+  parts.push(`If the work is a report, research, a check or anything else that states facts, put the source right behind each claim it proves, as a link with the short name of the site or document: "Sales grew 18% [Q3 results](https://...)." Do the same in tables, in the row or the column it belongs to. No brackets around it, no numbers like [1], no list of sources at the end, and never a bare web address. Use only addresses you opened, found in a search or were given, letter by letter. When you use a colleague's finding, take its link along. If the work is a text to publish or send, it has no such links: put the pages in "sources".`,
+    CHARTS);
   return parts.join("\n\n");
 }
+
+/** What the last person in a plan writes. It's the only thing the person reads, so it has to show what a whole team is good for. */
+const FINAL = `You write what joins everyone's work. If the person wants a text to publish or send, write that text, and take from this only the thinking. Otherwise it's a report. The person reads only this, and could have asked a single AI instead, so it must hold what only a team finds: evidence, comparisons, objections and a judgment.
+
+First think. Read all the results. What do they say together that none of them says alone? Which conclusion survives what the critics found, and which doesn't? Where do two results disagree, and which one do you believe? Then write from the conclusion, and not from the list of what came in.
+
+- The title says the conclusion, and not the subject.
+- The first paragraph answers the question in at most four sentences: what you conclude, the main reason, how sure it is, and what it depends on. Take a position. If the company's rules forbid advice, still say which case is the strongest and which is the weakest, and why.
+- Then one section for each thing that matters, with a heading that says what you found, such as "Lilly grows fastest, but on falling prices". In it: the evidence with its numbers, what they compare to, why it matters, and the best argument against it. Don't use headings such as "Three reasons" or "Risks".
+- One table where the same things are compared on the same measures. Include the measure that decides, and what the numbers mean, not only the numbers. One or two charts where a picture shows what a sentence can't, such as a direction, a gap or an outlier. No chart that only repeats the table.
+- What would change the conclusion, with the date when we will know, if there is one.
+- At the end, in a few lines, what nobody could confirm and how much it matters.
+
+Leave out who found what, how the team worked and what the task was, because the app shows that next to the report. Mention two views only when they really disagree about the subject. Leave out every fact that changes nothing for the reader. Explain a word that only a specialist knows. Usually 700 to 1,300 words, plus tables and charts. When the job or the request says one page, that is about the text. You already have the findings, so look something up only if one missing fact decides the conclusion.`;
+
+/** A chart is a small table in the text, so it survives everywhere. The app draws it. */
+const CHARTS = `In a report, use a table when several things are compared. When numbers show a direction, a gap or an outlier, you can draw a chart. Write it like this, and the app draws it:
+\`\`\`chart
+bars: Sales growth over a year earlier, by quarter
+| | Apr to Jun | Jul to Sep |
+| Company A | 18% | 19% |
+| Company B | 48% | 39% |
+\`\`\`
+"bars" compares things, with at most 12 rows. "line" shows how something moves, with one row for each moment and one column for each thing. At most four columns of numbers, all in the same unit, with a dot for decimals. The title says what is measured. Use only numbers you found or were given, exactly as they are, and never an estimate of your own. Put the source in the sentence before or after it.`;
 
 function databaseFor(c: Company) {
   const open = c.database!.collections.filter((x) => x.open).map((x) => ({ ...x, fields: x.fields.filter((f) => f.open) })).filter((x) => x.fields.length);
@@ -189,7 +224,7 @@ function toolsFor(c: Company, run: Run) {
 const searchesFreely = (ai?: Ai) => ai === "deepseek";
 /** A fresh piece of research can go as deep as it needs. Leading the team, joining results and corrections need much less. */
 export function webFor(c: Company, run: Run) {
-  return { most: run.trigger.wrapUp ? 1 : leaders(c).includes(run.employee) || run.redo ? 2 : Infinity };
+  return { most: run.trigger.wrapUp ? 1 : leaders(c).includes(run.employee) || run.redo || run.closes ? 2 : Infinity };
 }
 
 const problems: Record<string, string> = {

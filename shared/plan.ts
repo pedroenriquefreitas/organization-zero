@@ -1,11 +1,16 @@
 // A plan: what the team will do, written by whoever leads it. Nothing in it starts before the person says yes.
-import { costOf, moment, needs, outcome, partsOf, usualCost, type Company, type Plan, type PlanLine, type Run } from "./model.ts";
+import { costOf, moment, needs, outcome, partsOf, rootOf, usualCost, type Company, type Plan, type PlanLine, type Run } from "./model.ts";
 
 /** What a plan is for when the person writes nothing. */
 export const ANY_GOAL = "What matters most now";
 
 /** What a line will probably cost each time. "guess" when nobody did this job before. */
-export function lineCost(c: Company, line: PlanLine): { usd: number; guess: boolean } {
+export function lineCost(c: Company, line: PlanLine, plan?: Plan): { usd: number; guess: boolean } {
+  // The report at the end is written by the better AI, so what this job cost with the other one says too little.
+  if (plan && c.ai !== c.leadAi && closes(plan, line)) return { usd: Math.max(0.2, usual(c, line).usd), guess: true };
+  return usual(c, line);
+}
+function usual(c: Company, line: PlanLine): { usd: number; guess: boolean } {
   const job = c.jobs.find((j) => j.id === line.job);
   const known = job && usualCost(c, job);
   if (known !== undefined) return { usd: known, guess: false };
@@ -14,7 +19,7 @@ export function lineCost(c: Company, line: PlanLine): { usd: number; guess: bool
 }
 /** What happens once, and what repeats, for each week. */
 export const planCost = (c: Company, plan: Plan) => {
-  const sum = (repeats: boolean) => linesOf(plan).filter((l) => l.repeats === repeats).reduce((s, l) => s + lineCost(c, l).usd * (repeats ? l.days.length : 1), 0);
+  const sum = (repeats: boolean) => linesOf(plan).filter((l) => l.repeats === repeats).reduce((s, l) => s + lineCost(c, l, plan).usd * (repeats ? l.days.length : 1), 0);
   return { once: sum(false), weekly: sum(true) };
 };
 export const linesOf = (plan: Plan) => plan.lines.filter((l) => !l.removed);
@@ -42,6 +47,33 @@ export function lineState(c: Company, plan: Plan, line: PlanLine): LineState {
   const open = before(plan, line).map((l) => ({ l, is: lineState(c, plan, l).is })).filter((x) => x.is !== "done");
   const lost = open.find((x) => ["failed", "stopped", "problem", "blocked"].includes(x.is));
   return lost ? { is: "blocked", after: lost.l } : { is: "later", ...(open.length ? { after: open[0].l } : {}) };
+}
+/** The line that joins the work of others into what the person reads: it builds on something, and nothing builds on it. */
+export const closes = (plan: Plan, line: PlanLine) => !line.repeats && before(plan, line).length > 0 && !linesOf(plan).some((l) => needs(l).includes(line.id));
+
+export type Helper = { id: string; /** Their last version. */ run?: Run; searches: number; pages: number; /** What a leader did around the work of others. */ also?: "planned" | "checked" | "both" };
+/** Everyone whose work is in a result, also from the parts of the plan it builds on, in the order they started. */
+export function teamBehind(c: Company, run: Run): Helper[] {
+  const runs = new Map<string, Run>(), leads = new Map<string, Set<string>>();
+  const did = (id: string, what: string) => leads.set(id, (leads.get(id) ?? new Set()).add(what));
+  const visit = (r: Run) => {
+    if (runs.has(r.id)) return;
+    for (const p of partsOf(c, r)) if (p.status === "done" || p.id === run.id) { runs.set(p.id, p); if (p.review) did(p.review.by, "checked"); }
+    runs.set(r.id, r);
+    const { plan: id, line: at } = rootOf(c, r).trigger;
+    const plan = c.plans.find((p) => p.id === id), line = plan?.lines.find((l) => l.id === at);
+    if (!plan || !line) return;
+    did(plan.by, "planned");
+    for (const l of before(plan, line)) { const s = lineState(c, plan, l); if (s.is === "done" && s.run) visit(s.run); }
+  };
+  visit(run);
+  const all = [...runs.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const people = [...new Set([...all.map((r) => r.employee), ...leads.keys()])];
+  return people.map((id) => {
+    const mine = all.filter((r) => r.employee === id), looked = mine.flatMap((r) => r.activity), also = leads.get(id);
+    return { id, run: mine.at(-1), searches: looked.filter((a) => a.kind === "search").length, pages: new Set(looked.filter((a) => a.kind === "read").map((a) => a.text)).size,
+      ...(also ? { also: also.size > 1 ? "both" as const : [...also][0] as "planned" } : {}) };
+  });
 }
 /** What happens once starts as soon as the work it builds on is there. Only a line with a certain day also waits for that. */
 export const isDue = (c: Company, plan: Plan, line: PlanLine, now: Date) => {

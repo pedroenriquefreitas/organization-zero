@@ -1,7 +1,7 @@
 {
   "title": "Write the report",
   "employee": "grace",
-  "instructions": "Write one page: the answer, how sure we are, three reasons, three risks, the key numbers in a table, and what we couldn't find out. Use only what colleagues gave you.",
+  "instructions": "Write a report that takes a position: the answer and how sure we are, then what supports it and what speaks against it, with the numbers, a table that compares what matters, and what would change our mind. Use only what colleagues gave you.",
   "autonomy": "review",
   "maxCostUsd": 0.4
 }

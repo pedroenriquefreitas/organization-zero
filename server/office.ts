@@ -3,7 +3,7 @@ import { isPrivate, missing, toolName, type Connection, type Trouble } from "../
 import type { Kit } from "./connections.ts";
 import type { Desk } from "./database.ts";
 import {
-  aiFor, AIS, askedFor, below, canMove, coordinatorOf, canTalk, clock, forColleague, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, needs, outcome, overLimit, PLAN_COST, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, stopsWith, tidy, titleFrom, writeCard,
+  aiFor, AIS, askedFor, below, canMove, coordinatorOf, canTalk, clock, forColleague, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, needs, outcome, overLimit, PLAN_COST, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, stopsWith, tidy, titleFrom, workOf, writeCard,
   type Ai, type Company, type Database, type Employee, type Group, type Job, type OldRoutine, type Plan, type PlanLine, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { chatgptBy, signedIn } from "./chatgpt.ts";
@@ -11,7 +11,8 @@ import { AgentError, answerSchema, lastLook, lastLookSchema, promptFor, systemFo
 import { Folder } from "./folder.ts";
 import { coveredFor, coveredNow } from "./covered.ts";
 import { cleanLines, mayPass, planPrompt, planSchema } from "./plan.ts";
-import { ANY_GOAL, before, isDue, leadsTo, linesOf, lineState } from "../shared/plan.ts";
+import { honest, linksIn } from "../shared/report.ts";
+import { ANY_GOAL, before, closes, isDue, leadsTo, linesOf, lineState } from "../shared/plan.ts";
 
 /** A problem the person can understand and fix. */
 export class Refused extends Error {
@@ -25,7 +26,15 @@ export class Refused extends Error {
 
 /** Work passed from agent to agent stops here, so it can't go around forever. Each level of managers needs two steps more: down and back up. */
 const maxChain = (c: Company) => 4 + 2 * Math.max(0, levels(c) - (c.structure === "open" ? 1 : 2));
+/** How much of the results somebody gets to build on, in characters. Reading costs little, and what is cut here is lost for the report. */
+const GIVEN = 80_000;
+/** The pages behind a result that its text doesn't link. */
+const sourcesOf = (run: Run) => { const { sources } = workOf(run); return sources.length ? `\nSources: ${sources.map((s) => `${s.title} ${s.url}`).join(" | ")}` : ""; };
 const now = () => new Date().toISOString();
+/** Whether somebody could find things out by themselves in this work. */
+const looksUp = (run: Run) => run.activity.some((a) => !a.who && ["search", "read", "data", "tool"].includes(a.kind));
+/** Everything somebody was given for this work. */
+const givenTo = (run: Run) => [run.title, run.instructions, run.request, ...(run.knew ?? []), ...run.talk.map((t) => t.text), run.review?.asked ?? ""].join("\n");
 const need = <T>(value: T | undefined | null | false | "", message: string): T => {
   if (!value) throw new Refused(message);
   return value as T;
@@ -203,13 +212,13 @@ export class Office {
     const plan = this.plan(planId, "approved");
     const line = need(linesOf(plan).find((l) => l.id === lineId && !l.repeats), "This line isn't in the plan anymore.");
     const got = before(plan, line).map((l) => ({ l, ...lineState(c, plan, l) })).filter((x) => x.is === "done" && x.run?.result);
-    const found = got.map(({ l, run }) => `\n\nWhat ${c.employees.find((e) => e.id === l.employee)?.name ?? "a colleague"} brought for this, “${l.title}”:\n${run!.result!.slice(0, Math.min(8000, Math.floor(14_000 / got.length)))}${run!.sources?.length ? `\nSources: ${run!.sources.slice(0, 10).map((s) => `${s.title} ${s.url}`).join(" | ")}` : ""}`).join("");
+    const found = got.map(({ l, run }) => `\n\nWhat ${c.employees.find((e) => e.id === l.employee)?.name ?? "a colleague"} brought for this, “${l.title}”:\n${run!.result!.slice(0, Math.max(6000, Math.floor(GIVEN / got.length)))}${sourcesOf(run!)}`).join("");
     const save = (x: Partial<PlanLine>) => { const p = this.plan(planId, "approved"); this.savePlan({ ...p, lines: p.lines.map((l) => (l.id === lineId ? { ...l, problem: undefined, ...x } : l)) }); };
     try {
       need(line.job, "This line has no job.");
       // Marked before it starts, so it can never start twice.
       save({ run: "starting" });
-      save({ run: this.start(line.job!, { by: "you", plan: planId, line: lineId }, `${line.brief}${found}`, 0, { title: line.title }) });
+      save({ run: this.start(line.job!, { by: "you", plan: planId, line: lineId }, `${line.brief}${found}`, 0, { title: line.title, ...(got.length && closes(plan, line) ? { closes: true } : {}) }) });
     } catch (e) { save({ run: undefined, problem: e instanceof Error ? e.message : String(e) }); }
   }
 
@@ -228,9 +237,13 @@ export class Office {
         return this.wait(run, "question", answer.question);
       }
       const { text, sources } = tidy(answer.work, (answer.sources ?? []).map((s) => ({ title: str(s?.title, 120), url: str(s?.url, 2000) })));
-      run.draft = text;
+      // Who looked nothing up can only know what they were given. So what isn't there doesn't pass.
+      const checked = looksUp(run) ? { text, out: [] } : honest(text, givenTo(run));
+      for (const out of checked.out) run.activity.push({ at: now(), kind: "app", text: out });
+      run.draft = checked.text;
       run.covered = str(answer.covered, 400) || undefined;
-      run.sources = sources.length ? sources : this.partsBelow(run).flatMap((r) => r.sources ?? []).slice(0, 10);
+      const all = [...linksIn(run.draft), ...sources];
+      run.sources = all.length ? all.filter((s, i) => all.findIndex((x) => x.url === s.url) === i).slice(0, 40) : this.partsBelow(run).flatMap((r) => r.sources ?? []).slice(0, 40);
       // Someone who read private things can't ask others to do something with them, not even when an email says so. The result goes up, and that's all.
       run.handoffs = isPrivate(run) ? [] : answer.handoffs;
       run.sendBack = run.trigger.wrapUp ? answer.sendBack ?? [] : undefined;
@@ -282,7 +295,7 @@ export class Office {
     say(`Taking a last look at the work of ${name(run.employee)}`);
     try {
       // What was read in a private tool never goes to DeepSeek here either.
-      const { value, costUsd } = await this.brain({ ai: ready(aiFor(c, lead, run), isPrivate(run)), secret: isPrivate(run), effort: "low", maxCostUsd: 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work) });
+      const { value, costUsd } = await this.brain({ ai: ready(aiFor(c, lead, run), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? 0.3 : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run)) });
       if (signal.aborted) return answer;
       this.spent.delete(run.id);
       run.costs.push({ at: now(), usd: costUsd });
@@ -381,9 +394,9 @@ export class Office {
     const next = this.nextUp(this.company(), run);
     for (const { stopped } of next) if (stopped) run.activity.push({ at: now(), kind: "app", text: stopped });
     this.save(run);
-    this.together(() => { for (const { begin } of next) begin?.(); });
+    // Putting the results together starts before anything else can. Otherwise the next part of a plan would begin with a leader's first note instead of the finished work.
+    this.together(() => { for (const { begin } of next) begin?.(); this.wrapUp(run); });
     this.tick();
-    this.wrapUp(run);
   }
   /** The work this run gives to others, or sends back. Everything comes back to it, so a request always ends in one result. */
   private nextUp(c: Company, run: Run): { begin?: () => void; stopped?: string }[] {
@@ -421,8 +434,9 @@ export class Office {
       return this.wrapUp(asked);
     }
     const name = (id?: string) => c.employees.find((e) => e.id === id)?.name ?? "A colleague";
+    const share = Math.max(6000, Math.floor(GIVEN / helpers.length));
     const show = (list: typeof helpers) => list.map(({ r, end }) => (end!.status === "done"
-      ? `${name(r.employee)} finished "${r.title}" (work id: ${r.id}).\nYou had asked: ${r.request.slice(0, 1000)}\n${end!.result!.length > 6000 ? `${end!.result!.slice(0, 6000)}\n[cut here]` : end!.result}${end!.sources?.length ? `\nSources: ${end!.sources.slice(0, 10).map((s) => `${s.title} ${s.url}`).join(" | ")}` : ""}`
+      ? `${name(r.employee)} finished "${r.title}" (work id: ${r.id}).\nYou had asked: ${r.request.slice(0, 2000)}\n${end!.result!.length > share ? `${end!.result!.slice(0, share)}\n[cut here]` : end!.result}${sourcesOf(end!)}`
       : `${name(r.employee)} couldn't finish "${r.title}".`)).join("\n\n---\n\n");
     const redone = helpers.flatMap((h) => h.r.trigger.back ?? []);
     // What was fine the first time is still part of the result.
@@ -439,7 +453,7 @@ export class Office {
       ...(asked.trigger.wrapUp ? [`What you wrote before:\n${asked.result}`] : []),
       ...(earlier.length ? [`The results you already had:\n\n${show(earlier)}`] : []),
       `The results:\n\n${show(helpers)}`,
-    ].join("\n\n"), asked.depth + 2);
+    ].join("\n\n"), asked.depth + 2, boss ? {} : { closes: true });
   }
 
   /** Changes the team. If someone it touches is working, the person first says yes to stopping exactly that work. */
@@ -547,7 +561,7 @@ export class Office {
     const run = this.run(id);
     if (!["next", "working", "waiting"].includes(run.status)) return;
     this.end(run);
-    this.wrapUp(run);
+    this.together(() => this.wrapUp(run));
     this.tick();
   }
   /** Everything that runs or stands in line. Nobody starts anything because of it, not even to put the results so far together. What waits for the person stays. */
@@ -681,7 +695,9 @@ export class Office {
       }
       // What already runs goes on, and so do the routines.
       case "planEnd": return this.savePlan({ ...this.plan(a.plan, "approved"), endedAt: now() });
-      case "planStart": { const s = this.plan(a.plan, "approved"); const l = need(s.lines.find((x) => x.id === a.line), "This line isn't in the plan anymore."); need(["later", "blocked", "problem", "failed", "stopped"].includes(lineState(c, s, l).is), "This is already running."); return this.startLine(s.id, l.id); }
+      case "planStart": { const s = this.plan(a.plan, "approved"); const l = need(s.lines.find((x) => x.id === a.line), "This line isn't in the plan anymore."); const is = lineState(c, s, l).is;
+        // The text at the end can be written again from the same findings, which is much cheaper than the whole plan.
+        need(["later", "blocked", "problem", "failed", "stopped"].includes(is) || (is === "done" && closes(s, l)), "This is already running."); return this.startLine(s.id, l.id); }
       case "respond": return this.respond(a);
       case "stop": return a.run === "all" ? this.stopAll() : this.stop(str(a.run));
       case "read": {

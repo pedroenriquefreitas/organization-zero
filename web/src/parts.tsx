@@ -2,6 +2,8 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { withTables } from "../../shared/report.ts";
+import { ChartView } from "./charts.tsx";
 import { costOf, siteOf, type Autonomy, type Company, type Employee, type Run } from "../../shared/model.ts";
 
 const SHAPE: Record<string, string> = {
@@ -67,10 +69,11 @@ export const Text = ({ children }: { children: string }) => (
   <div className="work">
     <Markdown remarkPlugins={[remarkGfm]} components={{
       // An address without words is shown as the name of its site.
-      a: ({ node, children, ...p }) => <a {...p} target="_blank" rel="noreferrer">{/^(https?:|www\.)/.test(String(children)) && p.href ? siteOf(p.href) : children}</a>,
+      a: ({ node, children, ...p }) => <a {...p} target="_blank" rel="noreferrer" title={p.href && siteOf(p.href)} className={String(children).length < 60 ? "cite" : undefined}>{/^(https?:|www\.)/.test(String(children)) && p.href ? siteOf(p.href) : children}</a>,
       img: () => null, // An image in the work could tell its owner that you opened it.
       table: ({ node, ...p }) => <div className="scroll"><table {...p} /></div>,
-    }}>{children}</Markdown>
+      pre: ({ node, children, ...p }) => { const code = node?.children[0]; return code?.type === "element" && String(code.properties.className).includes("language-chart") && code.children[0]?.type === "text" ? <ChartView code={code.children[0].value} /> : <pre {...p}>{children}</pre>; },
+    }}>{withTables(children, "good charts")}</Markdown>
   </div>
 );
 
