@@ -4,7 +4,7 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { askerOf, inbox, readCompany, spentToday, toRead, wayDown } from "../shared/model.ts";
+import { askerOf, inbox, leaders, readCompany, spentToday, toRead, wayDown } from "../shared/model.ts";
 import { logOf } from "../shared/log.ts";
 import { lineState, progress, teamBehind } from "../shared/plan.ts";
 import { chartOf, numberIn, unfounded, withTables } from "../shared/report.ts";
@@ -313,4 +313,17 @@ test("whoever writes the end knows what the person was told before, and the plan
   c.runs = [run({ id: "a", status: "done", result: "# Halozyme first", costs: [{ at: new Date().toISOString(), usd: 2 }] })];
   c.dailyLimitUsd = 4.3;
   assert.match(planPrompt(c, { id: "p", by: c.coordinator!, goal: "g", lines: [], talk: [], costs: [], status: "working", createdAt: "" } as any).prompt, /US\$2\.30 is left now.*about 4 lines before the last one/);
+});
+
+test("the end of a plan is checked by the coordinator, also when a manager wrote it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "oz-"));
+  cpSync("examples/marketing-agency", dir, { recursive: true });
+  const o = new Office(dir, (async () => ({ value: {}, costUsd: 0 })) as any), c = o.company();
+  const manager = leaders(c).find((id) => id !== c.coordinator)!;
+  const looked = (employee: string, over: object) => (o as any).needsLook({ id: "r", employee, trigger: { by: "you", plan: "p", line: "1" }, handoffs: [], ...over }, { status: "done", work: "Work", handoffs: [] });
+  assert.equal(looked(manager, { closes: true }), true);
+  assert.equal(looked(manager, {}), false);
+  assert.equal(looked(manager, { closes: true, trigger: { by: "you" } }), false);
+  assert.equal(looked(c.coordinator!, { closes: true }), false);
+  rmSync(dir, { recursive: true, force: true });
 });

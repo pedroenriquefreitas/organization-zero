@@ -358,7 +358,9 @@ export class Office {
     const c = this.company();
     const lead = coordinatorOf(c);
     const more = !isPrivate(run) && this.nextUp(c, { ...run, handoffs: answer.handoffs }).some((x) => x.begin); // Then the last look comes when those results are in.
-    if (!lead || answer.status !== "done" || run.review || more || leaders(c).includes(run.employee)) return false;
+    if (!lead || answer.status !== "done" || run.review || more || run.employee === lead) return false;
+    // Managers check their own people. But the text at the end of a plan is what the person gets, so somebody else reads it first, whoever wrote it.
+    if (leaders(c).includes(run.employee) && !(run.closes && askedFor(c, run).trigger.plan)) return false;
     // Nobody further on can change a picture, so pictures are judged as soon as they are made, wherever they go next.
     if (run.visuals?.some((v) => answer.work.includes(`(visual:${v.id})`)) && c.employees.find((e) => e.id === run.employee)?.draws) return true;
     return !forColleague(c, run) && askedFor(c, run).trigger.by === "you";

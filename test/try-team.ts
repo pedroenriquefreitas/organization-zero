@@ -43,7 +43,8 @@ async function team() {
   if (waits.length) console.log(`NOT FINISHED, still waits for money: ${waits.map((r) => `${r.employee}, ${r.title}`).join("; ")}`);
   const last = p.lines.filter((l) => !p.lines.some((x) => [x.after ?? []].flat().includes(l.id))).map((l) => lineState(c, p, l).run);
   save(again ? "again.md" : "team.md", last.map((r) => r?.result ?? (r?.draft || "Nothing.")).join("\n\n---\n\n"));
-  for (const v of c.runs.flatMap((r) => r.visuals ?? [])) {
+  // Older versions of a picture stay in the company's folder. Only what the result shows is saved here.
+  for (const v of c.runs.flatMap((r) => r.visuals ?? []).filter((v) => last.some((r) => (r?.result ?? r?.draft ?? "").includes(`(visual:${v.id})`)))) {
     const page = pageOf(v, photosFor(folder, v)), png = await see(page, v.width, v.height);
     save(`visual-${v.id}.html`, page);
     if (png) writeFileSync(join(out, `visual-${v.id}.png`), png);
