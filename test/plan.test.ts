@@ -218,6 +218,7 @@ test("the end of a plan gets the finished work of a manager's team, all of it, a
   assert.equal(last.length, 1);
   assert.ok(last[0].prompt.includes(long) && !last[0].prompt.includes("Nina is working on it."), "it waits for the finished work, and nothing is cut");
   assert.match(last[0].prompt, /You write what joins everyone's work/);
+  assert.deepEqual([last[0].web, last[0].offline], [undefined, true], "the report is written from the findings, without the web");
   assert.match(looks[0].prompt, /you are its judge/);
   const [report] = toRead(o.company());
   assert.ok(report.closes && /bars: Growth/.test(report.result!) && !/Invented|made\.up/.test(report.result!), "what nobody found is taken out");

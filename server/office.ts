@@ -330,7 +330,8 @@ export class Office {
     const given = rulesFor(c, run.employee).map(({ number, text }) => ({ number, text }));
     run.rules = given;
     // Read each time it works, so switching the internet off counts from the next piece of work on.
-    run.offline = c.employees.find((e) => e.id === run.employee)!.offline;
+    // The report at the end of a plan is written from what the team found, so everything in it can be compared with that. Only a question from the person opens the web again.
+    run.offline = c.employees.find((e) => e.id === run.employee)!.offline || (!!run.closes && !!run.trigger.line && !run.talk.length) || undefined;
     run.knew = coveredFor(c, run);
     run.ai = ready(aiFor(c, run.employee, run), isPrivate(run));
     run.onPlan = onPlan(run.ai, isPrivate(run));
