@@ -33,7 +33,7 @@ The app opens in your browser and asks which AI you want to use: ChatGPT, with y
 ### Put it to work
 
 - **Teamwork:** For a harder problem, the coordinator calls the right colleagues and brings back one result.
-- **Plans you approve:** The plan says what a good result needs, who does what and for about how much, and you can talk it over before anyone starts.
+- **Plans you approve:** The team asks what only you know, then shows who does what, how long it takes and about how much it costs. Nobody starts before your yes.
 - **Reports you can check:** The team's work becomes one report that takes a position, with the source next to each claim, tables, charts and everyone who worked on it.
 - **Visuals:** Designers make finished ads and posts with your logo and photos, or with AI photos, and check their own work.
 - **Routines:** Jobs run by themselves on the days and time you choose, while the app is open, and start from what they delivered the last time.
