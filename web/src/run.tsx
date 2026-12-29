@@ -174,9 +174,9 @@ export function Facts({ run }: { run: Run }) {
   const all = run.facts ?? [], open = all.filter((f) => f.is === "open"), sure = all.filter((f) => f.is !== "open");
   if (!all.length || run.status === "working") return null;
   return (
-    <details className="parts facts"><summary><b>{sure.length > 0 ? `${sure.length} ${sure.length === 1 ? "fact" : "facts"} checked at the source` : "Facts to check"}</b><small>{open.length > 0 ? `${open.length} ${open.length === 1 ? "is" : "are"} still open` : "the ones that matter most"}</small></summary>
+    <details className="parts facts"><summary><b>{sure.length > 0 ? `${sure.length} ${sure.length === 1 ? "fact" : "facts"} checked at the source` : "Facts to check"}</b><small>{open.length > 0 ? `${open.length} for you to settle` : "the ones that matter most"}</small></summary>
       <ul>{[...open, ...sure].map((f) => <li key={f.claim}><i className={f.is}>{f.is === "open" ? "?" : <Icon name="check" size={16} />}</i><span>{f.claim} {f.url && <a href={f.url} target="_blank" rel="noreferrer">{new URL(f.url).hostname.replace(/^www\./, "")}</a>}
-        {f.is === "open" ? <small>Not confirmed. {f.note}</small> : f.is === "corrected" && <small>Corrected before you got it{f.note && `. It said: ${f.note}`}</small>}</span></li>)}</ul>
+        {f.is === "open" ? <small>Nobody could confirm this. {f.note}</small> : f.is === "corrected" && <small>Corrected before you got it{f.note && `. It said: ${f.note}`}</small>}</span></li>)}</ul>
       <p className="soft">Looked up {when(c, run.finishedAt ?? run.waiting?.at ?? run.createdAt)}. Prices and rules can change after that.</p></details>
   );
 }

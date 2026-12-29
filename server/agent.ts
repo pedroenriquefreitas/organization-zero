@@ -104,8 +104,8 @@ export const factsSchema = object({
   facts: { type: "array", items: object({
     claim: { ...text, description: "The fact as it is true, in one short sentence that makes sense alone." },
     url: { ...text, description: "The page that you opened and that says it. Empty if you found none." },
-    is: { type: "string", enum: ["right", "corrected", "open"], description: "right: the page says exactly this. corrected: the text said something else, and your fixes change it. open: no page that has to know it opened." },
-    note: { ...text, description: "For corrected: what the text said before. For open: how the person can settle it in a minute. Otherwise empty." },
+    is: { type: "string", enum: ["right", "corrected", "open"], description: "right: the page says exactly this. corrected: the text said something else, and your fixes change it. open: nobody can confirm it, and the text still depends on it after your fixes." },
+    note: { ...text, description: "For corrected: what the text said before. For open: the one step that settles it, as a request, such as whom to ask which question. Otherwise empty." },
   }) },
   fixes: { type: "array", items: object({ old: { ...text, description: "The exact words as they stand in the text, letter by letter, long enough to appear only once." }, new: { ...text, description: "What stands there instead." } }) },
   breaks: { ...text, description: "Only if a wrong fact overturns what the text recommends or how it is built, so that single corrections aren't enough: what is true, and what has to change. Usually empty." },
@@ -116,9 +116,10 @@ export const factsPrompt = (c: Company, plan: Plan, run: Run, work: string, now 
   prompt: [
     `It is ${clock(c.timezone, now).day}. A person asked for this:\n\n${wanted(plan, run)}`,
     `This is what they are about to get:\n\n<text>\n${work}\n</text>`,
-    `Choose the six to ten facts in it that would cost the person most if they were wrong: money, rules and duties, dates, conditions, names and ways to reach somebody, and what the whole recommendation stands on. Prefer sentences that leave no room, with words such as only, all, never, must, not allowed, free or enough, because there an exception gets lost most easily. A link behind a sentence proves nothing: look if the page really says it.`,
+    `Choose the six to ten facts in it that would cost the person most if they were wrong: money, rules and duties, dates, conditions, names and ways to reach somebody, and what the whole recommendation stands on. Prefer sentences that leave no room, with words such as only, all, never, must, not allowed, free or enough, because there an exception gets lost most easily. What the person told us about themselves, what the text itself proposes, and an estimate called that are no facts to look up. A link behind a sentence proves nothing: look if the page really says it.`,
     `Begin by calling the "plan" tool, alone, with the depth "deep". Then look each fact up on the very page of whoever decides it, such as the prices, terms, rules, form or contact page, and not a front page, a directory or an article about it. Read what comes before and after the sentence: for whom does it count, from when, in which case not, what does the price include? If that page doesn't open, take another place that has to know.`,
-    `Correct every place in the text that says something else, with the smallest change that makes it true, and in the tone of the text. If a sum changes, correct the sum everywhere. A rule that has an exception gets its exception. What nobody can confirm is worded so that it's true either way, or as an estimate if it is one. Leave everything else as it is: style, order and choice aren't yours. If the same mistake stands in several places, make one fix for each.`,
+    `Correct every place in the text that says something else, with the smallest change that makes it true, and in the tone of the text. If a sum changes, correct the sum everywhere. A rule that has an exception gets its exception. Leave everything else as it is: style, order and choice aren't yours. If the same mistake stands in several places, make one fix for each.`,
+    `A fact that nobody can confirm isn't the person's homework. Change the text so that it no longer needs it: say only what a page does confirm, take the claim out if the text works without it, or name the estimate as one. Never make it sound surer than it is. If that settles it, leave it out of "facts". Only what the person must know for certain before they use the result stays "open", at most three.`,
   ].join("\n\n"),
 });
 
