@@ -4,13 +4,14 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { askerOf, inbox, spentToday, toRead, wayDown } from "../shared/model.ts";
+import { askerOf, inbox, readCompany, spentToday, toRead, wayDown } from "../shared/model.ts";
 import { logOf } from "../shared/log.ts";
 import { lineState, progress, teamBehind } from "../shared/plan.ts";
 import { chartOf, numberIn, unfounded, withTables } from "../shared/report.ts";
-import { AgentError, answerSchema, lastLookSchema, type Ask } from "../server/agent.ts";
+import { AgentError, answerSchema, lastLookSchema, promptFor, type Ask } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
-import { cleanLines, gapsSchema, planSchema } from "../server/plan.ts";
+import { cleanLines, gapsSchema, planPrompt, planSchema } from "../server/plan.ts";
+import { Folder } from "../server/folder.ts";
 
 const day = (n = 0) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const line = (id: string, over: object = {}) => ({ id, title: `Line ${id}`, employee: "nina", job: "daily-matches", brief: `Brief ${id}`, why: "Because", repeats: false, days: [], day: "", time: "", after: [], ...over });
@@ -298,4 +299,13 @@ test("the end still comes when that look fails, finds nothing, isn't needed, or 
   stopped.o.do({ type: "planStart", plan: stopped.plan().id, line: "3" });
   await stopped.o.quiet();
   assert.deepEqual(stopped.states(), ["done", "done", "done"]);
+});
+test("whoever writes the end knows what the person was told before, and the plan knows what money is left", () => {
+  const c = readCompany(new Folder("examples/financial-research").read());
+  const run = (over: object) => ({ id: "b", kind: "job", job: "write-report", title: "Rank the names", employee: "grace", status: "working", trigger: { by: "you" }, request: "", instructions: "x", autonomy: "auto", maxCostUsd: 1, createdAt: new Date().toISOString(), activity: [], talk: [], decisions: [], rules: [], handoffs: [], costs: [], depth: 0, closes: true, ...over }) as any;
+  c.runs = [run({ id: "a", status: "done", result: "# Halozyme first", costs: [{ at: new Date().toISOString(), usd: 2 }] }), run({ id: "z", status: "done", employee: "tom", result: "# Not Grace's" })];
+  assert.match(promptFor(c, run({})), /Reports the person got before:\n“Rank the names”, [\d-]+:\n# Halozyme first\n\nIf one of them/);
+  assert.doesNotMatch(promptFor(c, run({ closes: undefined })), /got before/);
+  c.dailyLimitUsd = 4.3;
+  assert.match(planPrompt(c, { id: "p", by: c.coordinator!, goal: "g", lines: [], talk: [], costs: [], status: "working", createdAt: "" } as any).prompt, /US\$2\.30 is left now.*about 5 lines before the last one/);
 });

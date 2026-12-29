@@ -172,7 +172,12 @@ export function promptFor(c: Company, run: Run, now = new Date()) {
     if (own.length) parts.push(`Your pictures so far. Change them with the draw tool, and use the new line it gives you:\n${own.map((v) => `Picture ${v.id}, “${v.title}”, ${v.width} × ${v.height}${photosIn(v.html).length ? ", with a photo" : ""}:\n${v.html}`).join("\n\n")}`);
   }
   if (/\]\(visual:/.test(`${run.request}${c.employees.find((e) => e.id === run.employee)?.draws ? "" : run.draft}`)) parts.push(`A line such as ![Name](visual:1a2b) is a picture a colleague made. The app shows it there. Look at each one with the “see” tool before you judge it or choose. Where the picture belongs in your work, copy its line letter by letter, alone in its own paragraph. Leave out the ones that don't fit the conclusion, and never write such a line yourself.`);
-  if (run.closes) parts.push(FINAL);
+  if (run.closes) {
+    // Somebody who asks twice and gets another answer without a word about it stops believing both.
+    const earlier = c.runs.filter((r) => r.closes && r.id !== run.id && (r.employee === run.employee || leaders(c).includes(run.employee)) && r.status === "done" && r.result && !isPrivate(r) && +now - Date.parse(r.createdAt) < 60 * 86_400_000).slice(0, 3);
+    if (earlier.length) parts.push(`Reports the person got before:\n${earlier.map((r) => `“${r.title}”, ${clock(c.timezone, new Date(r.finishedAt ?? r.createdAt)).day}:\n${cut(r.result!, 1800)}`).join("\n\n")}\n\nIf one of them answered the same question, the person will compare. Judge anew from today's results, and where you now say something else, tell them in one or two sentences what changed or what you see differently now, and why. Take no numbers from there. If none is about the same question, don't mention them.`);
+    parts.push(FINAL);
+  }
   else {
     // What goes to a colleague is material. What gets shortened here is lost for everyone after.
     parts.push(forColleague(c, run) ? `A colleague builds on this, so it's material, not a finished text. Give them everything that matters: each finding with its number, its period, what it compares to and its link, what surprised you, what speaks against the easy conclusion, and what you think it means. Use tables. Leave out introductions and what everybody knows. At most about 1,200 words.`
@@ -197,6 +202,7 @@ First think. Read all the results, and the tests that the result must pass, if t
 - Then one section for each thing that matters, with a heading that says what you found, so somebody who reads only the headings knows the answer. In it: the evidence with its numbers, what they compare to, why it matters, and the best argument against it. Don't use headings that fit any report, such as "Three reasons" or "Risks".
 - One table where the same things are compared on the same measures, with at most six columns, so it can be read on a phone. One measure is worked out in one way in the whole report. Include the measure that decides, and what the numbers mean, not only the numbers. One or two charts where a picture shows what a sentence can't, such as a direction, a gap or an outlier. No chart that only repeats the table.
 - Compare the conclusion with the simplest other choice, such as doing nothing or what most people do. If a well-known candidate or answer is missing, the reader will wonder: say in half a sentence why, or that nobody looked at it.
+- Recommend only what passes your own tests. Never add something weaker to reach a number or to cover a kind: say that there is no good one. If something did best on the measure that decides and still isn't your choice, argue that in a sentence, because the reader will see it in the table.
 - What to do or look at first, in at most three steps, if the reader has to act.
 - What would change the conclusion, with the date when we will know, if there is one.
 - At the end, in a few lines, what nobody could confirm and how much it matters.
