@@ -34,10 +34,10 @@ async function team() {
   o.do({ type: "planApprove", plan: plan().id });
   await o.quiet();
   const c = readCompany(folder.read()), p = c.plans[0], costs = [...c.plans.flatMap((x) => x.costs), ...c.runs.flatMap((r) => r.costs)];
-  save("plan.md", [`# ${p.goal}`, `Aim: ${p.aim}`, ...(p.good ?? []).map((g) => `- ${g}`), p.summary, ...p.lines.map((l) => `## ${l.id}. ${l.title}\n${l.employee}, after ${l.after ?? "nobody"}, ${JSON.stringify(lineState(c, p, l))}\n\n${l.brief}`)].join("\n\n"));
+  save("plan.md", [`# ${p.goal}`, `Aim: ${p.aim}`, ...(p.good ?? []).map((g) => `- ${g}`), p.summary, ...p.lines.map((l) => `## ${l.id}. ${l.title}\n${l.employee}, after ${l.after ?? "nobody"}, ${lineState(c, p, l).is}\n\n${l.brief}`)].join("\n\n"));
   save("runs.md", c.runs.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((r) => [`# ${r.employee}: ${r.title}`, `${r.id}\n${r.kind}, ${r.status}${r.error ? `, ${r.error}` : ""}, US$${r.costs.reduce((s, x) => s + x.usd, 0).toFixed(3)}, ${r.createdAt} to ${r.finishedAt}`, r.activity.map((a) => `- ${JSON.stringify(a).slice(0, 300)}`).join("\n"), r.result ?? ""].join("\n\n")).join("\n\n---\n\n"));
-  const last = p.lines.filter((l) => !p.lines.some((x) => [x.after ?? []].flat().includes(l.id))).map((l) => c.runs.find((r) => r.id === l.run));
-  save("team.md", last.map((r) => r?.result ?? "Nothing.").join("\n\n---\n\n"));
+  const last = p.lines.filter((l) => !p.lines.some((x) => [x.after ?? []].flat().includes(l.id))).map((l) => lineState(c, p, l).run);
+  save("team.md", last.map((r) => r?.result ?? (r?.draft || "Nothing.")).join("\n\n---\n\n"));
   for (const v of c.runs.flatMap((r) => r.visuals ?? [])) save(`visual-${v.id}.html`, pageOf(v));
   console.log(`Team: US$${costs.reduce((s, x) => s + x.usd, 0).toFixed(2)}, ${minutes(from)} minutes, ${c.runs.length} pieces of work, ${c.runs.filter((r) => r.status !== "done").length} not finished.`);
 }
