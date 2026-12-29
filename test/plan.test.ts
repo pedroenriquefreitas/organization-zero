@@ -14,7 +14,7 @@ const day = (n = 0) => new Date(Date.now() + n * 86_400_000).toLocaleDateString(
 const line = (id: string, over: object = {}) => ({ id, title: `Line ${id}`, employee: "nina", job: "daily-matches", brief: `Brief ${id}`, why: "Because", repeats: false, days: [], day: day(), time: "00:00", after: "", ...over });
 function office(t: TestContext, plans: (ask: Ask, n: number) => any, work: (ask: Ask) => any = () => ({})) {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
-  cpSync("examples/stoccer", dir, { recursive: true });
+  cpSync("test/companies/stoccer", dir, { recursive: true });
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const rounds: Ask[] = [], jobs: Ask[] = [], looks: Ask[] = [];
   const o = new Office(dir, async (ask) => {

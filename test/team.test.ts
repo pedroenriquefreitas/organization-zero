@@ -17,7 +17,7 @@ const nowOf = (c: Company): Now => ({ structure: c.structure, coordinator: c.coo
 function stoccer(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  cpSync("examples/stoccer", dir, { recursive: true });
+  cpSync("test/companies/stoccer", dir, { recursive: true });
   const o = new Office(dir, async () => ({ value: { status: "done", work: "Work", decisions: [], handoffs: [], posts: [], needsYes: false }, costUsd: 0 }));
   return { o, dir };
 }

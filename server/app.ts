@@ -39,11 +39,20 @@ async function body(req: IncomingMessage) {
   try { return JSON.parse(text || "{}"); } catch { throw new Refused("The app couldn't read this."); }
 }
 
+/** Puts each example next to the person's companies, once. A folder that is already there is never touched, and a deleted example doesn't come back. */
+function addExamples(companies: string, examples: string) {
+  mkdirSync(companies, { recursive: true });
+  const list = join(companies, ".examples.json");
+  let known: string[] = [];
+  try { const x = JSON.parse(readFileSync(list, "utf8")); if (Array.isArray(x)) known = x; } catch { /* The first start, or a list that can't be read. */ }
+  const fresh = existsSync(examples) ? readdirSync(examples).filter((id) => !known.includes(id) && existsSync(join(examples, id, "company.json"))) : [];
+  if (!fresh.length) return;
+  for (const id of fresh) if (!existsSync(join(companies, id))) cpSync(join(examples, id), join(companies, id), { recursive: true });
+  writeFileSync(list, JSON.stringify([...known, ...fresh]));
+}
+
 export function createApp(o: Options) {
-  if (!existsSync(o.companies) || !readdirSync(o.companies).length) {
-    mkdirSync(o.companies, { recursive: true });
-    if (existsSync(o.examples)) cpSync(o.examples, o.companies, { recursive: true });
-  }
+  addExamples(o.companies, o.examples);
   const addresses = new Addresses(o.addresses);
   const secrets = new Addresses<Record<string, Secret>>(o.secrets);
   const offices = new Map<string, Office>();

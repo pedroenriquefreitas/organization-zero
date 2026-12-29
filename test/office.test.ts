@@ -14,7 +14,7 @@ type Script = (ask: Ask, n: number) => object | Promise<object>;
 /** A copy of Stoccer whose employees follow a script instead of using the AI. */
 function office(t: TestContext, script: Script = () => ({}), costUsd = 0.1, onLook: Script = () => ({})) {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
-  cpSync("examples/stoccer", dir, { recursive: true });
+  cpSync("test/companies/stoccer", dir, { recursive: true });
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const asks: Ask[] = [];
   // The coordinator's last look is counted apart, so it doesn't get mixed up with the work.
@@ -538,7 +538,7 @@ test("people can change the team, but not break it", (t) => {
 
 test("a job that reads the database gets only what is open, and never the web", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
-  cpSync("examples/stoccer", dir, { recursive: true });
+  cpSync("test/companies/stoccer", dir, { recursive: true });
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   let closed = 0, asked: Ask | undefined;
   const o = new Office(dir, async (ask) => {

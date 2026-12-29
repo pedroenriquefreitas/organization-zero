@@ -184,7 +184,7 @@ test("the Agent SDK sees only the tools that are on, needs a plan first, and has
 function stoccer(t: TestContext, brain: (a: Ask) => object = () => ({}), open?: (c: Connection) => Promise<Kit>) {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  cpSync("examples/stoccer", dir, { recursive: true });
+  cpSync("test/companies/stoccer", dir, { recursive: true });
   const asks: Ask[] = [];
   const o = new Office(dir, async (a) => { if (a.schema === lastLookSchema) return { value: { missing: "", work: "", note: "" }, costUsd: 0 }; asks.push(a); return { value: answerOf(brain(a)), costUsd: 0.01 }; }, undefined, open);
   return { o, dir, asks, files: new Folder(dir) };
@@ -243,7 +243,7 @@ test("a request in plain words becomes a team that waits only for what is missin
 test("connecting in the app: the key goes to a private file, and never to the screen or a recording", { timeout: 20000 }, async (t) => {
   const { url: tool } = await pretendTool(t);
   const dir = mkdtempSync(join(tmpdir(), "oz-app-"));
-  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp, api, email }, mail: async () => {} });
+  const app = createApp({ companies: join(dir, "companies"), examples: "test/companies", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp, api, email }, mail: async () => {} });
   await new Promise<void>((ok) => app.listen(0, "127.0.0.1", ok));
   t.after(() => { app.closeAllConnections(); app.close(); rmSync(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}/api/companies/stoccer`;
@@ -340,7 +340,7 @@ test("a report by email: signed in, only to the person, without images or code",
 test("\"Email me this\" goes to the address in Settings, whatever the request says", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "oz-app-"));
   const sent: any[] = [];
-  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools }, mail: async (secret, from, letter) => { sent.push([(secret as any).user, from, letter.to, letter.text]); } });
+  const app = createApp({ companies: join(dir, "companies"), examples: "test/companies", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools }, mail: async (secret, from, letter) => { sent.push([(secret as any).user, from, letter.to, letter.text]); } });
   await new Promise<void>((ok) => app.listen(0, "127.0.0.1", ok));
   t.after(() => { app.closeAllConnections(); app.close(); rmSync(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}/api/companies/stoccer`;
