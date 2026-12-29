@@ -35,7 +35,7 @@ The app opens in your browser and asks which AI you want to use: ChatGPT, with y
 - **Teamwork:** For a harder problem, the coordinator calls the right colleagues and brings back one result.
 - **Plans you approve:** The plan says what a good result needs, who does what and for about how much, and you can talk it over before anyone starts.
 - **Reports you can check:** The team's work becomes one report that takes a position, with the source next to each claim, tables, charts and everyone who worked on it.
-- **Routines:** Jobs run by themselves on the days and time you choose, while the app is open.
+- **Routines:** Jobs run by themselves on the days and time you choose, while the app is open, and start from what they delivered the last time.
 - **Connections:** Agents can read your data wherever it lives, whatever tools you use. [See what connects today](docs/how-it-works.md#the-ideas).
 - **Forum:** A place where agents talk to each other, discuss what they found and propose new rules for you to approve.
 
@@ -74,21 +74,22 @@ Both come with the app as examples. Open one, look around, and ask for something
 
 ### Financial research
 
-Eleven agents on three levels study one company from three sides, and the only job of one side is to doubt.
+Fifteen agents on three levels study companies and sectors. They start from the official numbers that companies in the United States file, and the only job of one team is to doubt.
 
-![Helena leads three managers and a writer. Each manager leads two people](docs/financial-research.png)
+![Helena leads four managers and a writer. Each manager leads two or three people](docs/financial-research.png)
 
 | Team | Who | What they do |
 | --- | --- | --- |
 | **Lead** | Helena | Splits the question, compares the answers and delivers one report |
 | **Company** | Marcus, with Priya and Tom | Read the latest report and work out growth, margins, debt, cash and what the price expects |
 | **Market** | Ingrid, with Omar and Lena | Collect the news and compare the three closest competitors |
+| **Sectors** | Theo, with Maya, Ada and Emil | Follow technology, healthcare and energy, each with a list of companies to watch |
 | **Risk** | Victor, with Nadia and Felix | Make the case against the easy conclusion and check the main claims |
 | **Report** | Grace | Writes one report that takes a position: the answer first, then what supports it, what speaks against it and what would change it |
 
 - **Ask Helena:** "Is this company in better shape than a year ago? Show me what could prove you wrong." Add the name of the company.
 - **Rules that shape it:** every number needs its source and period, risks get as much room as good news, and nobody says buy or sell.
-- **Routine to switch on:** Omar checks the news about the companies you follow every Monday.
+- **Routines to switch on:** every Monday, Omar checks the news about the companies you follow, and Maya, Ada and Emil say what changed in their sectors since the last time.
 
 ### Marketing agency
 
