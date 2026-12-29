@@ -530,7 +530,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 /* A picture an employee made */
 .visual { display: block; margin: 22px 0 26px; } .visual .frame { display: block; position: relative; overflow: hidden; background: #fff; border-radius: 6px; }
 .visual iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
-.visual .under { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; } .visual .under small { display: block; font-size: 13px; opacity: .7; } .visual .under b { display: block; }
+.visual .under { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; } .visual .under small { display: block; font-size: 13px; color: inherit; opacity: .75; } .visual .under b { display: block; }
 .copying .visual .btn { display: none; }
 
 /* Ready-made departments */

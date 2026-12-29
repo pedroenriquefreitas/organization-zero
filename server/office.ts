@@ -13,7 +13,8 @@ import { Folder } from "./folder.ts";
 import { coveredFor, coveredNow } from "./covered.ts";
 import { cleanLines, gapsPrompt, gapsSchema, mayPass, MORE, planPrompt, planSchema } from "./plan.ts";
 import { honest, linksIn } from "../shared/report.ts";
-import { takeVisuals } from "../shared/visual.ts";
+import { takeVisuals, visualLine } from "../shared/visual.ts";
+import { studio, type Studio } from "./studio.ts";
 import { ANY_GOAL, before, closes, isDue, leadsTo, linesOf, lineState, purpose } from "../shared/plan.ts";
 
 /** A problem the person can understand and fix. */
@@ -405,6 +406,7 @@ export class Office {
     const waits = missing(c, run);
     need(!waits.length, `This job needs ${named(c, waits)}. Connect it first, under Connections.`);
     const kits: Kit[] = [];
+    let art: Studio | undefined;
     const ask: Desk["ask"] = async (collection, pipeline) => {
       desk ??= this.openData ? this.openData(c.database!) : Promise.reject(new Refused("No database is connected."));
       return (await desk).ask(collection, pipeline);
@@ -417,6 +419,7 @@ export class Office {
       }
       // Public tools are there for everyone who can use the internet. One that doesn't answer holds nobody up.
       if (!isPrivate(run) && !run.offline && this.openTool) for (const x of openTools(c)) await this.openTool(x).then((k) => kits.push(k), () => {});
+      if (c.employees.find((e) => e.id === run.employee)!.draws) kits.push(art = studio({ folder: this.folder, old: run.visuals ?? [], maxUsd: run.maxCostUsd / 2, signal, say: (text) => { if (!signal.aborted) { run.activity.push({ at: now(), kind: "step", text }); this.save(run); } } }));
       if (signal.aborted) throw new Error("Stopped.");
       const { value, costUsd, searches } = await this.brain({
         ai: run.ai, effort: "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
@@ -436,11 +439,16 @@ export class Office {
       const decisions = (a.decisions ?? []).slice(0, 8).map((d) => ({ ...d, rules: (d.rules ?? []).filter((n) => seen.has(n)) }));
       run.decisions = run.redo ? decisions : [...run.decisions, ...decisions];
       if (a.status !== "question" && !a.work?.trim()) throw new Error("It finished without delivering anything.");
-      return { ...a, handoffs: a.handoffs ?? [], posts: a.posts ?? [] };
+      // Only what is in the work is kept. If its lines were forgotten, the pictures stand below.
+      const drawn = art?.drawn() ?? [], used = drawn.filter((v) => a.work.includes(`(visual:${v.id})`));
+      const keep = used.length || a.status === "question" || /^```visual/m.test(a.work) ? used : drawn;
+      if (keep.length) run.visuals = [...(run.visuals ?? []), ...keep].slice(-24);
+      return { ...a, work: used.length ? a.work : [a.work, ...keep.map(visualLine)].join("\n\n"), handoffs: a.handoffs ?? [], posts: a.posts ?? [] };
     } catch (e) {
       if (e instanceof AgentError && !signal.aborted) run.costs.push({ at: now(), usd: e.costUsd });
       throw e;
     } finally {
+      if (art?.spent()) run.costs.push({ at: now(), usd: art.spent() });
       desk?.then((d) => d.close()).catch(() => {});
       for (const k of kits) k.close().catch(() => {});
     }

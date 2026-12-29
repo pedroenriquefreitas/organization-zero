@@ -15,6 +15,7 @@ import { Addresses, cleanDatabase, type DataSource } from "./database.ts";
 import { Office, ready, Refused } from "./office.ts";
 import { createCompany } from "./onboarding.ts";
 import { findGuide } from "./guide.ts";
+import { typeOf } from "./studio.ts";
 import { promptForOwnAi, readAnswer, suggestTeam, teamSoFar, type Now } from "./team.ts";
 
 const types: Record<string, string> = {
@@ -45,8 +46,9 @@ async function body(req: IncomingMessage) {
 /** The key each AI needs. Keys look alike, so a mistake is caught before it lands at the wrong company. */
 const KEYS = {
   claude: { name: "ANTHROPIC_API_KEY", ok: /^sk-ant-[\w-]{10,}$/, no: "This doesn't look like an Anthropic key. It starts with sk-ant-." },
-  chatgpt: { name: "OPENAI_API_KEY", ok: /^sk-(?!ant-|[0-9a-f]{32}$)[\w-]{20,}$/, no: "This doesn't look like an OpenAI key. It usually starts with sk-proj-." },
-  deepseek: { name: "DEEPSEEK_API_KEY", ok: /^sk-(?!ant-|proj-|svcacct-|admin-)[\w-]{10,}$/, no: "This doesn't look like a DeepSeek key. It starts with sk-." },
+  chatgpt: { name: "OPENAI_API_KEY", ok: /^sk-(?!ant-|or-|[0-9a-f]{32}$)[\w-]{20,}$/, no: "This doesn't look like an OpenAI key. It usually starts with sk-proj-." },
+  deepseek: { name: "DEEPSEEK_API_KEY", ok: /^sk-(?!ant-|or-|proj-|svcacct-|admin-)[\w-]{10,}$/, no: "This doesn't look like a DeepSeek key. It starts with sk-." },
+  photos: { name: "OPENROUTER_API_KEY", ok: /^sk-or-[\w-]{20,}$/, no: "This doesn't look like an OpenRouter key. It starts with sk-or-." },
 };
 
 /** Puts each example next to the person's companies, once. A folder that is already there is never touched, and a deleted example doesn't come back. */
@@ -137,7 +139,7 @@ export function createApp(o: Options) {
         };
         if (area === "key") {
           const key = String(data.key ?? "").trim();
-          const { name, ok, no } = KEYS[data.ai === "deepseek" || data.ai === "chatgpt" ? data.ai as "deepseek" | "chatgpt" : "claude"];
+          const { name, ok, no } = KEYS[Object.hasOwn(KEYS, data.ai) ? data.ai as keyof typeof KEYS : "claude"];
           if (!ok.test(key)) throw new Refused(no);
           const other = existsSync(o.envFile) ? readFileSync(o.envFile, "utf8").split("\n").filter((l) => l.trim() && !l.startsWith(`${name}=`)) : [];
           writeFileSync(o.envFile, [...other, `${name}=${key}`, ""].join("\n"), { mode: 0o600 });
@@ -291,13 +293,19 @@ export function createApp(o: Options) {
             } catch { return { id, name: id, team: [] }; }
           });
           const has = (name: string) => o.practice || !!process.env[name];
-          return send(200, { companies, claude: has("ANTHROPIC_API_KEY"), chatgpt: o.practice || !!chatgptBy(), deepseek: has("DEEPSEEK_API_KEY"), openaiKey: has("OPENAI_API_KEY"), ...signInState(), practice: o.practice });
+          return send(200, { companies, claude: has("ANTHROPIC_API_KEY"), chatgpt: o.practice || !!chatgptBy(), deepseek: has("DEEPSEEK_API_KEY"), openaiKey: has("OPENAI_API_KEY"), photos: has("OPENROUTER_API_KEY"), ...signInState(), practice: o.practice });
         }
         if (area === "companies" && action === undefined) {
           const { folder } = office(id);
           const version = folder.version();
           if (url.searchParams.get("v") === version) return send(200, { same: true });
           return send(200, { version, files: folder.read() });
+        }
+        if (area === "photos") {
+          const photo = ids().includes(id) ? office(id).folder.photo(action ?? "") : undefined;
+          if (!photo) return send(404, { error: "Not found." });
+          res.writeHead(200, { "content-type": typeOf(photo) || "application/octet-stream", "x-content-type-options": "nosniff", "cache-control": "private, max-age=31536000, immutable" });
+          return void res.end(photo);
         }
         return send(404, { error: "Not found." });
       }

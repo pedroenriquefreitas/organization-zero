@@ -1,6 +1,6 @@
 // What an employee gets to work with, whichever AI does the thinking. The limits live here, so no agent has to remember them.
 import { DEPTHS, type Ai, type Depth } from "../shared/model.ts";
-import type { Kit } from "./connections.ts";
+import type { Kit, Shown } from "./connections.ts";
 
 export type Ask = {
   system: string; prompt: string; schema: object; maxCostUsd: number;
@@ -43,17 +43,19 @@ export const WORDS = {
   pipeline: "MongoDB aggregation stages.",
 };
 
-type Said = { text: string; isError?: boolean };
+export type Said = Shown & { isError?: boolean };
 type Uses = { searches: number; pages: number; questions: number; lookups: number };
 /** "free" means that searches have no price of their own. */
-export function openDesk({ web, data, kits, onActivity, onDepth, colleagues }: Ask, free = false) {
+export function openDesk({ web, data, kits: all, onActivity, onDepth, colleagues }: Ask, free = false) {
+  // What the app lends for the work itself, such as the drawing tool, isn't a place to look things up.
+  const kits = all && all.list.some((k) => !k.own) ? { ...all, list: all.list.filter((k) => !k.own) } : undefined;
   const looks = web ?? data ?? kits;
   const used: Uses = { searches: 0, pages: 0, questions: 0, lookups: 0 };
   let allowed: Uses | undefined;
   /** Why this can't happen now, if it can't. */
   const refusal = (kind: keyof Uses) => !allowed ? `Call the "plan" tool first.`
     : used[kind] >= allowed[kind] ? `You used all your ${kind} for this job. Finish with what you have, and say what you couldn't confirm.` : undefined;
-  const attempt = async (what: () => Promise<string>): Promise<Said> => { try { return { text: await what() }; } catch (e) { return { text: e instanceof Error ? e.message : "It didn't work.", isError: true }; } };
+  const attempt = async (what: () => Promise<string | Shown>): Promise<Said> => { try { const x = await what(); return typeof x === "string" ? { text: x } : x; } catch (e) { return { text: e instanceof Error ? e.message : "It didn't work.", isError: true }; } };
   return {
     looks, used, refusal, get allowed() { return allowed; },
     step(step: string): Said { onActivity?.("step", step.trim().slice(0, 200)); return { text: "Go on." }; },
@@ -78,6 +80,7 @@ export function openDesk({ web, data, kits, onActivity, onDepth, colleagues }: A
     },
     /** The app makes the call itself, with the key the agent never sees. */
     async lookup(kit: Kit, name: string, input: Record<string, unknown>): Promise<Said> {
+      if (kit.own) return attempt(() => kit.call(name, input));
       const no = refusal("lookups");
       if (no) return { text: no, isError: true };
       used.lookups++;

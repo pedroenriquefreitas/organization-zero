@@ -2,7 +2,7 @@
 // ask, do what it wants to look up, ask again, until the answer is complete. The limits are the same as for the other AIs.
 import { AIS, type Depth } from "../shared/model.ts";
 import { apiUrl, chatgptBy, planToken, SignInError } from "./chatgpt.ts";
-import { AgentError, openDesk, TOO_EXPENSIVE, WORDS, type Ask, type Brain } from "./desk.ts";
+import { AgentError, openDesk, TOO_EXPENSIVE, WORDS, type Ask, type Brain, type Said } from "./desk.ts";
 
 /** US$ per million tokens for GPT-6.2 Sol, from https://developers.openai.com/api/docs/pricing (December 2026). Each search costs US$0.01 on top. */
 export const OPENAI_PRICES = { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, search: 0.01 };
@@ -90,7 +90,7 @@ export const chatgpt: Brain = async (ask: Ask) => {
   const { looks, used } = desk;
   // The name of a tool is limited to 64 letters.
   const lookups = new Map((kits?.list ?? []).flatMap((kit) => kit.tools.map((t) => ({ kit, t }))).map((x, i) => [`${x.kit.id}_${x.t.name}`.replace(/[^\w-]/g, "_").slice(0, 60) + `_${i}`, x]));
-  const own = [...lookups].map(([name, { t }]) => ({ type: "function", name, description: t.description, strict: false, parameters: { properties: {}, ...t.inputSchema, type: "object" } }));
+  const own = (mine: boolean) => [...lookups].filter(([, { kit }]) => !!kit.own === mine).map(([name, { t }]) => ({ type: "function", name, description: t.description, strict: false, parameters: { properties: {}, ...t.inputSchema, type: "object" } }));
 
   // On a plan nothing is paid, but the same limit keeps a job from using up the week.
   let spent = 0, found = 0;
@@ -107,7 +107,7 @@ export const chatgpt: Brain = async (ask: Ask) => {
       if (worth() >= maxCostUsd) throw new Error(TOO_EXPENSIVE);
       const { allowed } = desk;
       const left = web && allowed && used.searches < allowed.searches ? allowed.searches + allowed.pages - used.searches - used.pages : 0;
-      const tools = [...(looks && !allowed ? [PLAN] : []), ...(looks || offline ? [PROGRESS] : []), ...(allowed && data ? [QUERY] : []), ...(allowed ? own : []), ...(left > 0 ? [{ type: "web_search" }] : [])];
+      const tools = [...(looks && !allowed ? [PLAN] : []), ...(looks || offline ? [PROGRESS] : []), ...(allowed && data ? [QUERY] : []), ...own(true), ...(allowed ? own(false) : []), ...(left > 0 ? [{ type: "web_search" }] : [])];
       const body = {
         model, instructions: system, input, reasoning: { effort }, include: ["reasoning.encrypted_content"], store: false, stream: true,
         text: { format: { type: "json_schema", name: "answer", schema, strict: true } }, ...(tools.length ? { tools } : {}),
@@ -155,14 +155,14 @@ export const chatgpt: Brain = async (ask: Ask) => {
         return { value, costUsd: paid(), searches: used.searches };
       }
       const answers = await Promise.all(calls.map(async ({ name, arguments: raw, call_id }) => {
-        let said: { text: string; isError?: boolean };
+        let said: Said;
         try {
           const a = JSON.parse(raw || "{}"), look = lookups.get(name);
           said = name === "plan" && looks ? desk.plan(String(a.plan), (["quick", "focused", "deep"].includes(a.depth) ? a.depth : "quick") as Depth)
             : name === "progress" ? desk.step(String(a.step)) : name === "query" && data ? await desk.query(String(a.why), String(a.collection), a.pipeline)
               : look ? await desk.lookup(look.kit, look.t.name, a) : { text: "This isn't switched on.", isError: true };
         } catch { said = { text: "The app couldn't read this. Check the form and try once more.", isError: true }; }
-        return { type: "function_call_output", call_id, output: said.isError ? `Error: ${said.text}` : said.text };
+        return { type: "function_call_output", call_id, output: said.isError ? `Error: ${said.text}` : said.images?.length ? [{ type: "input_text", text: said.text }, ...said.images.map((x) => ({ type: "input_image", image_url: `data:${x.type};base64,${x.data}` }))] : said.text };
       }));
       if (signal?.aborted) throw new Error("Stopped.");
       input.push(...items, ...answers);

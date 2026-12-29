@@ -39,6 +39,16 @@ export class Folder {
     writeFileSync(`${full}.tmp`, text);
     renameSync(`${full}.tmp`, full);
   }
+  /** Photos lie next to the texts, and nobody reads them as text. */
+  keepPhoto(id: string, data: Buffer) {
+    if (this.gone) return;
+    mkdirSync(join(this.dir, "photos"), { recursive: true });
+    writeFileSync(join(this.dir, "photos", id), data);
+  }
+  photo(id: string): Buffer | undefined {
+    const file = join(this.dir, "photos", id);
+    return /^[0-9a-f]{8}$/.test(id) && existsSync(file) ? readFileSync(file) : undefined;
+  }
   remove(path: string) {
     if (this.gone) return;
     rmSync(join(this.dir, path), { force: true });

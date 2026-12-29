@@ -1,5 +1,5 @@
 // The only place that talks to the AI: what an employee is told, and the form its answer comes back in.
-import { putBack, VISUALS } from "../shared/visual.ts";
+import { photosIn, VISUALS } from "../shared/visual.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,7 +11,8 @@ import { z } from "zod";
 import { AIS, askerOf, below, bosses, canTalk, clock, DEPTHS, forColleague, FORUM_READ, leaders, reports, rulesFor, type Ai, type Company, type Decision, type Handoff, type Run, type SendBack, type Source } from "../shared/model.ts";
 import { isPrivate, missing, openTools, toolName, toolsOf } from "../shared/connections.ts";
 import { unfounded } from "../shared/report.ts";
-import { AgentError, openDesk, TOO_EXPENSIVE, WORDS, type Ask, type Brain } from "./desk.ts";
+import { AgentError, openDesk, TOO_EXPENSIVE, WORDS, type Ask, type Brain, type Said } from "./desk.ts";
+import { canPhoto } from "./studio.ts";
 import { chatgpt } from "./openai.ts";
 
 export { AgentError, type Ask, type Brain };
@@ -140,7 +141,7 @@ export function promptFor(c: Company, run: Run, now = new Date()) {
   // Whoever does something every week has to know what they said the week before. The last result is their memory.
   const last = c.jobs.find((j) => j.id === run.job)?.schedule && !run.draft ? c.runs.find((r) => r.job === run.job && r.employee === run.employee && r.id !== run.id && r.status === "done" && r.result && !r.trigger.run) : undefined;
   if (last) parts.push(`What you delivered the last time, on ${clock(c.timezone, new Date(last.finishedAt ?? last.createdAt)).day}:\n${cut(last.result!, 9000)}\n\nThe person has read it. Now lead with what changed since then, and what that means. Look up what can have changed, and correct openly what turned out wrong. If you keep a table or a list of things you follow, bring it up to date and deliver it again, because next time you only see this new version. Don't tell again what stays the same.`);
-  if (run.draft) parts.push(`${run.redo ? "Your last version" : "The work so far"}:\n${putBack(run.draft, run.visuals)}`);
+  if (run.draft) parts.push(`${run.redo ? "Your last version" : "The work so far"}:\n${run.draft}`);
   if (run.talk.length) parts.push(`What you and the person said about it:\n${run.talk.map((t) => `${t.by === "you" ? "Person" : "You"}: ${t.text}`).join("\n")}`);
   parts.push(run.trigger.back && run.redo ? `Your colleague needs more from your last version. Keep what is good in it and don't start over. Look up only what is missing, then deliver the complete new version.`
     : run.redo && run.review?.asked && !run.review.answered ? `${name(run.review.by)} coordinates the team, looked at your last version before it goes to the person, and asks:\n${run.review.asked}\n\nKeep what is good and don't start over. Look up only what is missing, then deliver the complete new version, without mentioning this check.`
@@ -163,8 +164,12 @@ export function promptFor(c: Company, run: Run, now = new Date()) {
     parts.push(`Find out early what you can really get. If the sources or the data don't cover everything the job asks for, such as an earlier period to compare with, don't stop there and don't fill the work with what is missing. Change your plan to the most useful answer that what you have allows. For example, with only seven days of data, compare the last day with the days before it, or the first half with the second. Say in one line at the beginning what you compared instead and why, and then draw your conclusions, as sure or unsure as the data allows.`);
     parts.push(`The person follows you live. After the plan, each time you begin a step, call the "progress" tool with one short, concrete sentence, such as "Comparing the kickoff times on two sites". Call it together with the first ${run.uses?.length ? "lookup" : run.data ? "question" : "search or page"} of that step, so it costs no extra time. No more than four in total.`);
   }
-  if (c.employees.find((e) => e.id === run.employee)?.draws) parts.push(VISUALS);
-  if (/\]\(visual:/.test(`${run.request}${run.draft}`)) parts.push(`A line such as ![Name](visual:1a2b) is a picture a colleague made. The app shows it there, and you can't see it. Where the picture belongs in your work, copy its line letter by letter, alone in its own paragraph. Leave out the ones that don't fit the conclusion, and never write such a line yourself.`);
+  if (c.employees.find((e) => e.id === run.employee)?.draws) {
+    const own = (run.visuals ?? []).filter((v) => run.draft?.includes(`(visual:${v.id})`));
+    parts.push(VISUALS(canPhoto()));
+    if (own.length) parts.push(`Your pictures so far. Change them with the draw tool, and use the new line it gives you:\n${own.map((v) => `Picture ${v.id}, “${v.title}”, ${v.width} × ${v.height}${photosIn(v.html).length ? ", with a photo" : ""}:\n${v.html}`).join("\n\n")}`);
+  }
+  if (/\]\(visual:/.test(`${run.request}${c.employees.find((e) => e.id === run.employee)?.draws ? "" : run.draft}`)) parts.push(`A line such as ![Name](visual:1a2b) is a picture a colleague made. The app shows it there, and you can't see it. Where the picture belongs in your work, copy its line letter by letter, alone in its own paragraph. Leave out the ones that don't fit the conclusion, and never write such a line yourself.`);
   if (run.closes) parts.push(FINAL);
   else {
     // What goes to a colleague is material. What gets shortened here is lost for everyone after.
@@ -262,7 +267,7 @@ function deepseek() {
   if (!key) throw new AgentError("Add your DeepSeek key in Settings first.", 0);
   const { model } = AIS.deepseek;
   // Nothing meant for Claude goes along, above all not its key.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC_|DEEPSEEK_|OPENAI_)/.test(k)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC_|DEEPSEEK_|OPENAI_|OPENROUTER_)/.test(k)));
   return {
     env: { ...env, ANTHROPIC_BASE_URL: process.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com/anthropic", ANTHROPIC_AUTH_TOKEN: key,
       ANTHROPIC_DEFAULT_SONNET_MODEL: model, ANTHROPIC_DEFAULT_OPUS_MODEL: model, ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
@@ -295,7 +300,7 @@ export const agent: Brain = async (ask) => {
   let outcome: { value?: any; error?: string } | undefined;
   try {
     const tools = web ? ["WebSearch", "WebFetch"] : [];
-    const say = ({ text, isError = false }: { text: string; isError?: boolean }) => ({ content: [{ type: "text" as const, text }], isError });
+    const say = ({ text, images = [], isError = false }: Said) => ({ content: [{ type: "text" as const, text }, ...images.map((x) => ({ type: "image" as const, data: x.data, mimeType: x.type }))], isError });
     const progress = tool("progress", WORDS.progress, { step: z.string().describe(WORDS.sentence) }, async ({ step }) => say(desk.step(step)), { alwaysLoad: true });
     const plan = tool("plan", WORDS.plan, { plan: z.string().describe(WORDS.sentence), depth: z.enum(["quick", "focused", "deep"]) }, async ({ plan, depth }) => say(desk.plan(plan, depth)), { alwaysLoad: true });
     const question = tool("query", WORDS.query, { why: z.string().describe(WORDS.why), collection: z.string(), pipeline: z.array(z.record(z.string(), z.any())).describe(WORDS.pipeline) },
@@ -334,7 +339,7 @@ export const agent: Brain = async (ask) => {
           return {};
         }] }] } } : {}),
         includePartialMessages: !!onPartial || !!onCost, effort,
-        settingSources: [], strictMcpConfig: true, persistSession: false, maxTurns: free ? 200 : looks ? 35 : 10, maxBudgetUsd: maxCostUsd,
+        settingSources: [], strictMcpConfig: true, persistSession: false, maxTurns: free ? 200 : looks || kits ? 40 : 10, maxBudgetUsd: maxCostUsd,
         cwd: folder, abortController,
         spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
           const p = spawn(command, args, { cwd, env, signal, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });

@@ -10,17 +10,22 @@ import { Refused } from "./office.ts";
 /** What the app keeps in a private file on this computer. */
 export type Secret = { url: string; headers: Record<string, string> } | { host: string; port: number; user: string; password: string };
 /** A connected tool, ready for one job. */
+/** An answer with pictures to look at. */
+export type Shown = { text: string; images?: { data: string; type: string }[] };
 export type Kit = {
   id: string; name: string;
   tools: { name: string; description: string; inputSchema: Record<string, unknown> }[];
-  call: (tool: string, input: Record<string, unknown>) => Promise<string>;
+  call: (tool: string, input: Record<string, unknown>) => Promise<string | Shown>;
   close: () => Promise<void>;
   /** Public, so nothing in it has to be kept from anyone. */ open?: boolean;
+  /** Part of the app, with its own limits. */ own?: boolean;
 };
+/** A connected tool only answers in words. */
+export type TextKit = Omit<Kit, "call"> & { call: (tool: string, input: Record<string, unknown>) => Promise<string> };
 export type ToolSource = {
   /** Connects once, and lists what the tool can look up. */
   look: (secret: Secret, service?: string) => Promise<Lookup[]>;
-  open: (secret: Secret, connection: Connection) => Promise<Kit>;
+  open: (secret: Secret, connection: Connection) => Promise<TextKit>;
 };
 
 const WAIT = 15_000; // To connect.

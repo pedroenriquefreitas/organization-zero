@@ -1,6 +1,5 @@
 // Practice mode: made-up answers instead of the AI. It's free, needs no key, and lets you try every screen.
 import { titleFrom } from "../shared/model.ts";
-import { VISUALS } from "../shared/visual.ts";
 import { trouble, type ToolSource } from "./connections.ts";
 import type { DataSource } from "./database.ts";
 import type { Brain } from "./agent.ts";
@@ -103,7 +102,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     ["step", "Plan (practice): find two facts and leave the rest out"],
     ...(web ? [["search", `${title.toLowerCase()} examples`], ["step", "Practice step: comparing two pages"], ["read", "https://example.com/practice"], ["read", "https://example.org/practice"]] : []),
     ...(data ? [["data", "How many people came each day (practice)", 'matches [{"$group":{"_id":"$day","people":{"$sum":1}}}]']] : []),
-    ...(kits?.list ?? []).map((k) => ["tool", `${k.name}: ${k.tools[0].name.replace(/[_-]/g, " ")}`, '{ "period": "last 7 days" }']),
+    ...(kits?.list ?? []).filter((k) => !k.own).map((k) => ["tool", `${k.name}: ${k.tools[0].name.replace(/[_-]/g, " ")}`, '{ "period": "last 7 days" }']),
     ["step", "Practice step: writing the result"],
   ] as [string, string, string?][]) { onActivity?.(kind as "step", text, detail); await wait(1500); }
   const jobs = [...system.matchAll(/^- ([\w-]+): "(.*)", done by (.*)$/gm)];
@@ -115,7 +114,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
   return { costUsd: 0, value: { ...empty, sendBack: missing ? [{ work: missing, missing: "Practice check: say where the second number came from." }] : [], needsYes: /write|answer/i.test(title),
     covered: web ? `Practice line: two pages about “${title.toLowerCase()}” found. Nothing on last year.` : "",
     sources: web ? [{ title: "Practice page", url: "https://example.com/practice" }, { title: "", url: "https://example.org/practice?day=today" }] : [],
-    work: `# ${title}, practice result\n\n**This is practice work. No AI wrote it.**\n\n${changed ? "This is the new version, after what was asked.\n\n" : ""}In a real run, you'd read the employee's finished work here.\n\n| Item | Note |\n| --- | --- |\n| First | An example line |\n| Second | Another example line |${web ? "\n\nPractice numbers grew in every month [Practice page](https://example.com/practice).\n\n```chart\nbars: Practice visits by month\n| | Leo | Mia |\n| October | 120 | 90 |\n| November | 180 | 140 |\n| December | 260 | 150 |\n```\n\n```chart\nline: Practice share of visits\n| | Search | Friends |\n| Aug | 41% | 22% |\n| Sep | 44% | 25% |\n| Oct | 43% | 31% |\n| Nov | 48% | 33% |\n| Dec | 52% | 38% |\n```" : ""}` + (prompt.includes(VISUALS) ? SAMPLE : ""),
+    work: `# ${title}, practice result\n\n**This is practice work. No AI wrote it.**\n\n${changed ? "This is the new version, after what was asked.\n\n" : ""}In a real run, you'd read the employee's finished work here.\n\n| Item | Note |\n| --- | --- |\n| First | An example line |\n| Second | Another example line |${web ? "\n\nPractice numbers grew in every month [Practice page](https://example.com/practice).\n\n```chart\nbars: Practice visits by month\n| | Leo | Mia |\n| October | 120 | 90 |\n| November | 180 | 140 |\n| December | 260 | 150 |\n```\n\n```chart\nline: Practice share of visits\n| | Search | Friends |\n| Aug | 41% | 22% |\n| Sep | 44% | 25% |\n| Oct | 43% | 31% |\n| Nov | 48% | 33% |\n| Dec | 52% | 38% |\n```" : ""}` + (prompt.includes("You make visuals that people can use as they are") ? SAMPLE : ""),
     decisions: [
       ...(rules[0] ? [{ what: "It left one idea out", why: `The first rule says: ${rules[0].text}`, rules: [rules[0].number] }] : []),
       { what: "It kept the text short", why: "It seemed easier to read this way.", rules: [] },

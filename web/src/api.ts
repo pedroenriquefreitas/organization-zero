@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { readCompany, type Company, type Files } from "../../shared/model.ts";
 
-export type Home = { companies: { id: string; name: string; team: { color: string; shape: string }[] }[]; /** What the team can work with now. */ claude: boolean; chatgpt: boolean; deepseek: boolean;
+export type Home = { companies: { id: string; name: string; team: { color: string; shape: string }[] }[]; /** What the team can work with now. */ claude: boolean; chatgpt: boolean; deepseek: boolean; /** Has a key for photos. */ photos: boolean;
   openaiKey: boolean; /** The sign-in with a ChatGPT plan. "again" means that it ended. */ plan?: "on" | "again"; /** The plan may be used for private tools too. */ planSecret: boolean; practice: boolean };
 
 export async function call<T = any>(path: string, data?: object): Promise<T> {
@@ -32,7 +32,7 @@ export async function* stream<T = any>(path: string, data: object, signal: Abort
 }
 
 export type Office = {
-  c: Company; now: Date; /** Claude or ChatGPT is connected. */ connected?: boolean; /** ChatGPT works on the person's plan, so its work costs no money. */ onPlan?: boolean;
+  c: Company; /** The company's folder. */ id: string; now: Date; /** Claude or ChatGPT is connected. */ connected?: boolean; /** ChatGPT works on the person's plan, so its work costs no money. */ onPlan?: boolean;
   /** Sends an action to the app. Errors appear at the top of the screen. Returns undefined when it fails. */
   act: (action: { type: string; [k: string]: unknown }) => Promise<{ result: any } | undefined>;
   open: (view: string) => void;

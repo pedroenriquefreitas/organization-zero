@@ -32,7 +32,7 @@ export function AiChoice({ value, leads, onChange }: { value: Two; /** Somebody 
   );
 }
 
-const PLACES: Record<"claude" | "chatgpt" | "deepseek", [name: string, start: string]> = { claude: ["Anthropic", "sk-ant-…"], chatgpt: ["OpenAI", "sk-proj-…"], deepseek: ["DeepSeek", "sk-…"] };
+const PLACES: Record<"claude" | "chatgpt" | "deepseek" | "photos", [name: string, start: string]> = { claude: ["Anthropic", "sk-ant-…"], chatgpt: ["OpenAI", "sk-proj-…"], deepseek: ["DeepSeek", "sk-…"], photos: ["OpenRouter", "sk-or-…"] };
 function KeyForm({ ai, has, onSaved }: { ai: keyof typeof PLACES; has: boolean; onSaved: () => void }) {
   const [name, start] = PLACES[ai];
   const [key, setKey] = useState("");
@@ -73,6 +73,9 @@ export function ConnectAi({ home, onChange, onLeave, mix = true }: { home: Home;
       {mix && <section><header><b>DeepSeek</b><small>{home.deepseek ? "Connected with your key" : "Optional"}</small></header>
         <KeyForm ai="deepseek" has={home.deepseek} onSaved={onChange} />
         <p className="soft">Only for the cheaper mix. Create a key on the <Out to="https://platform.deepseek.com">DeepSeek platform</Out> and add a small credit there.</p></section>}
+      {mix && <section><header><b>Photos for visuals</b><small>{home.photos ? "Connected with your key" : "Optional"}</small></header>
+        <KeyForm ai="photos" has={home.photos} onSaved={onChange} />
+        <p className="soft">With this, employees who make visuals can also have photos made by an AI, for a few cents each. Without it they draw. Create a key on <Out to="https://openrouter.ai/settings/keys">OpenRouter</Out>.</p></section>}
       {asking && <Dialog title="Use your ChatGPT plan" onClose={() => setAsking(false)}>
         <p>Your team’s work will count toward the limits of your ChatGPT plan, the same ones you use in ChatGPT itself.</p>
         <ul className="plain">
