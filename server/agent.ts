@@ -11,7 +11,7 @@ import { z } from "zod";
 import { AIS, askerOf, below, bosses, canTalk, clock, DEPTHS, forColleague, FORUM_READ, leaders, reports, rulesFor, type Ai, type Company, type Decision, type Handoff, type Plan, type Run, type SendBack, type Source } from "../shared/model.ts";
 import { isPrivate, missing, openTools, toolName, toolsOf } from "../shared/connections.ts";
 import { unfounded } from "../shared/report.ts";
-import { ANY_GOAL, leadsTo, linesOf } from "../shared/plan.ts";
+import { answersOf, ANY_GOAL, leadsTo, linesOf } from "../shared/plan.ts";
 import { AgentError, closedPage, openDesk, TOO_EXPENSIVE, WORDS, type Ask, type Brain, type Said } from "./desk.ts";
 import { beforeIt } from "./covered.ts";
 import { canPhoto } from "./studio.ts";
@@ -193,7 +193,7 @@ export function promptFor(c: Company, run: Run, now = new Date()) {
     // Somebody who asks twice and gets another answer without a word about it stops believing both.
     const before = beforeIt(c, run);
     if (before) parts.push(`${before}\n\nIf one of them answered the same question, the person will compare. Judge anew from today's results, and where you now say something else, tell them in one or two sentences what changed or what you see differently now, and why: a new fact, a corrected mistake, or another way of measuring. The new report replaces the old one, so nobody should need both. First go through all of them and list for yourself everything serious they found about what you recommend or compare: investigations, lawsuits, people who left, promises to pay, one customer or product that carries everything. An older one may know something that a newer one forgot. Each of these that is still true belongs in the new one too, at least in half a sentence, with its link. Never write that something wasn't looked at, if it was looked at then. Where today's results have a number, theirs counts, and never the old one. Between two old ones, the newer counts. If none is about the same question, don't mention them.`);
-    parts.push(FINAL.replace("WEB", offline ? "" : " Look each one up yourself, on the very page where whoever decides it publishes it, such as their prices, terms, rules or form. Their front page, a directory or another site doesn't count. What the notes are missing for the result, you find too."));
+    parts.push(FINAL.replace("WEB", offline ? "" : " Look each one up yourself, on the very page where whoever decides it publishes it, such as their prices, terms, rules or form. Their front page, a directory or another site doesn't count. If that page doesn't open, look for the same thing at another place that has to know. If nobody has it, make the result so that it doesn't hang on it. A rule of law is said as narrowly as its page says it: for whom, from when, and with its exceptions. What the notes are missing for the result, you find too."));
   }
   else {
     // What goes to a colleague is material. What gets shortened here is lost for everyone after.
@@ -216,7 +216,7 @@ export function wanted(plan: Plan, run: Run) {
   const all = linesOf(plan), line = all.find((l) => l.id === run.trigger.line), routines = all.filter((l) => l.repeats);
   const ends = all.filter((l) => !l.repeats && !all.some((x) => x.id !== l.id && leadsTo(plan, x, l.id)));
   const said = plan.talk.filter((t) => t.by === "you").map((t) => `- ${t.text}`).join("\n");
-  return [plan.goal, ...(said ? [`And about the plan, they said:\n${said}`] : []),
+  return [plan.goal, ...(said ? [`And about the plan, they said:\n${said}`] : []), ...(answersOf(plan) ? [answersOf(plan)] : []),
     // With several results, or a choice the person left to the team, the plan says what this one is.
     ...(line && (ends.length > 1 || plan.goal === ANY_GOAL) ? [`This is one part of it, and yours. Others make the rest:\n${line.title}. ${line.brief}`] : []),
     ...(line?.edited ? [`They also wrote this about the result themselves, and it counts most:\n${line.brief}`] : []), ...(routines.length ? [`Already set up to happen again and again, so leave it out: ${routines.map((l) => l.title).join("; ")}.`] : [])].join("\n\n");

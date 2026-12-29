@@ -362,3 +362,19 @@ test("a finished result can still be changed, and a plan says how long it takes"
   assert.notEqual(after.draft, end.result);
   assert.equal(o.company().runs.filter((r) => r.closes).length, 1, "the same piece of work, with a new version");
 });
+
+test("the plan asks what only the person knows, and everybody hears the answers", async (t) => {
+  const q = (ask: string) => ({ ask, assume: `Usual ${ask}` });
+  const { o, plan, rounds, jobs } = office(t, (_, n) => ({ lines: [line("1"), line("2", { employee: "bia", job: "write-post", after: ["1"] })], questions: n === 1 ? [q("Where?"), q("Since when?"), q("Who?"), q("Too many")] : [q("How many?")] }), () => ({ work: "Work", needsYes: false }));
+  o.do({ type: "plan", goal: "Trip" });
+  await o.quiet();
+  assert.equal(plan().questions!.length, 3);
+  o.do({ type: "planTalk", plan: plan().id, text: "Shorter", answers: ["Porto", "", 7] });
+  await o.quiet();
+  assert.match(rounds[1].prompt, /asked, and answered:\n- Where\? Porto\n[\s\S]*Since when\? Usual[\s\S]*Don't ask any of this again/);
+  assert.deepEqual(plan().questions!.map((x) => [x.ask, x.answer]), [["Where?", "Porto"], ["How many?", undefined]]);
+  o.do({ type: "planApprove", plan: plan().id, answers: ["", " Twelve "] });
+  await o.quiet();
+  assert.equal(jobs.length, 2);
+  for (const j of jobs) assert.match(j.prompt, /- Where\? Porto\n- How many\? Twelve/);
+});

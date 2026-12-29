@@ -554,3 +554,4 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 @media (max-width: 760px) { .stagebar { position: static; justify-content: flex-end; } }
 
 .hello .examples { margin-top: 20px; font-size: 16px; }
+.asks3 { display: grid; gap: 14px; max-width: 720px; margin: 20px 0 4px; } .asks3 h3, .asks3 p { margin: 0; }

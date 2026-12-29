@@ -2,11 +2,11 @@
 import { aiFor, below, clock, DAYS, leaders, needs, planOf, titleFrom, type Company, type Plan, type PlanLine, rulesFor, spentToday } from "../shared/model.ts";
 import { isPrivate, missing, openTools, toolName, toolsOf } from "../shared/connections.ts";
 import { reportsBefore } from "./covered.ts";
-import { ANY_GOAL, lineCost, linesOf, lineState, purpose } from "../shared/plan.ts";
+import { answersOf, ANY_GOAL, lineCost, linesOf, lineState, purpose } from "../shared/plan.ts";
 
 const text = { type: "string" };
 export const planSchema = {
-  type: "object", additionalProperties: false, required: ["aim", "good", "lines", "summary", "reply"], properties: {
+  type: "object", additionalProperties: false, required: ["aim", "good", "lines", "questions", "summary", "reply"], properties: {
     aim: { ...text, description: "What the person will be able to do, decide or use at the end, in one or two sentences. Sharper than they said it, but still what they want." },
     good: { type: "array", items: text, description: "Three to five tests that the result must pass to be worth it, each in one short sentence that can be checked by reading the result." },
     lines: { type: "array", items: { type: "object", additionalProperties: false, required: ["id", "title", "employee", "job", "brief", "why", "repeats", "days", "day", "time", "after"], properties: {
@@ -22,7 +22,11 @@ export const planSchema = {
       time: { ...text, description: "Like 09:00. Only when it repeats, or together with a date. Otherwise empty." },
       after: { type: "array", items: text, description: "The ids of the earlier lines whose results this one needs. It starts when all of them are done, and gets the results. Empty if it needs none. Not for lines that repeat." },
     } } },
-    reply: { ...text, description: "Your message in the conversation below the plan, in one to three short sentences: the answer to what the person just said. With a first plan, only what you left out or aren't sure about, and the one thing about the person that would change the result most, as a question, with what you assume until they answer. Never repeat the summary. If you can't plan without knowing something, ask it here and leave the lines empty." },
+    questions: { type: "array", items: { type: "object", additionalProperties: false, required: ["ask", "assume"], properties: {
+      ask: { ...text, description: "One short question that they can answer from memory in a few words." },
+      assume: { ...text, description: "What the team takes as true if they don't answer, in a few words." },
+    } }, description: "At most three things that only the person knows, and that would change what the result says, costs or recommends if you guessed wrong. Think of somebody who does this for a living: what would they ask before they start? For example where people are, what is there already, what was tried, who decides, or how much time there is. The one that changes most comes first. Never what they already said, what the team can look up, or what they'd like the result to look like. Empty if nothing would really change it." },
+    reply: { ...text, description: "Your message in the conversation below the plan, in one to three short sentences: the answer to what the person just said. With a first plan, only what you left out or aren't sure about, and no questions, because those stand above. Empty if there is nothing to say. Never repeat the summary. If you can't plan without knowing something, ask it here and leave the lines empty." },
     summary: { ...text, description: "The first thing the person reads, and often the only one, so they can say yes from it alone. Tell them how the plan will work, like one short post of at most 280 characters, in your own voice: who starts with what, who builds on it, and what the person has in the end. Plain words, names of people, no list, no greeting." },
   },
 };
@@ -77,6 +81,7 @@ Many goals are a mix, and a small goal needs only one or two lines. Never make a
     `Start from what the team already found. When one thing needs another first, make two lines and connect them with "after". Whoever reads a connected tool or the database can only hand their result to a manager, or to somebody who reads one too. More than eight lines are rarely worth it. Give a line to a manager only when it needs several of their people together.`,
     `The person gets only the results that no other line builds on. Everything else goes to colleagues. So what the person asked for has to be in one of those last results, complete, even if something small, such as a post, could still follow from it: put that into the same line, or let both come out of the work before. A line that repeats never gets the results of other lines, so its brief has to hold all it needs to know, and nobody prepares something for it.`,
     `Every line must end in something the person or a colleague can use. Nothing gets posted or sent by itself, so never promise that. Don't add lines for proofreading or approving, because that always happens. Before the last line starts, you will see everything that came in, and can add a piece of work if something is missing. So plan for the likely case, and not for every case. What already runs as a routine goes on by itself: add it only to change its days or time. Let something repeat only if it's really useful every time, because every line costs money. The company can spend US$${c.dailyLimitUsd.toFixed(2)} a day, and what happens once usually all happens today. US$${left.toFixed(2)} is left now. The last part and its check need about US$1 of that when they join a lot, and a real piece of research about US$0.30. So there is room for about ${Math.max(1, Math.min(8, Math.floor((left - 1) / 0.3)))} lines before the last one. Without the money for the check, the result goes out unchecked, and one good line less is better than that.`,
+    ...(answersOf(plan) ? [`${answersOf(plan)}\nDon't ask any of this again. Let the plan fit the answers.`] : []),
     ...(plan.lines.length ? [`${plan.aim ? `The aim so far: ${plan.aim}\nThe tests so far:\n${(plan.good ?? []).map((g) => `- ${g}`).join("\n")}\n\n` : ""}Your plan so far. The person may have changed it:\n${JSON.stringify(linesOf(plan).map(({ problem, removed, gaps, days, ...l }) => ({ ...l, after: needs(l), days: days.map((d) => DAYS[d]) })))}`,
       ...(plan.lines.some((l) => l.removed) ? [`The person took these out. Don't bring them back unless they ask: ${plan.lines.filter((l) => l.removed).map((l) => l.title).join("; ")}.`] : [])] : []),
     ...(plan.talk.length ? [`What you two said:\n${plan.talk.slice(-12).map((t) => `${t.by === "you" ? "Person" : "You"}: ${t.text}`).join("\n")}\n\nAnswer the last thing the person said, and give the complete plan again. Change only what follows from it. If they only asked something, leave the lines as they are.`] : []),

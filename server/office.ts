@@ -56,6 +56,9 @@ const str = (v: unknown, max = 20000) => (typeof v === "string" ? v.trim().slice
 let counter = 0;
 const stamp = () => `${now().replace(/[:.]/g, "-")}-${(counter++ % 1000).toString().padStart(3, "0")}`;
 
+/** What the person wrote below the questions of a plan, in the same order. */
+const answered = (plan: Plan, answers: unknown): Plan => (Array.isArray(answers) && plan.questions ? { ...plan, questions: plan.questions.map((q, i) => ({ ...q, answer: str(answers[i], 1000) || q.answer })) } : plan);
+
 export class Office {
   readonly folder: Folder;
   private busy = new Map<string, AbortController>(); // Runs being worked on right now.
@@ -198,7 +201,7 @@ export class Office {
       const reply = str(value.reply, 2000);
       // An answer without lines is a question, so what was there stays.
       const good = (Array.isArray(value.good) ? value.good : []).map((g: unknown) => str(g, 300)).filter(Boolean).slice(0, 6);
-      this.savePlan({ ...plan, status: "ready", error: undefined, aim: str(value.aim, 600) || plan.aim, good: good.length ? good : plan.good, summary: str(value.summary, 400) || plan.summary, lines: lines.length ? [...lines, ...plan.lines.filter((l) => l.removed && !lines.some((x) => x.id === l.id))] : plan.lines,
+      this.savePlan({ ...plan, status: "ready", error: undefined, aim: str(value.aim, 600) || plan.aim, good: good.length ? good : plan.good, questions: [...(plan.questions ?? []).filter((q) => q.answer), ...(Array.isArray(value.questions) ? value.questions : []).map((q: any) => ({ ask: str(q?.ask, 300), assume: str(q?.assume, 300) })).filter((q: { ask: string }) => q.ask).slice(0, 3)], summary: str(value.summary, 400) || plan.summary, lines: lines.length ? [...lines, ...plan.lines.filter((l) => l.removed && !lines.some((x) => x.id === l.id))] : plan.lines,
         talk: [...plan.talk, ...(reply ? [{ by: "employee" as const, at: now(), text: reply }] : [])], costs: [...plan.costs, { at: now(), usd: costUsd }] });
     } catch (e) {
       if (stop.signal.aborted) return;
@@ -812,11 +815,11 @@ export class Office {
         this.planning(plan);
         return plan.id;
       }
-      case "planTalk": { const p = this.plan(a.plan); return this.planning({ ...p, talk: [...p.talk, { by: "you", at: now(), text: need(str(a.text, 4000), "Write what should change.") }] }); }
+      case "planTalk": { const p = this.plan(a.plan); return this.planning({ ...answered(p, a.answers), talk: [...p.talk, { by: "you", at: now(), text: need(str(a.text, 4000), "Write what should change.") }] }); }
       case "planAgain": return this.planning(this.plan(a.plan));
       case "planStop": return this.stopPlan(this.plan(a.plan, "working"));
       case "planDrop": return this.savePlan({ ...this.plan(a.plan), status: "dropped" });
-      case "planApprove": return this.approvePlan(this.plan(a.plan));
+      case "planApprove": return this.approvePlan(answered(this.plan(a.plan), a.answers));
       case "planLine": {
         const p = this.plan(a.plan);
         const old = need(p.lines.find((l) => l.id === a.line?.id), "This line isn't in the plan anymore.");

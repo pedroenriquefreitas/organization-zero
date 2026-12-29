@@ -47,6 +47,9 @@ export function Terminal() {
   const box = useRef<HTMLDivElement>(null);
   // It opens by itself when someone starts to work, and stays the way you leave it after that.
   useEffect(() => { if (busy) setShown(true); }, [busy]);
+  // A plan that waits for a yes needs the room.
+  const deciding = !busy && c.plans.some((p) => p.status === "ready");
+  useEffect(() => { if (deciding) setShown(false); }, [deciding]);
   // New lines stay in view, unless you scrolled up to read something older.
   useEffect(() => { if (following && box.current) box.current.scrollTop = box.current.scrollHeight; }, [lines, following, shown]);
   const news = toRead(c);

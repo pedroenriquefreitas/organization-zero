@@ -99,7 +99,13 @@ export const isDue = (c: Company, plan: Plan, line: PlanLine, now: Date) => {
   return s.is === "later" && !s.after && (!line.day || moment(c.timezone, line.day, line.time) <= now);
 };
 /** What each person on the team is told about the whole, so they can judge what matters in their part. */
-export const purpose = (plan: Plan) => (plan.aim ? `What all of this is for: ${plan.aim}${plan.good?.length ? `\nThe result at the end is only good if:\n${plan.good.map((g) => `- ${g}`).join("\n")}` : ""}` : "");
+export const purpose = (plan: Plan) => [aims(plan), answersOf(plan)].filter(Boolean).join("\n\n");
+/** What the person answered before the start, and what is only assumed. */
+export function answersOf(plan: Plan) {
+  const all = plan.questions ?? [], said = all.filter((q) => q.answer), open = all.filter((q) => !q.answer);
+  return [said.length && `The person was asked, and answered:\n${said.map((q) => `- ${q.ask} ${q.answer}`).join("\n")}`, open.length && `They left these open, so this is assumed, and nobody knows if it's true:\n${open.map((q) => `- ${q.ask} ${q.assume}`).join("\n")}`].filter(Boolean).join("\n");
+}
+const aims = (plan: Plan) => (plan.aim ? `What all of this is for: ${plan.aim}${plan.good?.length ? `\nThe result at the end is only good if:\n${plan.good.map((g) => `- ${g}`).join("\n")}` : ""}` : "");
 /** How far a plan is. What repeats has no end, so it doesn't count. */
 export function progress(c: Company, plan: Plan) {
   const once = linesOf(plan).filter((l) => !l.repeats).map((l) => lineState(c, plan, l).is);
