@@ -225,7 +225,7 @@ test("a job waits for its connection, and starts to work when it's there", async
   assert.deepEqual([last.status, last.error, last.costs, asks.length], ["failed", "PostHog: It didn't accept this key.", [], 1], "a broken connection costs nothing");
 });
 
-test("Pedro's request becomes a team that waits only for what is missing", (t) => {
+test("a request in plain words becomes a team that waits only for what is missing", (t) => {
   const { o } = stoccer(t);
   const c = o.company();
   const now = { structure: c.structure, coordinator: c.coordinator, employees: c.employees, jobs: c.jobs, rules: [], connections: [{ id: "our-crm", name: "Our CRM" }] };
