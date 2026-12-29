@@ -46,7 +46,7 @@ export const SERVICES: Service[] = [
       { text: "The key may be deleted. Create a new one for the same service account.", link: "https://console.cloud.google.com/iam-admin/serviceaccounts", when: /grant|jwt|signature|account not found/i },
     ],
   }, {
-    id: "wordpress", name: "WordPress blog", kind: "blog", what: "Put an article you approved on your blog, as a draft or public", also: /^(word ?press|wp|(our |my )?blog)( blog)?$/,
+    id: "wordpress", name: "WordPress blog", kind: "blog", what: "Put finished articles on your blog, as a draft or public", also: /^(word ?press|wp|(our |my )?blog)( blog)?$/,
     extra: { label: "Address of the blog", hint: "The page where it begins, such as https://example.com." },
     steps: [["In WordPress, open Users, then Profile. Under Application Passwords, write any name and add one. It needs a user who can write posts."], ["Copy the password and paste it here, with your user name."]],
     fixes: [

@@ -81,3 +81,24 @@ export function articleOf(text: string): { title: string; about: string; text: s
   const [, about = "", body = rest] = rest.match(/^\s*(?:\*|_)(?![*_\s])([^\n]+?)(?:\*|_)[ \t]*(?:\n|$)([\s\S]*)$/) ?? [];
   return { title: title.replace(/[*_`]/g, "").trim(), about: about.trim(), text: body.trim() };
 }
+
+/** A report in its parts. A long table far down is for looking something up, so it can stay folded: the title is all that shows. */
+export function partsOf(text: string): { title?: string; text: string }[] {
+  const parts: { title?: string; text: string }[] = [];
+  let inside = false, lines: string[] = [];
+  const close = () => { const t = lines.join("\n"); if (t.trim()) parts.push({ text: t }); lines = []; };
+  for (const line of text.split("\n")) {
+    if (/^\s*```/.test(line)) inside = !inside;
+    if (!inside && /^## /.test(line)) close();
+    lines.push(line);
+  }
+  close();
+  const rows = (t: string) => t.replace(/^```[\s\S]*?^```/gm, "").split("\n").filter((l) => /^\s*\|/.test(l)).length;
+  return parts.reduce<{ title?: string; text: string }[]>((all, p, i) => {
+    const heading = p.text.match(/^## +([^\n]+)\n([\s\S]*)$/);
+    // Never the first half, because that's where the answer is.
+    if (heading && i >= parts.length / 2 && rows(p.text) >= 14) return [...all, { title: heading[1].replace(/[*_`#]/g, "").trim(), text: heading[2] }];
+    const last = all.at(-1);
+    return last && !last.title ? [...all.slice(0, -1), { text: `${last.text}\n${p.text}` }] : [...all, p];
+  }, []);
+}

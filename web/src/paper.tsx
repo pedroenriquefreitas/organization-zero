@@ -1,6 +1,7 @@
 // The finished work, the way the person reads it and takes it along: the text, a way to copy it, and who worked on it.
 import { useState } from "react";
 import { headline, siteOf, workOf, type Run } from "../../shared/model.ts";
+import { partsOf } from "../../shared/report.ts";
 import { teamBehind, type Helper } from "../../shared/plan.ts";
 import { useOffice } from "./api.ts";
 import { ToBlog } from "./blog.tsx";
@@ -12,7 +13,7 @@ export function Paper({ run }: { run: Run }) {
   if (!text) return null;
   return (
     <div className="result">
-      <article className="paper" id={`paper-${run.id}`}><Text>{text}</Text></article>
+      <article className="paper" id={`paper-${run.id}`}>{partsOf(text).map((p, i) => (p.title ? <details key={i} className="fold"><summary>{p.title}</summary><Text>{p.text}</Text></details> : <Text key={i}>{p.text}</Text>))}</article>
       {sources.length > 0 && <details className="sources" open={sources.length < 6}><summary>{/\]\(https?:/.test(text) ? `${sources.length} more ${sources.length === 1 ? "page" : "pages"} they used` : sources.length === 1 ? "1 source" : `${sources.length} sources`}</summary>
         <ul>{sources.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.title || siteOf(s.url)}</a>{s.title && !s.title.includes(siteOf(s.url)) && <small>{siteOf(s.url)}</small>}</li>)}</ul></details>}
     </div>
@@ -47,6 +48,8 @@ function Copy({ run }: { run: Run }) {
     if (!paper) return;
     const top = paper.querySelector(".work > :first-child");
     if (top && /^H[1-3]$/.test(top.tagName) && top.nextElementSibling) top.remove();
+    // What is folded away comes along, with its title.
+    for (const fold of paper.querySelectorAll("details.fold")) { const title = document.createElement("h2"); title.textContent = fold.querySelector("summary")!.textContent; fold.querySelector("summary")!.remove(); fold.replaceWith(title, ...fold.childNodes); }
     // A picture made of boxes means nothing elsewhere, so the copy has its numbers.
     for (const chart of paper.querySelectorAll(".chart")) { const title = document.createElement("p"), bold = document.createElement("b"); bold.textContent = chart.querySelector("figcaption")!.textContent; title.append(bold); chart.replaceWith(title, chart.querySelector("table")!); }
     // Only what is on the page has line breaks between its paragraphs, so the copy goes there for a moment.

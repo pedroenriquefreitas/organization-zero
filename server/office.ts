@@ -57,7 +57,7 @@ export class Office {
   private closed = false; // The company was deleted.
   private held = false; // Several pieces of work are being handed out, and nobody starts before the last one.
 
-  constructor(dir: string, private brain: Brain, private openData?: (d: Database) => Promise<Desk>, private openTool?: (c: Connection) => Promise<Kit>) {
+  constructor(dir: string, private brain: Brain, private openData?: (d: Database) => Promise<Desk>, private openTool?: (c: Connection) => Promise<Kit>, /** Puts a finished text on the blog as a draft. */ private toBlog?: (run: Run) => Promise<unknown>) {
     this.folder = new Folder(dir);
     // After a restart nothing is really working, so say so instead of showing it forever.
     for (const run of this.company().runs.filter((r) => r.status === "working")) {
@@ -348,11 +348,14 @@ export class Office {
     const say = (text: string) => { run.activity.push({ at: now(), kind: "step", text, who: lead }); this.save(run); };
     run.draft = answer.work;
     run.redo = run.checked = false;
+    // The check stays inside the money for the day. With too little left it would stop halfway, and cost something for nothing.
+    const left = c.dailyLimitUsd - spentToday(c);
+    if (run.closes && left < CHECK_COST / 2) { run.activity.push({ at: now(), kind: "app", text: "No last check, because today’s money is almost used up" }); this.save(run); return answer; }
     run.checking = lead;
     say(`Taking a last look at the work of ${name(run.employee)}`);
     try {
       // What was read in a private tool never goes to DeepSeek here either.
-      const { value, costUsd } = await this.brain({ ai: ready(aiFor(c, lead, run), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? CHECK_COST : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run)) });
+      const { value, costUsd } = await this.brain({ ai: ready(aiFor(c, lead, run), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? Math.min(CHECK_COST, left) : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run)) });
       if (signal.aborted) return answer;
       this.spent.delete(run.id);
       run.costs.push({ at: now(), usd: costUsd });
@@ -445,6 +448,16 @@ export class Office {
     this.save(run);
   }
 
+  /** For a job whose texts go to the blog by themselves. Material for a colleague never does, and neither does anything from a private tool. */
+  private blogDraft(run: Run) {
+    const c = this.company();
+    if (!this.toBlog || run.published || isPrivate(run) || forColleague(c, run) || !c.jobs.find((j) => j.id === run.job)?.toBlog || !c.connections.some((x) => x.kind === "blog")) return;
+    this.jobsDone.push(this.toBlog(run).catch((e) => {
+      const now_ = this.run(run.id);
+      now_.activity.push({ at: now(), kind: "app", text: `Couldn’t put the draft on your blog: ${e instanceof Error ? e.message : e}` });
+      this.save(now_);
+    }));
+  }
   private finish(run: Run, by: "you" | "employee") {
     run.status = "done";
     run.result = run.draft;
@@ -454,6 +467,7 @@ export class Office {
     const next = this.nextUp(this.company(), run);
     for (const { stopped } of next) if (stopped) run.activity.push({ at: now(), kind: "app", text: stopped });
     this.save(run);
+    this.blogDraft(run);
     // Putting the results together starts before anything else can. Otherwise the next part of a plan would begin with a leader's first note instead of the finished work.
     this.together(() => { for (const { begin } of next) begin?.(); this.wrapUp(run); });
     this.tick();
@@ -896,7 +910,7 @@ export function cleanJob(j: any, employees: { id: string }[]): Omit<Job, "id"> {
     title: str(j.title, 120) || titleFrom(instructions), employee: j.employee, instructions,
     autonomy: ["auto", "review", "always", "prepare", "human"].includes(j.autonomy) ? j.autonomy : "review",
     maxCostUsd: money(j.maxCostUsd ?? 0.5, "The cost limit must be between US$0.01 and US$100."),
-    ...(j.data ? { data: true } : {}), ...(uses.length ? { uses } : {}),
+    ...(j.toBlog && !j.data && !uses.length ? { toBlog: true } : {}), ...(j.data ? { data: true } : {}), ...(uses.length ? { uses } : {}),
     ...(str(j.ask) ? { ask: str(j.ask, 300) } : {}),
     ...(s?.time ? { schedule: { on: !!s.on, time: str(s.time, 5), days: (s.days ?? []).filter((d: unknown) => Number.isInteger(d) && (d as number) >= 0 && (d as number) < 7), ...(str(s.since) ? { since: str(s.since, 40) } : {}), ...(Array.isArray(s.skip) && s.skip.length ? { skip: s.skip.slice(0, 20).map((x: unknown) => str(x, 20)) } : {}) } } : {}),
   };

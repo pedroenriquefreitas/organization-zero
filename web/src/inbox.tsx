@@ -72,7 +72,7 @@ function Done({ handled, left, onNext }: { handled: Handled; left: number; onNex
       <span className="tickmark"><Icon name="check" size={30} /></span>
       <h2>{did}</h2>
       <p>{what}</p>
-      {ready && <><p>{ready.published ? "It’s yours to use now." : "It’s yours to use now. Nobody has posted or sent it."}</p><div className="row"><Take run={ready} /></div></>}
+      {ready && <><p>{ready.published ? (ready.published.live ? "It’s yours to use now." : "It’s on your blog as a draft. Only you can see it until you publish it there.") : "It’s yours to use now. Nobody has posted or sent it."}</p><div className="row"><Take run={ready} /></div></>}
       {did === "Approved" && job && !run.trigger.wrapUp && (job.autonomy === "auto"
         ? <p className="soft">“{job.title}” won’t ask for your yes anymore.</p>
         : handled.run?.waiting?.kind === "review" && <p className="soft">Don’t need to approve this kind of work? <button className="link" onClick={() => act({ type: "saveJob", job: { ...job, autonomy: "auto" } })}>Stop asking me for “{job.title}”</button></p>)}

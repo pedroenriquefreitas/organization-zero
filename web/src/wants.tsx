@@ -1,8 +1,10 @@
 // The person says which results they want, and gets a team that can bring them. Nobody has to think about employees first.
 import { useRef, useState, type ReactNode } from "react";
-import type { Ai, Company } from "../../shared/model.ts";
+import { settle, type Ai, type Company } from "../../shared/model.ts";
+import { withDepartment } from "../../shared/departments.ts";
 import { call, stream, useAbout, useOffice } from "./api.ts";
 import { toApply, type TeamDraft } from "./apply.ts";
+import { Departments, wantsNumbers } from "./departments.tsx";
 import { Crew } from "./draft.tsx";
 import { Dialog, Field } from "./parts.tsx";
 import { Proposing, type SoFar } from "./proposing.tsx";
@@ -104,6 +106,10 @@ export function BuildTeam({ connected, onManual, onClose }: { connected: boolean
       {busy || (!d ? <form onSubmit={(e) => { e.preventDefault(); if (connected) ask(wants); else setOwn(true); }}>
         <Wants value={wants} onText={setWants} connected={connected} onAsk={() => ask(wants)} onOwn={() => setOwn(true)} label={`What should ${c.name} get done?`}
           placeholder="For example: I want more people to hear about us. Three good posts a week, an article every month that shows up on Google, and someone watching what competitors do." />
+        <Departments team={base} onChoose={(x) => {
+          const after = withDepartment(base, x), numbers = wantsNumbers(x) && !c.connections.some((k) => k.id === "sec");
+          setD({ ...after, ...settle(base, after), about: "", why: numbers ? "They work best with “Official company numbers”. It’s free and needs no key: connect it under Connections after you say yes." : "" });
+        }} />
         <button type="button" className="link start" onClick={onManual}>I know who I need. Let me fill it in myself</button>
       </form> : <div className="review">
         {d.why && <p className="lead">{d.why}</p>}

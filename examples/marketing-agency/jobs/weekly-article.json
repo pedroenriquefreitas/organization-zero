@@ -1,0 +1,15 @@
+{
+  "title": "Find a topic and write the article",
+  "employee": "zoe",
+  "instructions": "First find three questions that the client's customers really type into a search, with what shows it. Open the first pages people find today for each one, and choose the question where those pages leave out the most and where you can give a complete answer with facts you can look up. Never choose a topic of an earlier article.\n\nThen write 600 to 900 words that answer it better than those pages. Give the answer in the first lines. Use real names, places, prices and dates with what you checked, and not advice that fits any business. Mention the client once, where it really helps. Begin with the title as a heading, at most 60 letters. Right below it, write the description for search results alone in one line in italics, at most 155 letters.",
+  "autonomy": "always",
+  "toBlog": true,
+  "maxCostUsd": 0.6,
+  "schedule": {
+    "on": false,
+    "days": [
+      2
+    ],
+    "time": "09:00"
+  }
+}

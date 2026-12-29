@@ -76,6 +76,21 @@ export function createApp(o: Options) {
     if (all.some(known)) folder.write("connections.json", all.map((x) => { const s = known(x), at = s && mailAt(s.host); return s ? { ...x, account: s.user, name: at?.name ?? `Email at ${s.user.split("@")[1]}`, ...(at ? { mail: at.id } : {}) } : x; }));
   };
   const publishing = new Set<string>();
+  /** Only a finished text, only on the blog the person connected, and only once. */
+  const toBlog = async (id: string, runId: unknown, { title, about, live }: { title: string; about: string; live: boolean }) => {
+    const c = office(id).company(), run = c.runs.find((r) => r.id === runId), work = run && articleOf(workOf(run).text);
+    if (!run || run.status !== "done" || !work?.text) throw new Refused("Only finished work that you said yes to can go on the blog.");
+    if (run.published || publishing.has(run.id)) throw new Refused("This is already on your blog.");
+    const blog = c.connections.find((x) => x.kind === "blog"), secret = blog && secrets.get(id)?.[blog.id];
+    if (!secret) throw new Refused("Connect your blog first, under Connections.");
+    if (!title) throw new Refused("Give it a title.");
+    publishing.add(run.id);
+    try {
+      const { url } = await o.publish(secret, { title, about, text: work.text, live });
+      office(id).published(run.id, { url, live });
+      return { url };
+    } finally { publishing.delete(run.id); }
+  };
   const office = (id: string) => {
     if (!ids().includes(id)) throw new Refused("This company doesn't exist.");
     if (!offices.has(id)) offices.set(id, new Office(join(o.companies, id), o.brain, (d) => {
@@ -86,7 +101,7 @@ export function createApp(o: Options) {
       const secret = secrets.get(id)?.[x.id];
       if (!secret) throw new Refused(`The key is missing. Connect ${x.name} again under Connections.`);
       return o.tools[x.kind].open(secret, x);
-    }));
+    }, (run) => { const { title, about } = articleOf(workOf(run).text); return toBlog(id, run.id, { title: title || run.title, about, live: false }); }));
     named(id);
     return offices.get(id)!;
   };
@@ -207,19 +222,7 @@ export function createApp(o: Options) {
           return send(200, { to: c.me.email });
         }
         if (area === "companies" && action === "publish") {
-          // Only a finished text, only on the blog the person connected, and only once.
-          const c = office(id).company(), run = c.runs.find((r) => r.id === data.run), work = run && articleOf(workOf(run).text);
-          if (!run || run.status !== "done" || !work?.text) throw new Refused("Only finished work that you said yes to can go on the blog.");
-          if (run.published || publishing.has(run.id)) throw new Refused("This is already on your blog.");
-          const blog = c.connections.find((x) => x.kind === "blog"), secret = blog && secrets.get(id)?.[blog.id], title = str(data.title, 200);
-          if (!secret) throw new Refused("Connect your blog first, under Connections.");
-          if (!title) throw new Refused("Give it a title.");
-          publishing.add(run.id);
-          try {
-            const live = data.live === true, { url } = await o.publish(secret, { title, about: str(data.about, 400), text: work.text, live });
-            office(id).published(run.id, { url, live });
-            return send(200, { url });
-          } finally { publishing.delete(run.id); }
+          return send(200, await toBlog(id, data.run, { title: str(data.title, 200), about: str(data.about, 400), live: data.live === true }));
         }
         if (area === "companies" && action === "connection") {
           const { folder } = office(id);

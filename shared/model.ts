@@ -58,6 +58,8 @@ export type Job = {
   /** The connections it reads, such as "posthog". One that isn't there yet keeps the job waiting. The same as with the database: no web. */
   uses?: string[];
   schedule?: Schedule;
+  /** The finished text goes to the person's blog by itself, always as a draft that only they can see. */
+  toBlog?: boolean;
 };
 export type Rule = {
   number: number; text: string; appliesTo: "everyone" | string[]; by: string;

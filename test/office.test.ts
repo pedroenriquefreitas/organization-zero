@@ -769,3 +769,27 @@ test("whoever does something every week reads what they delivered the last time"
   assert.doesNotMatch(asks[0].prompt, /delivered the last time/);
   assert.match(asks[1].prompt, /What you delivered the last time, on [\d-]+:\nTable number 1/);
 });
+
+test("texts of a job can go to the blog by themselves, only as finished work and never with private data", async (t) => {
+  const { dir, brain } = office(t, () => ({ work: "# Title\n\n*About*\n\nText" })), sent: string[] = [];
+  let works = true;
+  const o = new Office(dir, brain, undefined, undefined, async (run) => { if (!works) throw new Error("The blog didn't answer."); sent.push(run.id); });
+  o.folder.write("connections.json", [{ id: "wordpress", name: "WordPress blog", kind: "blog", tools: [] }]);
+  const job = o.company().jobs.find((j) => j.id === "write-post")!, status = (id: unknown) => o.company().runs.find((r) => r.id === id)!;
+  const id = o.do({ type: "run", job: job.id });
+  await o.quiet(); o.do({ type: "respond", run: id, answer: "approve" }); await o.quiet();
+  assert.deepEqual(sent, [], "off unless the person switched it on");
+  o.do({ type: "saveJob", job: { ...job, toBlog: true } });
+  const two = o.do({ type: "run", job: job.id });
+  await o.quiet();
+  assert.deepEqual(sent, [], "it waits for the yes this job asks for");
+  o.do({ type: "respond", run: two, answer: "approve" }); await o.quiet();
+  assert.deepEqual(sent, [two]);
+  works = false;
+  const three = o.do({ type: "run", job: job.id });
+  await o.quiet(); o.do({ type: "respond", run: three, answer: "approve" }); await o.quiet();
+  assert.match(status(three).activity.at(-1)!.text, /didn't answer/);
+  assert.equal(status(three).status, "done", "the work itself is still there");
+  o.do({ type: "saveJob", job: { ...job, toBlog: true, data: true } });
+  assert.equal(o.company().jobs.find((j) => j.id === job.id)!.toBlog, undefined);
+});

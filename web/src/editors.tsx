@@ -117,6 +117,7 @@ export function JobForm({ value, employees, plans, tools, onSave, onClose, onRem
             onText={(text) => set({ ...j, instructions: text })} />
           <div className="tools">
             <button type="button" className="chip" aria-pressed={s.on} disabled={!!j.ask} onClick={() => routine({ on: !s.on })}><Icon name="clock" /> Routine</button>
+            {(j.toBlog || (tools?.connections.some((x) => x.kind === "blog") && !plans && !uses.length)) && <button type="button" className="chip" aria-pressed={!!j.toBlog} title="When the text is finished, the app saves it on your blog as a draft. Only you can see it until you publish it there." onClick={() => set({ ...j, toBlog: !j.toBlog || undefined })}><Icon name="save" /> Draft on my blog</button>}
             {offered.map((id) => <button type="button" key={id} className="chip" aria-pressed={uses.includes(id)} title={`Reads ${called(id)}`} onClick={() => toggle(id)}><Icon name="data" /> {called(id)}</button>)}
             <select className="chip" aria-label="When it’s ready" value={j.autonomy} onChange={(e) => set({ ...j, autonomy: e.target.value as Autonomy })}>
               {(Object.keys(LEVELS) as Autonomy[]).map((l) => <option key={l} value={l}>{LEVELS[l][0]}</option>)}</select>
