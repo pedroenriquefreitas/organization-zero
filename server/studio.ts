@@ -41,17 +41,17 @@ export async function see(html: string, width: number, height: number, signal?: 
 // ---- Photos
 
 /** One address for the models of many companies. https://openrouter.ai/docs/guides/overview/multimodal/image-generation */
-const PHOTO = { model: "bytedance-seed/seedream-5-5", usd: 0.05 };
+const PHOTO = { model: "openai/gpt-image-2.5-flare", quality: "medium", usd: 0.03 };
 export const canPhoto = () => !!process.env.OPENROUTER_API_KEY;
 const SHAPES = ["1:1", "4:5", "3:4", "9:16", "16:9", "3:2", "2:3"];
 
-export async function makePhoto(what: string, shape: string, signal?: AbortSignal): Promise<{ data: Buffer; type: string; usd: number }> {
-  const model = process.env.OPENROUTER_IMAGE_MODEL || PHOTO.model;
+export async function makePhoto(what: string, shape: string, like: Buffer[] = [], signal?: AbortSignal): Promise<{ data: Buffer; type: string; usd: number }> {
+  const own = process.env.OPENROUTER_IMAGE_MODEL;
   let res: Response;
   try {
     res = await fetch(`${process.env.OPENROUTER_BASE_URL ?? "https://openrouter.ai/api/v1"}/images`, {
       method: "POST", headers: { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({ model, prompt: what, aspect_ratio: SHAPES.includes(shape) ? shape : "1:1", n: 1 }), signal: AbortSignal.any([AbortSignal.timeout(150_000), ...(signal ? [signal] : [])]),
+      body: JSON.stringify({ ...(own ? { model: own } : { model: PHOTO.model, quality: PHOTO.quality }), ...(like.length ? { input_references: like.map((b) => ({ type: "image_url", image_url: { url: dataUrl(b) } })) } : {}), prompt: what, aspect_ratio: SHAPES.includes(shape) ? shape : "1:1", n: 1 }), signal: AbortSignal.any([AbortSignal.timeout(150_000), ...(signal ? [signal] : [])]),
     });
   } catch { throw new Error(signal?.aborted ? "Stopped." : "OpenRouter didn't answer. Go on without a photo, or try once more."); }
   const answer = await res.json().catch(() => ({})) as any;
@@ -72,6 +72,18 @@ export const photosFor = (folder: Folder, v: Visual): Record<string, string> => 
 const text = (description: string) => ({ type: "string", description });
 export type Studio = Kit & { /** What was drawn or changed in this piece of work. */ drawn: () => Visual[]; spent: () => number };
 
+/** For whoever judges pictures and doesn't make any. */
+export function viewer(folder: Folder, visuals: Visual[], signal?: AbortSignal, look = see): Kit {
+  return { id: "studio", name: "Studio", open: true, own: true, tools: [SEE], close: async () => {}, call: (_, input) => seen(folder, visuals, String(input.picture ?? ""), look, signal) };
+}
+const SEE = { name: "see", description: "Shows you a picture from a line such as ![Name](visual:1a2b3c4d), or a photo such as photo:1a2b3c4d.", inputSchema: { type: "object", additionalProperties: false, properties: { picture: text("visual:… or photo:…") }, required: ["picture"] } };
+async function seen(folder: Folder, visuals: Visual[], which: string, look: typeof see, signal?: AbortSignal): Promise<Shown> {
+  const id = which.match(/[0-9a-f]{8}/)?.[0] ?? "", v = visuals.find((x) => x.id === id), photo = folder.photo(id);
+  const png = v ? await look(pageOf(v, photosFor(folder, v)), v.width, v.height, signal) : photo;
+  if (!png) throw new Error(v ? "This computer can't show pictures. Judge by the words around it." : "There is no such picture.");
+  return { text: v ? `${v.title}, ${v.width} × ${v.height}` : `photo:${id}`, images: [{ data: png.toString("base64"), type: typeOf(png) }] };
+}
+
 export function studio(o: { folder: Folder; /** Pictures from before, which can be changed. */ old: Visual[]; maxUsd: number; signal?: AbortSignal; say: (step: string) => void; look?: typeof see }): Studio {
   const drawn = new Map<string, Visual>();
   let drawings = 0, photos = 0, usd = 0;
@@ -91,12 +103,14 @@ export function studio(o: { folder: Folder; /** Pictures from before, which can 
           picture: text("Only to change a picture: its id, the letters after visual: in its line."), name: text("Two to five words that name it."), width: { type: "integer" }, height: { type: "integer" }, html: text("HTML, CSS and SVG of the whole picture."),
           change: { type: "array", description: "Corrections, one after the other. Each “from” has to be in the picture exactly once.", items: { type: "object", additionalProperties: false, properties: { from: { type: "string" }, to: { type: "string" } }, required: ["from", "to"] } },
         } } },
+      SEE,
       ...(canPhoto() ? [{ name: "photo", description: "Has a photo or a painted picture made by an AI, and shows it to you. Then use it in a drawing as <img src=\"photo:ID\">, or as url(photo:ID) in CSS. Each one costs the person a few cents.",
-        inputSchema: { type: "object", additionalProperties: false, properties: { what: text("What it shows, in English, as you would brief a photographer: subject, moment, place, light, angle, distance, colors, mood, and which part stays empty for the text. Always say that there is no text and no logo in it."), shape: { type: "string", enum: SHAPES } }, required: ["what", "shape"] } }] : []),
+        inputSchema: { type: "object", additionalProperties: false, properties: { what: text("What it shows, in English, as you would brief a photographer: subject, moment, place, light, angle, distance, colors, mood, and which part stays empty for the text. Always say that there is no text and no logo in it."), shape: { type: "string", enum: SHAPES }, like: { type: "array", items: { type: "string" }, description: "Up to four photos to stay close to, such as photo:1a2b3c4d. Use the company's own ones to show its real product in a new scene, and say in the text what has to stay exactly as it is." } }, required: ["what", "shape"] } }] : []),
     ],
     drawn: () => [...drawn.values()], spent: () => usd,
     close: async () => {},
     async call(tool, input) {
+      if (tool === "see") return seen(o.folder, [...drawn.values(), ...o.old], String(input.picture ?? ""), o.look ?? see, o.signal);
       if (tool === "photo") {
         if (!canPhoto()) throw new Error("Photos aren't connected.");
         if (photos >= PHOTOS || usd >= o.maxUsd) throw new Error("That were all the photos for this job. Work with the ones you have.");
@@ -104,7 +118,7 @@ export function studio(o: { folder: Folder; /** Pictures from before, which can 
         const what = String(input.what ?? "").trim().slice(0, 3000);
         if (!what) throw new Error("Say what the photo shows.");
         o.say(`Having a photo made: ${what.split(/[.\n]/)[0].slice(0, 140)}`);
-        const made = await makePhoto(what, String(input.shape), o.signal);
+        const made = await makePhoto(what, String(input.shape), (Array.isArray(input.like) ? input.like : []).slice(0, 4).flatMap((x) => o.folder.photo(String(x).replace("photo:", "")) ?? []), o.signal);
         usd += made.usd;
         const id = newId();
         o.folder.keepPhoto(id, made.data);

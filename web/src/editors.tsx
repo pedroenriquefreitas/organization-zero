@@ -15,7 +15,7 @@ export const newJob = (employee: string): Job => ({ id: "", title: "", employee,
 /** The text about the company that every employee gets. */
 export type About = { name: string; text: string; onSave: (text: string) => Promise<unknown> | void };
 /** A button that opens the text about the company, to read and change it. */
-export function AboutButton({ about, className = "link", children }: { about: About; className?: string; children: ReactNode }) {
+export function AboutButton({ about, more, className = "link", children }: { about: About; /** What stands below the text. */ more?: ReactNode; className?: string; children: ReactNode }) {
   const [text, setText] = useState<string>();
   const close = () => setText(undefined);
   return (
@@ -29,6 +29,7 @@ export function AboutButton({ about, className = "link", children }: { about: Ab
               placeholder={"What the company does, and for whom.\nWhat you sell or offer, and how it works.\nWho your customers are, and what they care about.\nWhat makes you different.\nHow you talk, and words you never use.\nWhat you want to reach this year."} /></Field>
           <div className="row"><button className="btn main">Save</button><button type="button" className="btn" onClick={close}>Cancel</button><span className="soft">Used from the next job on</span></div>
         </form>
+        {more}
       </Dialog>, document.body)}
     </>
   );

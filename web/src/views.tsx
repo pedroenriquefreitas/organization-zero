@@ -1,6 +1,7 @@
 // The screens of a company.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { askerOf, atWork, costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, toRead, type Employee, type Job, type Rule, type Run, type Structure, usualCost, wayDown } from "../../shared/model.ts";
+import { Pictures } from "./pictures.tsx";
 import { useAbout, call, useOffice, type Home } from "./api.ts";
 import { Kind, OrgChart, STRUCTURES } from "./chart.tsx";
 import { missing, toolName } from "../../shared/connections.ts";
@@ -118,7 +119,7 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
         <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2><Kind key={e.id} team={c} id={e.id} size={20} />{e.name}</h2><p className="soft">{e.role}{e.leads && !/manager/i.test(e.role) ? ", manager" : ""}</p></div>
           <button className="link" onClick={() => setEdit({ employee: e })}>Edit</button></div>
         <p className="bio">{e.instructions}</p>
-        <p className="soft note">Knows everything in <AboutButton about={about}>About {c.name}</AboutButton>{e.offline && ". Can’t use the internet"}</p>
+        <p className="soft note">Knows everything in <AboutButton about={about} more={<Pictures />}>About {c.name}</AboutButton>{e.offline && ". Can’t use the internet"}</p>
         {leading && <Manages key={e.id} e={e} onPlan={(job) => setEdit({ job })} />}
         {(!leading || jobs.length > 0) && <h3>{leading ? "Jobs to give away" : "Jobs"}</h3>}
         {leading && jobs.length > 0 && <p className="soft">These are from before. Choose “Edit” and give each one to an employee. Until then they still work.</p>}
@@ -354,7 +355,7 @@ export function Settings({ id, home, onKey }: { id: string; home: Home; onKey: (
       <h2>Settings</h2>
       <form onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "saveCompany", changes: s })) setSaved(true); }}>
         <Field label="Company name"><input required value={s.name} onChange={(e) => change({ name: e.target.value })} /></Field>
-        <div className="field"><span>What every employee should know</span><AboutButton about={about} className="knows"><span><b>About {c.name}</b><small>{about.text}</small></span><em>Read or edit</em></AboutButton></div>
+        <div className="field"><span>What every employee should know</span><AboutButton about={about} more={<Pictures />} className="knows"><span><b>About {c.name}</b><small>{about.text}</small></span><em>Read or edit</em></AboutButton></div>
         <Field label="Language they write in"><input value={s.language} onChange={(e) => change({ language: e.target.value })} /></Field>
         <Field label="Most to spend in a day (US$)" hint="No work starts if it could pass this limit. Costs are estimates, so also set a limit where you created the key."><input type="number" min={0.1} max={100} step={0.1} required value={s.dailyLimitUsd} onChange={(e) => change({ dailyLimitUsd: +e.target.value })} /></Field>
         <Choice label="When an employee’s message could be a rule" value={s.approveRules ? "ask" : "auto"} onChange={(v) => change({ approveRules: v === "ask" })}

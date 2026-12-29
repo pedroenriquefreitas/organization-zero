@@ -44,11 +44,12 @@ test("a designer draws, looks, corrects, and gets photos within the limit", asyn
   await new Promise<void>((ok) => shop.listen(0, "127.0.0.1", ok));
   t.after(() => { process.env = before; shop.close(); });
   delete process.env.OPENROUTER_API_KEY;
-  assert.deepEqual(studio({ folder: place(t), old: [], maxUsd: 1, say: () => {} }).tools.map((x) => x.name), ["draw"], "without a key nobody is offered a photo");
+  assert.deepEqual(studio({ folder: place(t), old: [], maxUsd: 1, say: () => {} }).tools.map((x) => x.name), ["draw", "see"], "without a key nobody is offered a photo");
   process.env.OPENROUTER_API_KEY = "sk-or-test"; process.env.OPENROUTER_BASE_URL = `http://127.0.0.1:${(shop.address() as AddressInfo).port}/api/v1`;
   const seen: string[] = [], said: string[] = [], folder = place(t);
   const s = studio({ folder, old: [{ id: "00000001", title: "Old", width: 500, height: 500, html: "<p>old</p>" }], maxUsd: 0.07, say: (x) => said.push(x), look: async (html) => { seen.push(html); return PNG; } });
   const photo = answer(await s.call("photo", { what: "Bread at dawn. No text.", shape: "4:5" }));
+  assert.deepEqual([asked[0].model, asked[0].input_references], ["openai/gpt-image-2.5-flare", undefined]);
   assert.equal(photo.images?.length, 1);
   assert.deepEqual([asked[0].url, asked[0].key, asked[0].aspect_ratio], ["/api/v1/images", "Bearer sk-or-test", "4:5"]);
   const id = photo.text.match(/photo:([0-9a-f]{8})/)![1];
@@ -60,10 +61,13 @@ test("a designer draws, looks, corrects, and gets photos within the limit", asyn
   await assert.rejects(s.call("draw", { picture: pic, change: [{ from: "nowhere", to: "x" }] }), /0 times/);
   await s.call("draw", { picture: "visual:00000001", change: [{ from: "old", to: "new" }] });
   assert.deepEqual(s.drawn().map((v) => [v.id === pic, v.id === "00000001", v.html.replace(id, "ID")]), [[true, false, `<img src="photo:ID"><h1>Earlier $&</h1>`], [false, false, "<p>new</p>"]], "an older picture stays as it was");
-  await s.call("photo", { what: "One more", shape: "odd" });
+  await s.call("photo", { what: "One more", shape: "odd", like: [`photo:${id}`, "photo:99999999"] });
+  assert.match(asked[1].input_references.map((x: any) => x.image_url.url).join(), /^data:image\/png;base64,[^,]+$/);
   assert.equal(asked[1].aspect_ratio, "1:1");
   await assert.rejects(s.call("photo", { what: "Too many", shape: "1:1" }), /all the photos/);
   assert.equal(Math.round(s.spent() * 100), 8);
+  assert.equal(answer(await s.call("see", { picture: `visual:${pic}` })).images?.length, 1);
+  await assert.rejects(s.call("see", { picture: "visual:12345678" }), /no such picture/);
   assert.deepEqual(said.slice(0, 3), ["Having a photo made: Bread at dawn", "Drawing “Dawn”", "Changing “Dawn”"]);
   assert.equal(folder.photo("../../etc"), undefined);
 });

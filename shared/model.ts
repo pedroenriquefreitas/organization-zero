@@ -149,7 +149,9 @@ export type Settings = {
 };
 /** The person, and how a report reaches them: from one of the connected inboxes, or in their own email app. */
 export type Me = { email: string; /** The id of an inbox, or "app". */ from: string };
-export type Company = Settings & { me?: Me; /** Routines the person deleted, newest first. */ oldRoutines: OldRoutine[]; about: string; database?: Database; connections: Connection[]; /** Saved instructions for connecting other tools. */ guides: Guide[]; employees: Employee[]; jobs: Job[]; rules: Rule[]; posts: Post[]; runs: Run[]; /** Newest first. */ plans: Plan[] };
+/** A photo or a logo the person gave their employees. The file lies in photos/. */
+export type Picture = { id: string; name: string; width: number; height: number };
+export type Company = Settings & { me?: Me; pictures: Picture[]; /** Routines the person deleted, newest first. */ oldRoutines: OldRoutine[]; about: string; database?: Database; connections: Connection[]; /** Saved instructions for connecting other tools. */ guides: Guide[]; employees: Employee[]; jobs: Job[]; rules: Rule[]; posts: Post[]; runs: Run[]; /** Newest first. */ plans: Plan[] };
 
 export const COLORS = ["green", "coral", "blue", "violet", "yellow", "pink"];
 export const SHAPES = ["box", "bubble", "round", "star", "hex", "heart"];
@@ -208,6 +210,7 @@ export function readCompany(files: Files): Company {
     ...read("company.json", (t) => JSON.parse(t) as { name: string }),
     about: files["about.md"] ?? "",
     oldRoutines: files["routines.json"] ? read("routines.json", (t) => JSON.parse(t) as OldRoutine[]) : [],
+    pictures: files["pictures.json"] ? read("pictures.json", (t) => JSON.parse(t) as Picture[]) : [],
     ...(files["you.json"] ? { me: read("you.json", (t) => JSON.parse(t) as Me) } : {}),
     ...(files["database.json"] ? { database: read("database.json", (t) => JSON.parse(t) as Database) } : {}),
     connections: files["connections.json"] ? read("connections.json", (t) => JSON.parse(t) as Connection[]) : [],

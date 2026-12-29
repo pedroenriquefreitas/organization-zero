@@ -5,7 +5,7 @@ import type { Files } from "../shared/model.ts";
 
 const FOLDERS = ["employees", "jobs", "rules", "forum", "runs", "plans"];
 const KEEP_RUNS = 200;
-const FILES = ["company.json", "about.md", "database.json", "connections.json", "guides.json", "you.json", "routines.json"];
+const FILES = ["company.json", "about.md", "database.json", "connections.json", "guides.json", "you.json", "routines.json", "pictures.json"];
 
 export class Folder {
   constructor(readonly dir: string) {}

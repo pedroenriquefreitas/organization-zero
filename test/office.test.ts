@@ -793,3 +793,29 @@ test("texts of a job can go to the blog by themselves, only as finished work and
   o.do({ type: "saveJob", job: { ...job, toBlog: true, data: true } });
   assert.equal(o.company().jobs.find((j) => j.id === job.id)!.toBlog, undefined);
 });
+test("a designer gets the company's photos, and the coordinator looks at the picture and sends it back once", async (t) => {
+  const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const lines: string[] = [];
+  const { o, run, asks, looks } = office(t, async (ask, n) => {
+    const kit = ask.kits!.list.find((k) => k.own)!;
+    const before = n > 1 ? { picture: lines[0].match(/visual:(\w+)/)![1], change: [{ from: "One", to: "Two" }] } : { name: "Ad", width: 200, height: 200, html: "<p>One</p>" };
+    const said = await kit.call("draw", before) as { text: string };
+    lines.push(said.text.match(/!\[.*\)/)![0]);
+    return { work: n > 1 ? `New\n\n${lines[1]}` : "I forgot the line" };
+  }, 0.1, (ask) => { assert.deepEqual(ask.kits?.list.map((k) => k.tools.map((x) => x.name)), [["see"]]); return { missing: "The letters touch" }; });
+  const id = o.do({ type: "picture", name: "Logo", data: PNG, width: 1, height: 1 }) as string;
+  assert.throws(() => o.do({ type: "picture", name: "x", data: "bm8=", width: 1, height: 1 }), /isn't a picture/);
+  const bia = o.company().employees.find((e) => e.id === "bia")!;
+  o.folder.write("employees/bia.md", `---\nname: Bia\nrole: ${bia.role}\nvisuals: on\n---\nDraws`);
+  const job = o.company().jobs.find((j) => j.employee === "bia")!.id, r = o.do({ type: "run", job });
+  await o.quiet();
+  assert.match(asks[0].prompt, new RegExp(`photo:${id}, “Logo”, 1 × 1`));
+  assert.match(looks[0].prompt, /strict art director/);
+  assert.match(asks[1].prompt, /Picture \w{8}, “Ad”, 200 × 200:\n<p>One<\/p>/);
+  assert.deepEqual(run(r).visuals?.map((v) => v.html), ["<p>One</p>", "<p>Two</p>"], "a forgotten line doesn't lose the picture, and the first version stays");
+  assert.equal(run(r).draft, `New\n\n${lines[1]}`);
+  o.do({ type: "pictureName", id, name: "Our logo" });
+  assert.equal(o.company().pictures[0].name, "Our logo");
+  o.do({ type: "pictureOut", id });
+  assert.deepEqual([o.company().pictures.length, !!o.folder.photo(id)], [0, true], "a finished ad may still use it");
+});

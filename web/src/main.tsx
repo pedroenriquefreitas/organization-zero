@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { aiFor, AIS, inbox, spentToday, toRead, type Company } from "../../shared/model.ts";
 import { call, OfficeContext, useAbout, useCompany, useNow, type Home, type Office } from "./api.ts";
 import { AboutButton } from "./editors.tsx";
+import { Pictures } from "./pictures.tsx";
 import { StopFirst } from "./managers.tsx";
 import { Picker } from "./picker.tsx";
 import { isConnected, PlanHello } from "./ai.tsx";
@@ -100,7 +101,7 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
     </>
   );
 }
-const AboutHere = () => <AboutButton about={useAbout()}>About the company</AboutButton>;
+const AboutHere = () => <AboutButton about={useAbout()} more={<Pictures />}>About the company</AboutButton>;
 /** Messages must sit above an open dialog, which the browser always draws on top. */
 function Dock({ children }: { children: React.ReactNode }) {
   const ref = useCallback((el: HTMLDivElement | null) => { if (el) { el.hidePopover?.(); el.showPopover?.(); } }, [children]);
