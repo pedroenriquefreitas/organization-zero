@@ -4,7 +4,7 @@
 
 Many agent teams are made for writing software. This one is for the rest of the work: researching a company, running a marketing team, answering customers, or explaining the numbers every Monday.
 
-You build it like a company. Draw the org chart, give the team a goal, and see what each agent did, why, and what it cost. Then move people around, ask again, and find the structure that works best.
+You build it like a company. Say what you want done, meet your team, approve the plan and read the result. You see what each agent did, why, and what it cost. Then move people around, ask again, and find the structure that works best.
 
 ![An org chart with a coordinator, a manager and four employees](docs/team.png)
 
