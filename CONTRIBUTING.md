@@ -20,7 +20,7 @@ Two tests are skipped by default. One needs a real MongoDB, and the comment abov
 | `server/` | The app on your computer: files, agents, plans, connections and limits |
 | `web/` | The screens |
 | `shared/` | What both use: what a company is made of, and the list of tools |
-| `examples/` | The company people see first |
+| `examples/` | The companies that come with the app |
 | `test/` | The tests |
 
 ## What fits
@@ -32,3 +32,14 @@ Two tests are skipped by default. One needs a real MongoDB, and the comment abov
 - **Tests never call a real AI**, and never contain real keys, addresses or customer data.
 
 To add a tool that has an MCP address, start in `shared/connections.ts`. For one that only has a normal API, see `server/api.ts`.
+
+## Add another AI
+
+Claude and DeepSeek are built in. The easiest to add is a service with an address that understands Claude's API, the way DeepSeek does. For any other, put a gateway that translates in between. Follow what is there for `deepseek`:
+
+1. **`shared/model.ts`**: add its name and model to `Ai` and `AIS`. In `aiFor`, decide if it may read work from private tools.
+2. **`server/agent.ts`**: copy `deepseek()` with the new address, key and prices, and use it in `agent` where `deepseek()` is used. The prices matter, because the cost limits depend on them.
+3. **`server/app.ts`** and **`ready` in `server/office.ts`**: accept and save its key, and say what happens when there is none.
+4. **`web/src/views.tsx`**: add it to the choices in Settings, with a field for its key.
+
+Then search the code for `deepseek` to find the smaller places, such as error messages.

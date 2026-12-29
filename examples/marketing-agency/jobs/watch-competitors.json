@@ -1,0 +1,14 @@
+{
+  "title": "Watch the competitors",
+  "employee": "ben",
+  "instructions": "Look at what three similar businesses published lately. Say what seems to work, and name one thing none of them does.",
+  "autonomy": "auto",
+  "maxCostUsd": 0.4,
+  "schedule": {
+    "on": false,
+    "days": [
+      1
+    ],
+    "time": "09:00"
+  }
+}

@@ -39,7 +39,7 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 | `rules/*.json` | One numbered rule per file |
 | `runs/`, `forum/` | The work done and the messages |
 
-`examples/stoccer` is only an example, to look around in: a small team for Stoccer, a fantasy football game. Create your own company next to it. After that, you can delete the folder `companies/stoccer`. Your own companies stay on your computer and are not part of this repository.
+The folder `examples` holds three companies to look around in: a financial research desk, a marketing agency, and a small team for Stoccer, a fantasy football game. They are copied to `companies` the first time you start the app. Create your own company next to them. After that, you can delete the folders of the examples. Your own companies stay on your computer and are not part of this repository.
 
 ## Limits that protect you
 

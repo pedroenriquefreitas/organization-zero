@@ -1,0 +1,9 @@
+{
+  "name": "Marketing agency (example)",
+  "timezone": "UTC",
+  "language": "English",
+  "structure": "coordinator",
+  "approveRules": true,
+  "coordinator": "nora",
+  "dailyLimitUsd": 4
+}

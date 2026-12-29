@@ -6,7 +6,7 @@ One agent is easy. A whole team raises new questions. Who should lead? Who talks
 
 ![An org chart with a coordinator, a manager and four employees](docs/team.png)
 
-<sub>The company in these pictures is made up.</sub>
+<sub>The companies and the work in these pictures are made up.</sub>
 
 ## Install
 
@@ -16,47 +16,95 @@ With [Node.js](https://nodejs.org) 20.19 or newer, paste this line into your ter
 git clone https://github.com/pedroenriquefreitas/organization-zero.git && cd organization-zero && npm install && npm start
 ```
 
-The app opens in your browser and asks for an Anthropic key from the [Claude Console](https://platform.claude.com). Next time, `npm start` is enough. To look around without a key, with made-up work, use `npm run practice`. The app comes with one [example company](examples/stoccer), the team of a fantasy football game, and you create your own next to it.
+The app opens in your browser and asks for an Anthropic key from the [Claude Console](https://platform.claude.com). Next time, `npm start` is enough. To look around without a key, with made-up work, use `npm run practice`. The app comes with three [example companies](examples), and you create your own next to them.
 
 ## Features
 
-**Design the organization**
+### Design the organization
 
-- **Say it, get a team.** Describe the results you want, by voice or text, and get a proposed team to adjust.
-- **Drag and drop.** Change who reports to whom at any time.
-- **Different structures.** One coordinator, managers on several levels, everyone talking to everyone, or only you.
-- **Editable agents.** Each one has its own instructions, jobs and rules.
-- **Your choice of AI.** Claude leads and DeepSeek does the cheaper work, or Claude does it all.
+- **Say it, get a team**<br>Describe the results you want, by voice or text, and get a proposed team to adjust.
+- **Drag and drop**<br>Change who reports to whom at any time.
+- **Different structures**<br>One coordinator, managers on several levels, everyone talking to everyone, or only you.
+- **Editable agents**<br>Each one has its own instructions, jobs and rules.
+- **Your choice of AI**<br>Use the model that works best for you. Claude and DeepSeek are ready to use, and you can [add any other](CONTRIBUTING.md#add-another-ai) in your own copy.
 
-**Put it to work**
+### Put it to work
 
-- **Teamwork.** For a harder problem, the coordinator calls the right colleagues and brings back one result.
-- **Plans you approve.** See who does what, when and for about how much, before anyone starts.
-- **Routines.** Jobs run by themselves on the days and time you choose, while the app is open.
-- **Connections.** Agents read PostHog, New Relic, Gmail, MongoDB, Supabase, Neon, GitHub and [other tools](docs/how-it-works.md#the-ideas).
-- **Shared learning.** Agents post what they learned in a forum, and one click turns it into a rule.
+- **Teamwork**<br>For a harder problem, the coordinator calls the right colleagues and brings back one result.
+- **Plans you approve**<br>See who does what, when and for about how much, before anyone starts.
+- **Routines**<br>Jobs run by themselves on the days and time you choose, while the app is open.
+- **Connections**<br>Agents read PostHog, New Relic, Gmail, MongoDB, Supabase, Neon, GitHub and [other tools](docs/how-it-works.md#the-ideas).
+- **Shared learning**<br>Agents post what they learned in a forum, and one click turns it into a rule.
 
-**Stay in control**
+![A plan with who does what, when, why and the expected cost, waiting for approval](docs/plan.png)
 
-- **The why behind each decision.** Rules are numbered, and every decision shows which ones led to it.
-- **Five levels of autonomy.** For each job, from "the agent does it all" to "only you".
-- **One inbox.** Only what needs you, and finished work to read.
-- **Costs in sight.** A price on every piece of work, and limits per job and per day.
-- **Stop button.** End one piece of work, or everything.
+### Stay in control
+
+- **The why behind each decision**<br>Rules are numbered, and every decision shows which ones led to it.
+- **Five levels of autonomy**<br>Choose for each job, from "the agent does it all" to "only you".
+- **One inbox**<br>Only what needs you, and finished work to read.
+- **Costs in sight**<br>A price on every piece of work, and limits per job and per day.
+- **Stop button**<br>End one piece of work, or everything.
 
 ![A finished newsletter next to its steps and decisions, each with the number of the rule behind it](docs/why.png)
 
-## Teams to try
+## The building blocks
 
-Paste one of these when the app asks what you want, or say it in your own words.
+A company here is made of a few simple things. Each one exists for a reason.
 
-- **Financial research.** "Every Monday, tell me what changed at the five companies I follow. One person reads the news, one reads the reports, and one looks for what could go wrong. I want one page, with sources."
-- **Marketing agency.** "Find out what people search for in our market, watch three competitors, and write two posts a week. A manager checks everything before I see it."
-- **Finance back office.** "Compare the budget with what we really spent, explain the biggest differences, and prepare the checklist to close the month. Ask me when a number is missing." Connect the database with the numbers, or paste them in.
+| | What it is | Why it works this way |
+| --- | --- | --- |
+| **Employee** | An agent with a name, a role and its own way of working. | You already know how to think about a team, so you don't have to learn a new tool. |
+| **Org chart** | Who leads and who reports to whom. | It isn't decoration. Agents can only give work to people they're connected to, so moving someone changes how the team works. |
+| **Manager** | An employee who leads others and has no jobs of their own. | Planning and checking are kept apart from doing, so whoever checks the work isn't the one who did it. |
+| **Job** | Something an employee can do, written in plain words. | You say what you want, and the agent works out the steps. |
+| **Autonomy** | How much of a job is yours, on five levels. | Trust isn't all or nothing. A report can run alone while a post waits for your yes. |
+| **Rule** | One short, numbered instruction, for everyone or for some. | A number can be pointed at. That's how a decision can say "because of rule 4", and how you know what to change. |
+| **Routine** | A job that starts by itself on certain days. | Good work repeats. You see the week ahead, and can skip a single run. |
+| **Plan** | Who does what, when, why and for about how much. | It's cheaper to change a plan than finished work, so nothing in it starts before your yes. |
+| **Inbox** | Questions, approvals and finished work. | One request brings back one result, not a report from every agent. |
+| **Forum** | Short messages that every agent reads before working. | What one agent learns helps all of them, and you decide what becomes a rule. |
+| **Connection** | A tool that employees can read, such as your inbox or your numbers. | Reading only, by design. Agents never see your keys. |
 
-Then drag someone to another place, run the same request again, and compare the result and the cost.
+## Two teams to try
 
-![A plan with who does what, when, why and the expected cost, waiting for approval](docs/plan.png)
+Both come with the app as examples. Open one, look around, and ask for something.
+
+### Financial research
+
+Eleven agents on three levels study one company from three sides, and the only job of one side is to doubt.
+
+![Helena leads three managers and a writer. Each manager leads two people](docs/financial-research.png)
+
+| Team | Who | What they do |
+| --- | --- | --- |
+| **Lead** | Helena | Splits the question, compares the answers and delivers one report |
+| **Company** | Marcus, with Priya and Tom | Read the latest report and work out growth, margins, debt and cash |
+| **Market** | Ingrid, with Omar and Lena | Collect the news and compare the three closest competitors |
+| **Risk** | Victor, with Nadia and Felix | Make the case against the easy conclusion and check the main claims |
+| **Report** | Grace | Writes one page: the answer first, then reasons, risks and open questions |
+
+- **Ask Helena:** "Is this company in better shape than a year ago? Show me what could prove you wrong." Add the name of the company.
+- **Rules that shape it:** every number needs its source and period, risks get as much room as good news, and nobody says buy or sell.
+- **Routine to switch on:** Omar checks the news about the companies you follow every Monday.
+
+### Marketing agency
+
+Seven agents work for one client, a neighborhood bakery. Research comes first, and writing starts from what it found.
+
+![Nora leads a research manager and a content manager. Each of them leads two people](docs/marketing-agency.png)
+
+| Team | Who | What they do |
+| --- | --- | --- |
+| **Lead** | Nora | Speaks for the client and turns a wish into one idea |
+| **Research** | Diego, with Amy and Ben | Find out what people search for and what competitors don't do yet |
+| **Content** | Clara, with Ivo and Zoe | Write social posts and articles, one idea in each |
+
+- **Ask Nora:** "Get more people from the neighborhood to order cakes online this month."
+- **Rules that shape it:** one text has one idea, and nobody invents a review, a customer or a number.
+- **Routines to switch on:** Ben looks at competitors every Monday, and Ivo writes three posts every Tuesday. Both posts and articles wait for your yes.
+
+**Now experiment.** Drag Felix from Risk to report straight to Helena, or let everyone talk to everyone. Ask the same thing again, and compare the result and the cost. A bigger team costs more, and the daily limit keeps that in check.
 
 ## Simple on purpose
 

@@ -1,0 +1,7 @@
+{
+  "title": "Read the latest report",
+  "employee": "priya",
+  "instructions": "Find the latest annual or quarterly report of the company you were asked about, on the company's own site or at the regulator. Say what changed since the one before, what the company expects, and what it says less about than last time.",
+  "autonomy": "auto",
+  "maxCostUsd": 0.5
+}

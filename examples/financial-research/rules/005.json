@@ -1,0 +1,13 @@
+{
+  "number": 5,
+  "text": "A claim that only one source makes is called “not confirmed”.",
+  "appliesTo": [
+    "omar",
+    "felix",
+    "grace"
+  ],
+  "by": "you",
+  "status": "active",
+  "at": "2026-12-29T00:00:00.000Z",
+  "history": []
+}
