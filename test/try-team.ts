@@ -13,6 +13,7 @@ import { agent } from "../server/agent.ts";
 import { Folder } from "../server/folder.ts";
 import { Office } from "../server/office.ts";
 import { sec } from "../server/sec.ts";
+import { photosFor, see } from "../server/studio.ts";
 
 const [example, out, limit, goal, who = "both"] = process.argv.slice(2);
 if (!example || !out || !(Number(limit) > 0) || !goal) throw new Error("Give the example, a folder for the results, a limit in US$ and the question.");
@@ -40,7 +41,11 @@ async function team() {
   save("runs.md", c.runs.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((r) => [`# ${r.employee}: ${r.title}`, `${r.id}\n${r.kind}, ${r.status}${r.error ? `, ${r.error}` : ""}, US$${r.costs.reduce((s, x) => s + x.usd, 0).toFixed(3)}, ${r.createdAt} to ${r.finishedAt}`, r.activity.map((a) => `- ${JSON.stringify(a).slice(0, 300)}`).join("\n"), r.result ?? ""].join("\n\n")).join("\n\n---\n\n"));
   const last = p.lines.filter((l) => !p.lines.some((x) => [x.after ?? []].flat().includes(l.id))).map((l) => lineState(c, p, l).run);
   save(again ? "again.md" : "team.md", last.map((r) => r?.result ?? (r?.draft || "Nothing.")).join("\n\n---\n\n"));
-  for (const v of c.runs.flatMap((r) => r.visuals ?? [])) save(`visual-${v.id}.html`, pageOf(v));
+  for (const v of c.runs.flatMap((r) => r.visuals ?? [])) {
+    const page = pageOf(v, photosFor(folder, v)), png = await see(page, v.width, v.height);
+    save(`visual-${v.id}.html`, page);
+    if (png) writeFileSync(join(out, `visual-${v.id}.png`), png);
+  }
   console.log(`Team: US$${(spent() - had).toFixed(2)}, ${minutes(from)} minutes, ${c.runs.length} pieces of work, ${c.runs.filter((r) => r.status !== "done").length} not finished.`);
 }
 async function alone() {
