@@ -48,6 +48,7 @@ const STEPS = ["Your goal", "Team", "Structure", "Rules and limits"];
 const languages = ["English", "Brazilian Portuguese", "Spanish", "French", "German", "Italian"];
 const guess = () => ({ pt: "Brazilian Portuguese", es: "Spanish", fr: "French", de: "German", it: "Italian" })[navigator.language.slice(0, 2)] ?? "English";
 
+const EXAMPLE = " (example)", isExample = (name: string) => name.endsWith(EXAMPLE);
 export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: string, view?: string) => void; onKey: () => void }) {
   // What was typed before the person left to sign in with ChatGPT.
   const [left] = useState<{ name: string; language: string; wants: string } | undefined>(() => { const x = sessionStorage.getItem("setup"); sessionStorage.removeItem("setup"); return x ? JSON.parse(x) : undefined; });
@@ -92,7 +93,8 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
       <h1>Run your own company of AI agents</h1>
       <p>You choose who works there, what they do and which rules they follow. They do the work, and you see everything.</p>
       <div className="row"><button className="btn main big" onClick={() => go(0)}>Create my company</button>
-        {home.companies.map((x) => <button key={x.id} className="btn big" onClick={() => onOpen(x.id)}>{x.name.endsWith(" (example)") ? `Example: ${x.name.replace(" (example)", "")}` : `Open ${x.name}`}</button>)}</div>
+        {home.companies.filter((x) => !isExample(x.name)).map((x) => <button key={x.id} className="btn big" onClick={() => onOpen(x.id)}>Open {x.name}</button>)}</div>
+      {home.companies.some((x) => isExample(x.name)) && <p className="examples">Or look around in an example: {home.companies.filter((x) => isExample(x.name)).map((x, i) => <span key={x.id}>{i > 0 && ", "}<button className="link" onClick={() => onOpen(x.id)}>{x.name.replace(EXAMPLE, "")}</button></span>)}</p>}
     </main>
   );
 

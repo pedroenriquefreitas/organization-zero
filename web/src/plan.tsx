@@ -20,13 +20,16 @@ export function Plans({ by }: { /** Who the person wants a plan from. */ by?: st
   const [asking, setAsking] = useState(false);
   const [past, setPast] = useState<Plan>();
   if (!lead.length) return null;
+  // Once everything there is done, the next thing to ask is what counts.
+  const settled = !!running && !linesOf(running).some((l) => ["next", "working", "asks", "later", "problem", "blocked"].includes(lineState(c, running, l).is));
   const starts = asking || !!by || !running;
   return (
     <section className="planspace" aria-label="Plan">
       {open_ ? <PlanView key={open_.id} plan={open_} /> : starts && <NewPlan key={by} by={by && lead.includes(by) ? by : coordinatorOf(c) ?? lead[0]} replaces={running} onClose={running ? () => { setAsking(false); if (by) open("board"); } : undefined} />}
       {running && <PlanView key={running.id} plan={running} closed={!!open_} />}
-      {(older.length > 0 || (running && !open_ && !starts)) && <div className="row">
-        {running && !open_ && !starts && <button className="btn" onClick={() => setAsking(true)}>Make the next plan</button>}
+      {settled && !open_ && !starts && <NewPlan key={running.id} by={coordinatorOf(c) ?? lead[0]} next />}
+      {(older.length > 0 || (running && !open_ && !starts && !settled)) && <div className="row">
+        {running && !open_ && !starts && !settled && <button className="btn" onClick={() => setAsking(true)}>Make the next plan</button>}
         {older.length > 0 && <details className="older"><summary>Earlier plans ({older.length})</summary>{older.slice(0, 20).map((p) => <button key={p.id} className="link" onClick={() => setPast(p)}>{p.goal}, {when(c, p.at)}</button>)}</details>}
       </div>}
       {past && <Dialog title="Earlier plan" wide="full" onClose={() => setPast(undefined)}><PlanView plan={past} /></Dialog>}
@@ -34,7 +37,7 @@ export function Plans({ by }: { /** Who the person wants a plan from. */ by?: st
   );
 }
 
-function NewPlan({ by, replaces, onClose }: { by: string; replaces?: Plan; onClose?: () => void }) {
+function NewPlan({ by, replaces, next, onClose }: { by: string; replaces?: Plan; /** The last plan is done. */ next?: boolean; onClose?: () => void }) {
   const { c, act } = useOffice();
   const [goal, setGoal] = useState("");
   const [who, setWho] = useState(by);
@@ -42,7 +45,7 @@ function NewPlan({ by, replaces, onClose }: { by: string; replaces?: Plan; onClo
   const able = leaders(c).filter((id) => below(c, id).length);
   return (
     <form className="newplan" onSubmit={async (e) => { e.preventDefault(); setBusy(true); const ok = await act({ type: "plan", by: who, goal }); setBusy(false); if (ok) onClose?.(); }}>
-      <h2>What should the team get done?</h2>
+      <h2>{next ? "What’s next?" : "What should the team get done?"}</h2>
       <div className="composer"><Write rows={2} value={goal} onText={setGoal} aria-label="What the plan is for" placeholder={`Leave it empty and ${nameOf(c, who)} decides what matters most. Or say what to focus on, such as new customers.`} />
         <div className="tools"><button className="btn main" disabled={busy}>Make a plan</button>
           {able.length > 1 && <select className="chip" aria-label="Who plans" value={who} onChange={(e) => setWho(e.target.value)}>{able.map((id) => <option key={id} value={id}>{nameOf(c, id)} plans</option>)}</select>}
@@ -98,7 +101,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
         {plan.summary && lines.length > 0 && <p className="tweet">{plan.summary}</p>}
         <p className="asked" title={plan.goal}>{plan.goal === ANY_GOAL ? `You left the choice to ${name}` : `You asked for: ${plan.goal}`}</p>
         {going && <div className="wait"><p><b>{rest > 0 ? `Ready in about ${around(rest)}.` : "It takes a little longer than usual."}</b> You can do something else meanwhile. Only keep the app open and your computer awake.</p><TellMe /></div>}
-        {results.map(({ l, s }) => <div key={l.id} className="first"><span><b>{s.is !== "asks" ? "Your result is ready." : s.run!.waiting?.kind === "question" ? `${nameOf(c, s.run!.employee)} has a question.` : "Your result is ready for your yes."}</b> {s.run!.title}</span><button className="btn main" onClick={() => open(`inbox/${s.run!.id}`)}>{s.run!.waiting?.kind === "question" ? "Answer" : "Read it"}</button></div>)}
+        {results.map(({ l, s }) => <div key={l.id} className="first"><span><b>{s.is !== "asks" ? s.run!.unread ? "Your result is ready." : "Your result." : s.run!.waiting?.kind === "question" ? `${nameOf(c, s.run!.employee)} has a question.` : "Your result is ready for your yes."}</b> {s.run!.title}</span><button className="btn main" onClick={() => open(`inbox/${s.run!.id}`)}>{s.run!.waiting?.kind === "question" ? "Answer" : "Read it"}</button></div>)}
         {plan.error && <p className="banner" role="alert">{plan.error} {ready && <button className="link" onClick={() => act({ type: "planAgain", plan: plan.id })}>Try again</button>}</p>}
         {lines.length > 0 && <details className="parts" open={shown} onToggle={(e) => setShown(e.currentTarget.open)}>
           <summary><b>What each person does</b><span className="faces" aria-hidden="true">{people.slice(0, 6).map((id) => <Face key={id} e={faceOf(c, id)} size={24} />)}</span><small>{lines.length} {lines.length === 1 ? "part" : "parts"}, {people.length} {people.length === 1 ? "person" : "people"}</small></summary>

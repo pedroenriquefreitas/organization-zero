@@ -552,3 +552,5 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .first .btn { flex: none; white-space: nowrap; }
 .wait { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; } .wait p { margin: 0; flex: 0 1 auto; max-width: 70ch; } .wait small { color: var(--soft); }
 @media (max-width: 760px) { .stagebar { position: static; justify-content: flex-end; } }
+
+.hello .examples { margin-top: 20px; font-size: 16px; }

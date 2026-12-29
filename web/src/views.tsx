@@ -62,13 +62,10 @@ function Manages({ e, onPlan }: { e: Employee; onPlan: (job: Job) => void }) {
       <p>{people.length ? new Intl.ListFormat("en").format(people) : "Nobody yet"}</p>
       <p className="soft">Managers don’t have jobs. {e.name} plans, gives work to the team and checks it.</p>
       <form className="composer askbox" onSubmit={async (x) => { x.preventDefault(); if (await act(alone ? { type: "run", job: plan.id, request: text.trim() } : { type: "plan", by: e.id, goal: text.trim() })) { setText(""); open("board"); } }}>
-        <Write required rows={3} value={text} aria-label={`Ask ${e.name} for something`} placeholder={`Ask ${e.name} for something. For example: prepare next week’s posts.`} onText={setText} />
-        <div className="tools"><button className="btn main" disabled={deciding && !alone}>Ask {e.name}</button><small>{deciding && !alone ? "First decide about the plan on the board." : alone ? "" : "You get a plan first."}</small></div>
+        <Write required={alone} rows={3} value={text} aria-label={`Ask ${e.name} for something`} placeholder={alone ? `Ask ${e.name} for something.` : `What do you need? Or leave it empty, and ${e.name} decides what matters most.`} onText={setText} />
+        <div className="tools"><button className="btn main" disabled={deciding && !alone}>Ask {e.name}</button><small>{deciding && !alone ? "First decide about the plan on the board." : alone ? "" : "You get a plan first. Nobody starts before your yes."}</small></div>
       </form>
-      <div className="job">
-        <div><b>Plan the work</b><small>Nobody starts before your yes</small></div>
-        <div className="row"><button className="link" onClick={() => onPlan(plan)}>Edit</button><StartButton job={plan} /></div>
-      </div>
+      <button className="link" onClick={() => onPlan(plan)}>Change how {e.name} plans</button>
     </>
   );
 }
