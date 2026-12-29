@@ -1,7 +1,14 @@
 {
   "title": "Find what people search for",
   "employee": "amy",
-  "instructions": "Find five things people search for about the client's subject. For each one, say what they really want to know and why it's worth a text.",
+  "instructions": "Find five things people really search for about the client's subject, with what shows it: suggestions, related questions, or how many pages answer it. For each one, open the first pages people find today and say what they leave out. Then say which topic the client can win, because it knows something those pages don't, and what the article has to answer. Leave out topics where only big websites have a chance.",
   "autonomy": "auto",
-  "maxCostUsd": 0.4
+  "maxCostUsd": 0.4,
+  "schedule": {
+    "on": false,
+    "days": [
+      1
+    ],
+    "time": "09:00"
+  }
 }

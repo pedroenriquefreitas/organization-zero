@@ -96,6 +96,8 @@ export function OrgChart({ team, chosen, onChoose, onMove, onYou, marks = {}, ne
   moving?: [from: string, to: string][]; /** Who worked on something the person hasn't read yet. */ ready?: string[]; /** Results on their way to the person. */ arriving?: [run: string, from: string][]; small?: boolean;
 }) {
   const at = places(team);
+  // How many stand in the fullest row. The names get the room that is left for each one.
+  const rows = Object.values(at).reduce<Record<number, number>>((n, [, y]) => ({ ...n, [Math.round(y)]: (n[Math.round(y)] ?? 0) + 1 }), {}), row = Math.max(...Object.values(rows));
   const lines = links(team);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number; over?: string }>();
   const moved = useRef(false);
@@ -124,7 +126,7 @@ export function OrgChart({ team, chosen, onChoose, onMove, onYou, marks = {}, ne
     addEventListener("pointermove", move); addEventListener("pointerup", up); addEventListener("pointercancel", cancel); addEventListener("keydown", key, true);
   };
   return (
-    <div className={`org ${small ? "small" : ""} ${drag ? "dragging" : ""}`} style={levels(team) > 2 ? { minHeight: (levels(team) + 1) * (small ? 104 : 124) } : undefined}>
+    <div className={`org ${small ? "small" : ""} ${drag ? "dragging" : ""}`} style={{ "--row": row, ...(levels(team) > 2 ? { minHeight: (levels(team) + 1) * (small ? 104 : 124) } : {}) } as React.CSSProperties}>
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         {lines.map(([a, b]) => <path key={a + b} className={moving.some(([x, y]) => (x === a && y === b) || (x === b && y === a)) ? "hot" : ""} d={`M${at[a]}L${at[b]}`} />)}
       </svg>
@@ -141,7 +143,7 @@ export function OrgChart({ team, chosen, onChoose, onMove, onYou, marks = {}, ne
       {team.employees.map((e) => (
         <button key={e.id} data-who={e.id} onPointerDown={grab(e.id)}
           className={`node ${working.includes(e.id) ? "busy" : ""} ${free(e.id) ? "free" : ""} ${drag?.id === e.id ? "held" : ""} ${drag?.over === e.id ? "target" : ""}`}
-          style={{ left: `${at[e.id][0]}%`, top: `${at[e.id][1]}%`, ...(drag?.id === e.id ? { translate: `${drag.x}px ${drag.y}px` } : {}) }} aria-pressed={chosen === e.id} onClick={() => { if (!moved.current) onChoose?.(e.id); }} disabled={!onChoose && !onMove}>
+          style={{ ...(rows[Math.round(at[e.id][1])] === 1 ? { "--row": 1 } : {}), left: `${at[e.id][0]}%`, top: `${at[e.id][1]}%`, ...(drag?.id === e.id ? { translate: `${drag.x}px ${drag.y}px` } : {}) } as React.CSSProperties} aria-pressed={chosen === e.id} onClick={() => { if (!moved.current) onChoose?.(e.id); }} disabled={!onChoose && !onMove}>
           <span className="pic"><Face e={e} size={small ? 44 : 68} working={working.includes(e.id)} />{ready.includes(e.id) && !working.includes(e.id) && <em className="ready" title="Worked on a result in your inbox"><Icon name="check" size={14} /></em>}{["new", "changed"].includes(marks[e.id]) && <em className="mark">{marks[e.id] === "new" ? "New" : "Changes"}</em>}</span>
           <b><Kind inside team={team} id={e.id} size={small ? 13 : 15} /><span>{e.name}</span></b><small>{e.role}</small>
         </button>

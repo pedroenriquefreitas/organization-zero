@@ -1,8 +1,9 @@
 // Small pieces shared by every screen.
 import { useEffect, useRef, type ReactNode } from "react";
-import Markdown from "react-markdown";
+import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { withTables } from "../../shared/report.ts";
+import { VisualView } from "./visuals.tsx";
 import { ChartView } from "./charts.tsx";
 import { costOf, siteOf, type Autonomy, type Company, type Employee, type Run } from "../../shared/model.ts";
 
@@ -15,6 +16,7 @@ const SHAPE: Record<string, string> = {
   heart: "M32 58C10 44 4 32 4 21A14 14 0 0 1 32 16 14 14 0 0 1 60 21C60 32 54 44 32 58z",
 };
 const ICONS = {
+  save: "M12 4v11M7 11l5 5 5-5M5 20h14",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
   pencil: "M4 20l1-5L16 4l4 4L9 19z",
   data: "M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0",
@@ -65,15 +67,18 @@ export const site = siteOf;
 /** Only real web addresses become links. */
 export const Link = ({ url }: { url: string }) => (/^https?:\/\//.test(url) ? <a href={url} target="_blank" rel="noreferrer">{site(url)}</a> : <>{url}</>);
 
+// Made once, so a picture in the text isn't loaded again each time something else changes.
+const PARTS: Components = {
+  // An address without words is shown as the name of its site.
+  a: ({ node, children, ...p }) => <a {...p} target="_blank" rel="noreferrer" title={p.href && siteOf(p.href)} className={String(children).length < 60 ? "cite" : undefined}>{/^(https?:|www\.)/.test(String(children)) && p.href ? siteOf(p.href) : children}</a>,
+  // Only pictures made here are shown. An image from the web could tell its owner that you opened it.
+  img: ({ src }) => (typeof src === "string" && src.startsWith("visual:") ? <VisualView id={src.slice(7)} /> : null),
+  table: ({ node, ...p }) => <div className="scroll"><table {...p} /></div>,
+  pre: ({ node, children, ...p }) => { const code = node?.children[0]; return code?.type === "element" && String(code.properties.className).includes("language-chart") && code.children[0]?.type === "text" ? <ChartView code={code.children[0].value} /> : <pre {...p}>{children}</pre>; },
+};
 export const Text = ({ children }: { children: string }) => (
   <div className="work">
-    <Markdown remarkPlugins={[remarkGfm]} components={{
-      // An address without words is shown as the name of its site.
-      a: ({ node, children, ...p }) => <a {...p} target="_blank" rel="noreferrer" title={p.href && siteOf(p.href)} className={String(children).length < 60 ? "cite" : undefined}>{/^(https?:|www\.)/.test(String(children)) && p.href ? siteOf(p.href) : children}</a>,
-      img: () => null, // An image in the work could tell its owner that you opened it.
-      table: ({ node, ...p }) => <div className="scroll"><table {...p} /></div>,
-      pre: ({ node, children, ...p }) => { const code = node?.children[0]; return code?.type === "element" && String(code.properties.className).includes("language-chart") && code.children[0]?.type === "text" ? <ChartView code={code.children[0].value} /> : <pre {...p}>{children}</pre>; },
-    }}>{withTables(children, "good charts")}</Markdown>
+    <Markdown remarkPlugins={[remarkGfm]} urlTransform={(url) => (/^visual:[\w-]+$/.test(url) ? url : defaultUrlTransform(url))} components={PARTS}>{withTables(children, "good charts")}</Markdown>
   </div>
 );
 

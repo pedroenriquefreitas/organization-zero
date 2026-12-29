@@ -1,10 +1,12 @@
 // Practice mode: made-up answers instead of the AI. It's free, needs no key, and lets you try every screen.
 import { titleFrom } from "../shared/model.ts";
+import { VISUALS } from "../shared/visual.ts";
 import { trouble, type ToolSource } from "./connections.ts";
 import type { DataSource } from "./database.ts";
 import type { Brain } from "./agent.ts";
 import { EMAIL_LOOKUPS } from "./email.ts";
 import { SEC_LOOKUPS } from "./sec.ts";
+import { GOOGLE_LOOKUPS } from "./google.ts";
 
 const pause = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((ok) => { const t = setTimeout(ok, ms); signal?.addEventListener("abort", () => { clearTimeout(t); ok(); }); });
@@ -113,7 +115,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
   return { costUsd: 0, value: { ...empty, sendBack: missing ? [{ work: missing, missing: "Practice check: say where the second number came from." }] : [], needsYes: /write|answer/i.test(title),
     covered: web ? `Practice line: two pages about “${title.toLowerCase()}” found. Nothing on last year.` : "",
     sources: web ? [{ title: "Practice page", url: "https://example.com/practice" }, { title: "", url: "https://example.org/practice?day=today" }] : [],
-    work: `# ${title}, practice result\n\n**This is practice work. No AI wrote it.**\n\n${changed ? "This is the new version, after what was asked.\n\n" : ""}In a real run, you'd read the employee's finished work here.\n\n| Item | Note |\n| --- | --- |\n| First | An example line |\n| Second | Another example line |${web ? "\n\nPractice numbers grew in every month [Practice page](https://example.com/practice).\n\n```chart\nbars: Practice visits by month\n| | Leo | Mia |\n| October | 120 | 90 |\n| November | 180 | 140 |\n| December | 260 | 150 |\n```\n\n```chart\nline: Practice share of visits\n| | Search | Friends |\n| Aug | 41% | 22% |\n| Sep | 44% | 25% |\n| Oct | 43% | 31% |\n| Nov | 48% | 33% |\n| Dec | 52% | 38% |\n```" : ""}`,
+    work: `# ${title}, practice result\n\n**This is practice work. No AI wrote it.**\n\n${changed ? "This is the new version, after what was asked.\n\n" : ""}In a real run, you'd read the employee's finished work here.\n\n| Item | Note |\n| --- | --- |\n| First | An example line |\n| Second | Another example line |${web ? "\n\nPractice numbers grew in every month [Practice page](https://example.com/practice).\n\n```chart\nbars: Practice visits by month\n| | Leo | Mia |\n| October | 120 | 90 |\n| November | 180 | 140 |\n| December | 260 | 150 |\n```\n\n```chart\nline: Practice share of visits\n| | Search | Friends |\n| Aug | 41% | 22% |\n| Sep | 44% | 25% |\n| Oct | 43% | 31% |\n| Nov | 48% | 33% |\n| Dec | 52% | 38% |\n```" : ""}` + (prompt.includes(VISUALS) ? SAMPLE : ""),
     decisions: [
       ...(rules[0] ? [{ what: "It left one idea out", why: `The first rule says: ${rules[0].text}`, rules: [rules[0].number] }] : []),
       { what: "It kept the text short", why: "It seemed easier to read this way.", rules: [] },
@@ -122,6 +124,16 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     posts: /write/i.test(title) && !changed ? [{ text: "Practice message: one page I found was from last year, so I had to look again.", rule: "Practice rule: check the date of a page before using it.", everyone: true }] : [],
   } };
 };
+
+/** A picture to try the screens with. */
+const SAMPLE = `
+
+\`\`\`visual 1080x1350 The last loaf
+<style>p{margin:0;position:absolute;left:80px;font-family:"Arial Black",Impact,sans-serif;color:#2b1608;line-height:.95}</style>
+<div style="position:absolute;inset:0;background:#f4b740"></div>
+<svg width="1080" height="1350" style="position:absolute;inset:0"><ellipse cx="700" cy="1130" rx="640" ry="400" fill="#7a3b12"/><ellipse cx="700" cy="1090" rx="620" ry="370" fill="#b5651d"/><path d="M330 900l170 330M560 800l170 420M800 780l160 420" stroke="#f3d9a8" stroke-width="44" stroke-linecap="round"/></svg>
+<p style="top:90px;font-size:168px">GONE<br>BY NINE</p><p style="top:450px;font:400 46px Georgia,serif">Practice picture. No AI made it.</p>
+\`\`\``;
 
 /** A made-up database, to try the screens. Any address works. */
 export const practiceData: DataSource = {
@@ -138,7 +150,7 @@ export const practiceTools: ToolSource = {
   look: async (secret, service) => {
     // To see what a refusal looks like, write "wrong" in the key.
     if ("url" in secret && Object.values(secret.headers).some((v) => /wrong/.test(v))) throw Object.assign(trouble("It didn't allow this key to connect.", "Practice: Missing required capabilities to access MCP server.", [{ text: "Copy the whole key again." }]), { denied: "access" });
-    return service === "sec" ? SEC_LOOKUPS : !("url" in secret) ? EMAIL_LOOKUPS : [
+    return service === "sec" ? SEC_LOOKUPS : service === "google" ? GOOGLE_LOOKUPS : !("url" in secret) ? EMAIL_LOOKUPS : [
     { name: "read-data-schema", about: "Practice: see which events and properties exist", on: true }, { name: "execute-sql", about: "Practice: ask a question about the events", on: true },
     { name: "query-retention", about: "Practice: how many people come back", on: true }, { name: "query-funnel", about: "Practice: where people stop", on: false, heavy: true }, { name: "session-notes", about: "Practice: notes about visits", on: false, unsure: true },
     ];

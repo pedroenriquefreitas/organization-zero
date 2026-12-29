@@ -1,4 +1,5 @@
 // Runs a company: who works on what, when to stop for the person, and what happens after each answer.
+import { randomBytes } from "node:crypto";
 import { isPrivate, missing, openTools, toolName, toolsOf, type Connection, type Trouble } from "../shared/connections.ts";
 import type { Kit } from "./connections.ts";
 import type { Desk } from "./database.ts";
@@ -12,6 +13,7 @@ import { Folder } from "./folder.ts";
 import { coveredFor, coveredNow } from "./covered.ts";
 import { cleanLines, gapsPrompt, gapsSchema, mayPass, MORE, planPrompt, planSchema } from "./plan.ts";
 import { honest, linksIn } from "../shared/report.ts";
+import { takeVisuals } from "../shared/visual.ts";
 import { ANY_GOAL, before, closes, isDue, leadsTo, linesOf, lineState, purpose } from "../shared/plan.ts";
 
 /** A problem the person can understand and fix. */
@@ -273,9 +275,11 @@ export class Office {
     const stop = new AbortController();
     this.busy.set(run.id, stop);
     try {
-      let answer = await this.think(run, stop.signal);
+      // The pictures stay here, and the text goes on with one line for each. So nobody pays for reading or copying a drawing.
+      const kept = (a: Answer): Answer => { const { text, visuals } = takeVisuals(str(a.work, 400_000), () => randomBytes(4).toString("hex")); if (visuals.length) run.visuals = [...(run.visuals ?? []), ...visuals].slice(-24); return visuals.length ? { ...a, work: text } : a; };
+      let answer = kept(await this.think(run, stop.signal));
       if (stop.signal.aborted) return;
-      if (this.needsLook(run, answer)) answer = await this.look(run, answer, stop.signal);
+      if (this.needsLook(run, answer)) answer = kept(await this.look(run, answer, stop.signal));
       if (stop.signal.aborted) return;
       if (answer.status === "question" && answer.question) {
         run.talk.push({ by: "employee", at: now(), text: answer.question });
@@ -540,7 +544,7 @@ export class Office {
     const ids = all.map((e) => e.id);
     const changed = some(a.employees).map((e): Employee => {
       need(typeof e?.id === "string" && slug(e.id) === e.id, "This employee's file name isn't valid.");
-      return { id: e.id, name: need(str(e.name, 60), "Every employee needs a name."), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), ...(e.leads ? { leads: true } : {}), ...(e.offline ? { offline: true } : {}), ...(ids.includes(e.manager) && e.manager !== e.id ? { manager: e.manager } : {}) };
+      return { id: e.id, name: need(str(e.name, 60), "Every employee needs a name."), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), ...(e.leads ? { leads: true } : {}), ...(e.offline ? { offline: true } : {}), ...(e.draws ? { draws: true } : {}), ...(ids.includes(e.manager) && e.manager !== e.id ? { manager: e.manager } : {}) };
     });
     const employees = put(c.employees, changed, some(a.leaving));
     need(employees.length, "A company needs at least one employee.");
@@ -765,7 +769,7 @@ export class Office {
         need(str(e?.name), "Give the employee a name.");
         const id = c.employees.some((x) => x.id === e.id) ? e.id : slug(e.name, c.employees.map((x) => x.id));
         const manager = e.manager && c.employees.some((x) => x.id === e.manager && x.id !== id) ? e.manager : undefined;
-        const saved: Employee = { id, name: str(e.name, 60), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), ...(e.leads ? { leads: true } : {}), ...(e.offline ? { offline: true } : {}), manager };
+        const saved: Employee = { id, name: str(e.name, 60), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), ...(e.leads ? { leads: true } : {}), ...(e.offline ? { offline: true } : {}), ...(e.draws ? { draws: true } : {}), manager };
         // The people chosen for a manager's team report to them from now on. The ones taken out go back to the usual place.
         const team: string[] = !e.leads ? [] : Array.isArray(a.team) ? a.team : c.employees.filter((x) => x.manager === id).map((x) => x.id);
         const others = c.employees.map((x) => (x.id === id || (x.manager === id) === team.includes(x.id) ? x : { ...x, manager: team.includes(x.id) ? id : undefined }));

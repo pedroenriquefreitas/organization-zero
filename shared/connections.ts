@@ -4,11 +4,11 @@ import { slug, type Company, type Job } from "./model.ts";
 /** One thing a tool can look up. "about" comes from the tool itself. */
 export type Lookup = { name: string; about: string; on: boolean; /** The tool doesn't say that this only reads. */ unsure?: boolean; /** Long to explain, so it makes each job more expensive. */ heavy?: boolean };
 /** What the company's files say about a connection. The address and the key are kept somewhere else. */
-export type Connection = { id: string; name: string; kind: "mcp" | "api" | "email" | "open"; tools: Lookup[];
+export type Connection = { id: string; name: string; kind: "mcp" | "api" | "email" | "open" | "google"; tools: Lookup[];
   /** For an inbox: which email company, and whose address. */ mail?: string; account?: string };
 
 export type Service = {
-  id: string; name: string; kind: "mcp" | "api" | "email" | "database" | /** Public: no key, and everyone with the internet can use it. */ "open"; /** What employees can do with it. */ what: string;
+  id: string; name: string; kind: "mcp" | "api" | "email" | "database" | "google" | /** Public: no key, and everyone with the internet can use it. */ "open"; /** What employees can do with it. */ what: string;
   /** Other words people use for it. */ also?: RegExp;
   /** Where it is. With more than one place, the app tries them in this order. "{extra}" is replaced by what the person types. */
   places?: [name: string, url: string][]; extra?: { label: string; hint: string };
@@ -29,6 +29,23 @@ export const SERVICES: Service[] = [
     fixes: [{ text: "The website of the SEC may be down or busy. Try again in a few minutes.", link: "https://www.sec.gov" }],
   },
   {
+    id: "google", name: "Google Analytics and Search", kind: "google", what: "Who visits your website, what they do there, and how they find it", also: /^(google ?)?(analytics|search console|webmaster tools|ga ?4?)( and search( console)?)?$/, readOnly: true,
+    extra: { label: "Number of the property in Google Analytics", hint: "In Google Analytics, under Admin, Property details. Leave it empty if you only use Search Console." },
+    steps: [
+      ["In Google Cloud, choose or create a project, and turn on the Google Analytics Data API.", "https://console.cloud.google.com/apis/library/analyticsdata.googleapis.com"],
+      ["In the same project, turn on the Google Search Console API.", "https://console.cloud.google.com/apis/library/searchconsole.googleapis.com"],
+      ["Create a service account with any name and no role. It’s an extra user for your employees. Open it, then Keys, Add key, JSON. Google downloads a file.", "https://console.cloud.google.com/iam-admin/serviceaccounts"],
+      ["Copy the email address of the service account. In Google Analytics, open Admin, then Property access management, and add it as a Viewer.", "https://analytics.google.com/analytics/web/#/admin"],
+      ["In Search Console, open Settings, then Users and permissions, and add the same address with restricted access.", "https://search.google.com/search-console/users"],
+      ["Choose the downloaded file here."],
+    ],
+    fixes: [
+      { text: "The API may still be off in the project of the service account. After you turn it on, it takes a few minutes.", link: "https://console.cloud.google.com/apis/library/analyticsdata.googleapis.com", when: /has not been used|disabled|enable/i },
+      { text: "The service account has to be a Viewer of this property in Google Analytics.", link: "https://analytics.google.com/analytics/web/#/admin", when: /permission/i },
+      { text: "The number must be the one of the property. It has only digits, and it isn’t the one that begins with G-.", link: "https://analytics.google.com/analytics/web/#/admin", when: /property/i },
+      { text: "The key may be deleted. Create a new one for the same service account.", link: "https://console.cloud.google.com/iam-admin/serviceaccounts", when: /grant|jwt|signature|account not found/i },
+    ],
+  }, {
     id: "posthog", name: "PostHog", kind: "mcp", what: "How people use your product", also: /^post ?(hog+|hawk|hug|hock?|hoc)s?$/,
     places: [["PostHog Cloud", "https://mcp.posthog.com/mcp"]], header: "Authorization",
     headers: { "x-posthog-read-only": "true", "x-posthog-mcp-mode": "tools" }, readOnly: true,

@@ -24,7 +24,7 @@ export const page = ({ text, sources, foot }: Pick<Letter, "text" | "sources" | 
     th: ({ children }) => createElement("th", style("border:1px solid #d5d4d8;padding:7px 10px;textAlign:left"), children),
     td: ({ children }) => createElement("td", style("border:1px solid #d5d4d8;padding:7px 10px;textAlign:left"), children),
   },
-}, withTables(text)))}${sources.length ? `<p style="color:#6b6a75;font-size:13px;margin-top:28px">${renderToStaticMarkup(createElement("span", null, "Sources: ", ...sources.flatMap((s, i) => [i ? ", " : "", createElement("a", { href: s.url, style: { color: "#6b6a75" } }, s.title || siteOf(s.url))])))}</p>` : ""}<p style="color:#6b6a75;font-size:13px;margin-top:28px">${renderToStaticMarkup(createElement("span", null, foot))}</p></div></body>`;
+}, withTables(text).replace(/!\[([^\]]+)\]\(visual:[^)]*\)/g, "*Picture: $1. Open it in the app.*")))}${sources.length ? `<p style="color:#6b6a75;font-size:13px;margin-top:28px">${renderToStaticMarkup(createElement("span", null, "Sources: ", ...sources.flatMap((s, i) => [i ? ", " : "", createElement("a", { href: s.url, style: { color: "#6b6a75" } }, s.title || siteOf(s.url))])))}</p>` : ""}<p style="color:#6b6a75;font-size:13px;margin-top:28px">${renderToStaticMarkup(createElement("span", null, foot))}</p></div></body>`;
 
 /** Where each email company takes mail, for the same app password that reads it. */
 export async function deliver(server: { host: string; port: number; secure: boolean; requireTLS?: boolean }, auth: { user: string; pass: string }, { to, subject, text, sources, foot }: Letter) {

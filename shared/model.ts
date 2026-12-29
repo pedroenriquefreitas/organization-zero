@@ -3,6 +3,7 @@
 
 import { isPrivate, missing, type Connection, type Guide } from "./connections.ts";
 import { linksIn, withTables } from "./report.ts";
+import type { Visual } from "./visual.ts";
 
 export type Files = Record<string, string>;
 
@@ -36,6 +37,8 @@ export type Employee = { id: string; name: string; role: string; color: string; 
   leads?: boolean;
   /** Can't use the internet. Everyone else can. */
   offline?: boolean;
+  /** Makes pictures for campaigns. They are drawn by the better AI. */
+  draws?: boolean;
   /** The manager they report to. Without one, they report to the coordinator, or to the person. */
   manager?: string };
 export type Schedule = { on: boolean; days: number[]; time: string;
@@ -106,7 +109,7 @@ export type Run = {
   wantsYes?: boolean;
   /** One line for colleagues: what this work found and what it ruled out. */
   covered?: string; /** Such lines from others, as the employee read them before starting. */ knew?: string[];
-  sources?: Source[];
+  sources?: Source[]; /** The pictures in the work, which has a line for each. */ visuals?: Visual[];
   decisions: Decision[]; rules: { number: number; text: string }[]; handoffs: Handoff[]; sendBack?: SendBack[];
   costs: { at: string; usd: number; searches?: number }[];
   /** Done on the person's ChatGPT plan, so it cost no money. */ onPlan?: boolean;
@@ -162,7 +165,7 @@ export function parseCard(source: string) {
 }
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 export const writeCard = (e: Omit<Employee, "id">) =>
-  `---\nname: ${oneLine(e.name)}\nrole: ${oneLine(e.role)}\ncolor: ${e.color}\nshape: ${e.shape}${e.leads ? "\nlevel: manager" : ""}${e.offline ? "\ninternet: off" : ""}${e.manager ? `\nreports to: ${oneLine(e.manager)}` : ""}\n---\n${e.instructions.trim()}\n`;
+  `---\nname: ${oneLine(e.name)}\nrole: ${oneLine(e.role)}\ncolor: ${e.color}\nshape: ${e.shape}${e.leads ? "\nlevel: manager" : ""}${e.offline ? "\ninternet: off" : ""}${e.draws ? "\nvisuals: on" : ""}${e.manager ? `\nreports to: ${oneLine(e.manager)}` : ""}\n---\n${e.instructions.trim()}\n`;
 
 /** Version 0.2 kept a job as a list of steps. This reads those files as plain instructions. */
 function fromSteps(x: any) {
@@ -208,7 +211,7 @@ export function readCompany(files: Files): Company {
     guides: files["guides.json"] ? read("guides.json", (t) => JSON.parse(t) as Guide[]) : [],
     employees: all("employees", ".md", (t, id) => {
       const { fields: f, body } = parseCard(t);
-      return { id, name: f.name || id, role: f.role ?? "", color: f.color || "blue", shape: f.shape || "box", instructions: body, ...(f.level === "manager" ? { leads: true } : {}), ...(/^(off|no|false)$/i.test(f.internet ?? "") ? { offline: true } : {}), ...(f["reports to"] ? { manager: f["reports to"] } : {}) };
+      return { id, name: f.name || id, role: f.role ?? "", color: f.color || "blue", shape: f.shape || "box", instructions: body, ...(f.level === "manager" ? { leads: true } : {}), ...(/^(off|no|false)$/i.test(f.internet ?? "") ? { offline: true } : {}), ...(/^(on|yes|true)$/i.test(f.visuals ?? "") ? { draws: true } : {}), ...(f["reports to"] ? { manager: f["reports to"] } : {}) };
     }),
     jobs: all("jobs", ".json", (t, id) => ({ autonomy: "review" as const, maxCostUsd: 0.75, ...fromSteps(JSON.parse(t)), id } as Job)),
     rules: all("rules", ".json", (t) => JSON.parse(t) as Rule).sort((a, b) => a.number - b.number),
@@ -318,7 +321,7 @@ export function moveUnder<T extends Group>(c: T, id: string, boss: string): T {
 
 /** Which AI an employee should use for this work. The report that joins everyone's work is worth the better one. The server looks for another one when it isn't connected. What comes out of the database or a connected tool never goes to DeepSeek. */
 export function aiFor(c: Company, employee: string, work: Pick<Run, "data" | "uses" | "closes"> = {}): Ai {
-  const ai = work.closes || leaders(c).includes(employee) ? c.leadAi : c.ai;
+  const ai = work.closes || leaders(c).includes(employee) || c.employees.find((e) => e.id === employee)?.draws ? c.leadAi : c.ai;
   return isPrivate(work) && ai === "deepseek" ? (c.leadAi === "chatgpt" ? "chatgpt" : "claude") : ai;
 }
 
@@ -432,7 +435,7 @@ export const workOf = (run: Run) => {
 };
 /** The same for places that show no formatting, such as an email program: links with their address behind them, and the sources at the end. */
 export const plain = ({ text, sources }: ReturnType<typeof tidy>) => [
-  withTables(text).replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)").replace(/^#{1,6}\s+/gm, "").replace(/\*\*([^*\n]+)\*\*/g, "$1"),
+  withTables(text).replace(/!\[([^\]]+)\]\(visual:[^)]*\)/g, "[Picture: $1. Open it in the app.]").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)").replace(/^#{1,6}\s+/gm, "").replace(/\*\*([^*\n]+)\*\*/g, "$1"),
   ...(sources.length ? [`Sources\n${sources.map((s) => `- ${s.title || siteOf(s.url)}: ${s.url}`).join("\n")}`] : []),
 ].join("\n\n");
 

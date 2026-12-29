@@ -86,6 +86,8 @@ export function EmployeeForm({ value, about, chart, onSave, onClose, onRemove }:
         <PlaceInTeam e={e} chart={chart} team={team} onChange={(x) => set({ ...e, ...x })} onTeam={setTeam} />
         <label className="switch"><span><b>Can use the internet</b><small>{e.offline ? "Works only with what you and their colleagues give them." : "Never in a job that reads your private tools, so that data stays in."}</small></span>
           <input type="checkbox" role="switch" checked={!e.offline} onChange={(x) => set({ ...e, offline: !x.target.checked || undefined })} /></label>
+        <label className="switch"><span><b>Makes visuals</b><small>{e.draws ? "Draws ads and posts you can download. Uses the AI of whoever leads the team." : "Switch it on for a designer."}</small></span>
+          <input type="checkbox" role="switch" checked={!!e.draws} onChange={(x) => set({ ...e, draws: x.target.checked || undefined })} /></label>
         <div className="field"><div className="labels"><span id="only">Only about {e.name || "this employee"}</span><small>Already knows <AboutButton about={about}>about {about.name}</AboutButton></small></div>
           <Write rows={6} aria-labelledby="only" value={e.instructions} placeholder={"How they work and talk, and what only they need to know.\n\nFor example: You are careful and friendly. You explain things with everyday examples."} onText={(text) => set({ ...e, instructions: text })} /></div>
         <div className="row"><button className="btn main">Save</button>

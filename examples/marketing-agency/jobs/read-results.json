@@ -1,0 +1,17 @@
+{
+  "title": "Read the results of the website",
+  "employee": "max",
+  "instructions": "Say what changed since the time before, what caused it, and what to do next. Look at where visitors come from, which pages they arrive on, what they do there, and which searches are close to the top of Google. Name the one piece of work with the most to win, with its numbers, and one thing to stop doing.",
+  "autonomy": "auto",
+  "maxCostUsd": 0.6,
+  "uses": [
+    "google"
+  ],
+  "schedule": {
+    "on": false,
+    "days": [
+      1
+    ],
+    "time": "08:00"
+  }
+}

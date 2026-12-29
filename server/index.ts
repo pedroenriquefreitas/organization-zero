@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { agent } from "./agent.ts";
 import { createApp } from "./app.ts";
 import { api } from "./api.ts";
+import { google } from "./google.ts";
 import { mcp } from "./connections.ts";
 import { mongo } from "./database.ts";
 import { email } from "./email.ts";
@@ -28,7 +29,7 @@ createApp({
   examples: resolve(root, "examples"), screen: resolve(root, "web/dist"), envFile,
   brain: practicing ? practice() : agent, practice: practicing,
   addresses: resolve(home, practicing ? "practice/.databases.json" : ".databases.json"), data: practicing ? practiceData : mongo,
-  secrets: resolve(home, practicing ? "practice/.connections.json" : ".connections.json"), tools: practicing ? { mcp: practiceTools, api: practiceTools, email: practiceTools, open: practiceTools } : { mcp, api, email, open: sec },
+  secrets: resolve(home, practicing ? "practice/.connections.json" : ".connections.json"), tools: practicing ? { mcp: practiceTools, api: practiceTools, email: practiceTools, open: practiceTools, google: practiceTools } : { mcp, api, email, open: sec, google },
   signIn: resolve(home, practicing ? "practice/.chatgpt.json" : ".chatgpt.json"),
   mail: practicing ? async () => {} : sendMail,
 })

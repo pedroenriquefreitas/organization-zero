@@ -227,7 +227,7 @@ export function createApp(o: Options) {
             // Nothing is kept until it worked. What the person switched on or off stays that way, and new things start switched off.
             const list = office(id).company().connections;
             const was = list.find((x) => x.id === connection.id);
-            const now: Connection = { ...connection, tools: was ? tools.map((t) => ({ ...t, on: !!was.tools.find((x) => x.name === t.name)?.on })) : tools };
+            const now: Connection = { ...connection, tools: was ? tools.map((t) => ({ ...t, on: was.tools.find((x) => x.name === t.name)?.on ?? connection.kind === "open" })) : tools };
             secrets.set(id, { ...secrets.get(id), [now.id]: secret });
             save([...list.filter((x) => x.id !== now.id), now]);
             office(id).tick();

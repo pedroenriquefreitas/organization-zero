@@ -117,7 +117,7 @@ function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { 
   const [f, set] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Failure>();
-  const typed = (key: string) => ({ value: f[key] ?? "", onChange: (e: { target: { value: string } }) => set({ ...f, [key]: e.target.value }) });
+  const typed = (key: string) => ({ value: f[key] ?? "", onChange: (e: { target: { value: string } }) => set((f) => ({ ...f, [key]: e.target.value })) });
   const secret = { type: "password", autoComplete: "off", required: true } as const;
   const blanks = [...(g?.url ?? "").matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
   const url = g?.url.replace(/\{(\w+)\}/g, (all, b) => f[`blank-${b}`]?.trim() || all) ?? "";
@@ -146,8 +146,9 @@ function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { 
           {!at && f.user?.includes("@") && <Field label="Mail server" hint="Your email company calls it the IMAP server. If Google runs this address, close this and choose Gmail."><input required placeholder="imap.example.com" {...typed("host")} /></Field>}</>}
         {s?.kind === "open" && <p>These numbers and reports are public, so there is no key, and they cost nothing extra. Every employee who can use the internet looks here first, before searching the web.</p>}
         <Steps steps={steps} />
-        {s?.extra && <Field label={s.extra.label} hint={s.extra.hint}><input required={s.kind !== "open"} type={s.kind === "open" ? "email" : "text"} autoComplete={s.kind === "open" ? "email" : "off"} {...typed("extra")} /></Field>}
+        {s?.extra && <Field label={s.extra.label} hint={s.extra.hint}><input required={s.kind !== "open" && s.kind !== "google"} type={s.kind === "open" ? "email" : "text"} autoComplete={s.kind === "open" ? "email" : "off"} {...typed("extra")} /></Field>}
         {(s?.kind === "mcp" || s?.kind === "api") && <Field label={`Key from ${s.name}`}><input {...secret} placeholder={s.key} {...typed("key")} /></Field>}
+        {s?.kind === "google" && <Field label="File from Google" hint="The app keeps the key in it on this computer, and gives it only to Google."><input type="file" required accept=".json,application/json" onChange={(e) => { const file = e.target.files?.[0]; if (file) void file.text().then((key) => set((f) => ({ ...f, key }))); }} /></Field>}
         {g?.url && <>
           {blanks.map((b) => <Field key={b} label={`Your ${b.replaceAll("_", " ")}`} hint="A part of the address that is only yours."><input required pattern="[A-Za-z0-9._\-]+" autoComplete="off" {...typed(`blank-${b}`)} /></Field>)}
           <Where g={g} url={url} />

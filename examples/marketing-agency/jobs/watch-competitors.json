@@ -1,7 +1,7 @@
 {
   "title": "Watch the competitors",
   "employee": "ben",
-  "instructions": "Look at what three similar businesses published lately. Say what seems to work, and name one thing none of them does.",
+  "instructions": "Look at three to five similar businesses: what they offer now, what they publish, what their customers praise and complain about, and which ads they run, as far as it can be read. Say what each one bets on, what seems to work and how you know, and what customers want that none of them gives. Facebook doesn't let programs read most ads. So for each business, give the link where the person can see them all, like https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&search_type=keyword_unordered&q=NAME, with the name in it, and never pretend that you saw them.",
   "autonomy": "auto",
   "maxCostUsd": 0.4,
   "schedule": {

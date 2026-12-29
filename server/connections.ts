@@ -4,6 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { mailAt, MAILS, mailOf, serviceOf, toolName, type Connection, type Fix, type Lookup, type Trouble } from "../shared/connections.ts";
 import { slug } from "../shared/model.ts";
+import { keyFrom } from "./google.ts";
 import { Refused } from "./office.ts";
 
 /** What the app keeps in a private file on this computer. */
@@ -76,7 +77,7 @@ export function cleanUrl(text: string) {
 
 /** Nothing the tool says may contain the key. */
 export function hide(text: string, secret: Secret) {
-  const words = "url" in secret ? Object.values(secret.headers).flatMap((v) => [v, v.replace(/^\w+ /, "")]) : [secret.password];
+  const words = "url" in secret ? Object.values(secret.headers).flatMap((v) => [v, v.replace(/^\w+ /, ""), JSON.stringify(v).slice(1, -1)]) : [secret.password];
   return words.filter((w) => w.length > 5).reduce((s, w) => s.replaceAll(w, "[hidden]"), text);
 }
 
@@ -251,6 +252,11 @@ export function fromForm(d: any, there: Pick<Connection, "id" | "kind" | "accoun
     const email = str(d.extra, 200);
     if (email && !/^[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+$/.test(email)) throw new Refused("This isn't an email address. Correct it, or leave it empty.");
     return { connection: { id: s.id, name: s.name, kind: s.kind }, secret: { url: s.places![0][1], headers: email ? { "user-agent": `Organization Zero ${email}` } : {} } };
+  }
+  if (s?.kind === "google") {
+    const property = str(d.extra, 40).replace(/^properties\//, "");
+    if (property && !/^\d+$/.test(property)) throw new Refused("The number of the property has only digits. The one that begins with G- is another one.");
+    return { connection: { id: s.id, name: s.name, kind: s.kind }, secret: { url: property ? `https://analyticsdata.googleapis.com/v1beta/properties/${property}` : "", headers: keyFrom(str(d.key, 8000)) } };
   }
   const key = str(d.key, 4000);
   if (/[\r\n]/.test(key)) throw new Refused("The key has more than one line. Copy only the key.");

@@ -1,7 +1,7 @@
 {
   "title": "Write an article",
   "employee": "zoe",
-  "instructions": "Write 500 to 700 words that answer one question customers ask. Add a title and a short description for search results.",
+  "instructions": "Write 600 to 900 words that answer one question customers really ask, better than the pages they find today. Give the answer in the first lines, then what only someone from the business would know. Add a title of at most 60 letters and a description of at most 155 for search results. No filler, no general advice that fits any business.",
   "autonomy": "always",
   "maxCostUsd": 0.6
 }
