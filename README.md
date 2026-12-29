@@ -16,7 +16,7 @@ With [Node.js](https://nodejs.org) 20.19 or newer, paste this line into your ter
 git clone https://github.com/pedroenriquefreitas/organization-zero.git && cd organization-zero && npm install && npm start
 ```
 
-The app opens in your browser and asks for an Anthropic key from the [Claude Console](https://platform.claude.com). Next time, `npm start` is enough. To look around without a key, with made-up work, use `npm run practice`. The app comes with three [example companies](examples), and you create your own next to them.
+The app opens in your browser and asks for an Anthropic key from the [Claude Console](https://platform.claude.com). Next time, `npm start` is enough. To look around without a key, with made-up work, use `npm run practice`. The app comes with two [example companies](examples), and you create your own next to them.
 
 ## Features
 

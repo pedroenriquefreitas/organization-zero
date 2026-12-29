@@ -11,7 +11,7 @@ import { Office } from "../server/office.ts";
 
 function office(t: TestContext, work: (ask: Ask) => object = () => ({})) {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
-  cpSync("examples/stoccer", dir, { recursive: true });
+  cpSync("test/companies/stoccer", dir, { recursive: true });
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const asks: Ask[] = [];
   const o = new Office(dir, async (ask) => {

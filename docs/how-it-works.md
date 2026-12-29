@@ -40,7 +40,7 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 | `rules/*.json` | One numbered rule per file |
 | `runs/`, `forum/` | The work done and the messages |
 
-The folder `examples` holds three companies to look around in: a financial research desk, a marketing agency, and a small team for Stoccer, a fantasy football game. They are copied to `companies` the first time you start the app. Create your own company next to them. After that, you can delete the folders of the examples. Your own companies stay on your computer and are not part of this repository.
+The folder `examples` holds two companies to look around in: a financial research desk and a marketing agency. When you start the app, each one is copied to `companies` once. An update never changes a company you already have. Create your own next to them. You can delete the folders of the examples, and they won't come back. Your own companies stay on your computer and are not part of this repository.
 
 ## Limits that protect you
 
@@ -60,6 +60,6 @@ The folder `examples` holds three companies to look around in: a financial resea
 
 ## Show a day to other people
 
-In Settings, press **Start recording**, let your team work, then stop. `npm run demo` with the name of the company's folder, such as `npm run demo stoccer`, turns the recording into a web page in the `demo` folder. Visitors can replay the day, and it costs nothing. Read it before you publish it: it shows the company's description, rules and work.
+In Settings, press **Start recording**, let your team work, then stop. `npm run demo` with the name of the company's folder, such as `npm run demo marketing-agency`, turns the recording into a web page in the `demo` folder. Visitors can replay the day, and it costs nothing. Read it before you publish it: it shows the company's description, rules and work.
 
 If the day has work that read your database or a connected tool, the command stops, so you don't publish your numbers by accident.

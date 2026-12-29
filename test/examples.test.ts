@@ -7,7 +7,7 @@ import { bosses, coordinatorOf, leaders, readCompany, slug } from "../shared/mod
 
 test("every example company is complete, and costs nothing until somebody asks for work", () => {
   const all = readdirSync("examples");
-  assert.ok(all.length >= 3);
+  assert.deepEqual(all.sort(), ["financial-research", "marketing-agency"]);
   for (const id of all) {
     const c = readCompany(new Folder(join("examples", id)).read()), people = c.employees.map((e) => e.id);
     assert.ok(id === slug(id) && c.name.endsWith(" (example)") && c.about.trim(), id);

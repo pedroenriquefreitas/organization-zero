@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,9 +10,8 @@ import { createApp } from "../server/app.ts";
 import { practice, practiceData, practiceTools } from "../server/practice.ts";
 import { pretendClaude, say, use } from "./pretend.ts";
 
-async function open(t: TestContext) {
-  const dir = mkdtempSync(join(tmpdir(), "oz-app-"));
-  const app = createApp({ companies: join(dir, "companies"), examples: "examples", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools }, mail: async () => {} });
+async function open(t: TestContext, examples = "test/companies", dir = mkdtempSync(join(tmpdir(), "oz-app-"))) {
+  const app = createApp({ companies: join(dir, "companies"), examples, screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools }, mail: async () => {} });
   await new Promise<void>((ok) => app.listen(0, "127.0.0.1", ok));
   t.after(() => { app.closeAllConnections(); app.close(); rmSync(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;
@@ -180,4 +179,21 @@ test("an employee without the internet gets no way to open it, only the steps th
   assert.deepEqual([value.work, steps, searches ?? 0], ["From memory", ["step: Writing from what I know"], 0]);
   const main = seen.find((b) => b.tools?.length);
   assert.deepEqual(main.tools.map((x: any) => x.name).filter((n: string) => n !== "DeferredToolPlaceholder").sort(), ["StructuredOutput", "mcp__desk__progress"]);
+});
+
+test("an update adds new examples, and never touches a company that is already there", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "oz-app-")), at = join(dir, "companies");
+  // The person's own company, and one of theirs with the same folder name as an example.
+  cpSync("test/companies/stoccer", join(at, "stoccer"), { recursive: true });
+  mkdirSync(join(at, "marketing-agency"));
+  writeFileSync(join(at, "marketing-agency/company.json"), JSON.stringify({ name: "My own agency", employees: [] }));
+  const all = (folder: string) => Object.fromEntries((readdirSync(folder, { recursive: true }) as string[]).filter((f) => statSync(join(folder, f)).isFile()).sort().map((f) => [f, readFileSync(join(folder, f), "utf8")]));
+  const mine = () => [all(join(at, "stoccer")), all(join(at, "marketing-agency"))], before = mine();
+  await open(t, "examples", dir);
+  assert.deepEqual(mine(), before);
+  assert.ok(existsSync(join(at, "financial-research/company.json")), "the missing example is added");
+  // A deleted example stays deleted at the next start.
+  rmSync(join(at, "financial-research"), { recursive: true });
+  await open(t, "examples", dir);
+  assert.deepEqual([existsSync(join(at, "financial-research")), mine()], [false, before]);
 });

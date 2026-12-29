@@ -1,4 +1,4 @@
-// Turns a recorded day into a web page anyone can open: npm run demo stoccer
+// Turns a recorded day into a web page anyone can open: npm run demo my-company
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,7 +8,11 @@ import { isPrivate } from "../shared/connections.ts";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const home = process.env.ORGANIZATION_ZERO_HOME ?? root;
 const practice = process.argv.includes("--practice");
-const id = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? "stoccer";
+const id = process.argv.slice(2).find((a) => !a.startsWith("--"));
+if (!id) {
+  console.error("\nWrite the name of the company's folder too, such as: npm run demo marketing-agency\n");
+  process.exit(1);
+}
 const file = join(home, practice ? "practice" : "companies", id, "recording.jsonl");
 if (!existsSync(file)) {
   console.error(`\n"${id}" has no recording yet. Start one in the app: Settings, Record a day.\n`);
