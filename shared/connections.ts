@@ -25,7 +25,7 @@ export type Trouble = { said: string; tried: string[]; fixes: { text: string; li
 export const SERVICES: Service[] = [
   {
     id: "sec", name: "Official company numbers", kind: "open", what: "Sales, profit and reports of companies listed in the US", also: /^(sec|edgar|stocks?|stock numbers|company (numbers|reports|filings))$/,
-    places: [["SEC", "https://data.sec.gov"]], readOnly: true, extra: { label: "Your email address", hint: "The SEC asks every program for a contact. It goes to the SEC and nowhere else." },
+    places: [["SEC", "https://data.sec.gov"]], readOnly: true, extra: { label: "Your email address, if you like", hint: "Numbers work without it. The SEC only opens whole reports to programs that give a contact. It goes to the SEC and nowhere else." },
     fixes: [{ text: "The website of the SEC may be down or busy. Try again in a few minutes.", link: "https://www.sec.gov" }],
   },
   {

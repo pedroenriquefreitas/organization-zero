@@ -13,9 +13,11 @@ const LETTERS = 14_000;
 
 // ---- Asking the SEC. It wants programs to say what they are, and to ask at most ten times a second.
 
-// It also wants an address to write to, so the person gives theirs when they connect it.
-let who = "Organization Zero, open source desktop app";
-const knock = (secret: Secret) => { if ("url" in secret && secret.headers["user-agent"]) who = secret.headers["user-agent"]; };
+// The numbers are open to any program. Whole reports need an address to write to, which the person can give when they connect it.
+const NOBODY = "Organization Zero, open source desktop app";
+let who = NOBODY;
+const knock = (secret: Secret) => { const next = ("url" in secret && secret.headers["user-agent"]) || NOBODY; if (next !== who) { who = next; listed = undefined; } };
+const known = () => who.includes("@");
 const kept = join(tmpdir(), "organization-zero-sec");
 let turn = Promise.resolve();
 const inTurn = () => (turn = turn.then(() => new Promise((r) => setTimeout(r, 130))));
@@ -38,20 +40,32 @@ const json = async (url: string, hours?: number) => JSON.parse(await get(url, ho
 
 export type Listed = { cik: number; ticker: string; name: string };
 let listed: { at: number; all: Listed[] } | undefined;
+const withTickers = async (): Promise<Listed[]> => (Object.values(await json("https://www.sec.gov/files/company_tickers.json", 24)) as { cik_str: number; ticker: string; title: string }[]).map((x) => ({ cik: x.cik_str, ticker: x.ticker, name: x.title }));
+/** Everyone who reported what they own at the end of a recent quarter. It has the names, and the ticker is only known one by one. */
+async function withoutTickers(): Promise<Listed[]> {
+  const all = new Map<number, Listed>(), now = new Date();
+  let failed: unknown;
+  for (let back = 1; back <= 4; back++) {
+    const q = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3 * back, 1));
+    try { for (const x of (await json(`https://data.sec.gov/api/xbrl/frames/us-gaap/Assets/USD/CY${q.getUTCFullYear()}Q${Math.floor(q.getUTCMonth() / 3) + 1}I.json`, 72)).data as { cik: number; entityName: string }[]) if (!all.has(x.cik)) all.set(x.cik, { cik: x.cik, ticker: "", name: x.entityName }); } catch (e) { failed = e; }
+  }
+  if (!all.size) throw failed;
+  return [...all.values()];
+}
 async function companies(): Promise<Listed[]> {
   if (!listed || Date.now() - listed.at > DAY) {
-    const all = Object.values(await json("https://www.sec.gov/files/company_tickers.json", 24)) as { cik_str: number; ticker: string; title: string }[];
-    listed = { at: Date.now(), all: all.map((x) => ({ cik: x.cik_str, ticker: x.ticker, name: x.title })) };
+    listed = { at: Date.now(), all: known() ? await withTickers() : await withoutTickers() };
   }
   return listed.all;
 }
 const plainName = (s: string) => s.toLowerCase().replace(/[.,']/g, "").replace(/\b(inc|corp|corporation|company|co|plc|ltd|sa|nv|ag|the|holdings?|group)\b/g, "").replace(/\s+/g, " ").trim();
 export function pick(all: Listed[], wanted: unknown): Listed {
   const w = String(wanted ?? "").trim(), ticker = w.toUpperCase().replace(".", "-");
-  const found = all.find((x) => x.ticker === ticker) ?? all.find((x) => plainName(x.name) === plainName(w)) ?? (plainName(w).length > 3 ? all.find((x) => plainName(x.name).startsWith(plainName(w))) : undefined);
-  if (!found) throw new Refused(`“${w}” isn't in the list of the SEC. Give the ticker, such as MSFT. Companies that aren't listed in the United States aren't here, and neither are most funds.`);
+  const found = all.find((x) => ticker && x.ticker === ticker) ?? all.find((x) => plainName(x.name) === plainName(w)) ?? (plainName(w).length > 3 ? all.find((x) => plainName(x.name).startsWith(plainName(w))) : undefined);
+  if (!found) throw new Refused(`“${w}” isn't in the list of the SEC. Give the ${all.some((x) => x.ticker) ? "ticker, such as MSFT" : "full name, such as Microsoft Corporation, and not the ticker"}. Companies that aren't listed in the United States aren't here, and neither are most funds.`);
   return found;
 }
+const title = (x: Listed) => (x.ticker ? `${x.name} (${x.ticker})` : x.name);
 const padded = (cik: number) => `CIK${String(cik).padStart(10, "0")}`;
 const filingUrl = (cik: number, accn: string, doc = `${accn}-index.htm`) => `https://www.sec.gov/Archives/edgar/data/${cik}/${accn.replaceAll("-", "")}/${doc}`;
 
@@ -196,7 +210,7 @@ async function priceText(x: Listed, price: number, marginThen: number | undefine
   const needs = (rate: number) => (margin === undefined || end === undefined ? undefined : neededGrowth(whole, t.v.sales!, margin, end, rate));
   return [
     ...(n.currency !== "USD" ? [`Careful: this company reports in ${n.currency}, so the price has to be in ${n.currency} for one ordinary share. A paper sold in New York can stand for several of them.`] : []),
-    `${x.name} (${x.ticker}) at ${price} ${n.currency} a share. Numbers for the twelve months to ${t.end}, from [this filing](${filingUrl(x.cik, t.accn)}) and the ones before it. The app did the sums.`,
+    `${title(x)} at ${price} ${n.currency} a share. Numbers for the twelve months to ${t.end}, from [this filing](${filingUrl(x.cik, t.accn)}) and the ones before it. The app did the sums.`,
     ["| What | Value |", "| --- | --- |", row(`Value of all shares, ${n.currency} millions`, mio(value)), row("Value with debt and without cash", mio(whole)), row("Price for one of profit (P/E)", t.v.profit && t.v.profit > 0 ? nr(value / t.v.profit, 1) : "no profit"), row("Price for one of free cash flow", cash && cash > 0 ? nr(value / cash, 1) : "no free cash flow"), row("Value for one of sales", nr(whole / t.v.sales, 1)), row("Free cash flow of sales", pct(margin)), row("The same, after pay in shares", pct(share(cash === undefined ? undefined : cash - (t.v.paidInShares ?? 0), t.v.sales))), row("Sales growth a year, last 3, 5 and 10 years", [3, 5, 10].map((k) => pct(past(k))).join(", "))].join("\n"),
     needs(0.09) === undefined ? "There is no honest answer to what growth this price needs: the free cash flow is missing or too small. Ask again with margin_in_ten_years, the part of sales you think can stay as free cash flow, in percent, and say in your work why you think so."
       : `What the price needs: sales have to grow ${pct(needs(0.09))} a year for ten years, if ${pct(end)} of sales is free cash flow by then, the owner wants 9% a year, and growth after that is 3%. If the owner is happy with 8%, it needs ${pct(needs(0.08))}. If they want 10%, it needs ${pct(needs(0.1))}. Compare this with the growth of the past years. It's a sum with assumptions and not a forecast, so name them.`,
@@ -214,7 +228,7 @@ const frame = async (tag: string, year: number): Promise<Map<number, number>> =>
   try { return new Map(((await json(`https://data.sec.gov/api/xbrl/frames/us-gaap/${tag}/USD/CY${year}.json`, 72)).data as { cik: number; val: number }[]).map((x) => [x.cik, x.val])); } catch { return new Map(); }
 };
 const largest = (maps: Map<number, number>[]) => { const all = new Map<number, number>(); for (const m of maps) for (const [k, v] of m) all.set(k, Math.max(v, all.get(k) ?? -Infinity)); return all; };
-const known = async (cik: number) => { const s = await json(`https://data.sec.gov/submissions/${padded(cik)}.json`, 24); return { sic: Number(s.sic) || 0, field: String(s.sicDescription ?? "") }; };
+const doing = async (cik: number) => { const s = await json(`https://data.sec.gov/submissions/${padded(cik)}.json`, 24); return { sic: Number(s.sic) || 0, field: String(s.sicDescription ?? ""), ticker: String(s.tickers?.[0] ?? "") }; };
 const SORTS = ["growth", "growth_3y", "operating_margin", "cash_margin", "sales"] as const;
 
 async function findText(input: any): Promise<string> {
@@ -240,9 +254,10 @@ async function findText(input: any): Promise<string> {
   for (const r of rows) {
     if (out.length >= many || asked >= (wanted ? 250 : many)) break;
     asked++;
-    const { sic, field: does } = await known(r.x.cik).catch(() => ({ sic: 0, field: "" }));
+    const { sic, field: does, ticker } = await doing(r.x.cik).catch(() => ({ sic: 0, field: "", ticker: "" }));
+    if (!r.x.ticker && !ticker) continue; // It reports, but nobody can buy it on an exchange.
     if (wanted && !wanted.some(([a, b]) => sic >= a && sic <= b)) continue;
-    out.push(`| ${r.x.ticker} | ${r.x.name} | ${does.toLowerCase()} | ${mio(r.sales)} | ${pct(r.growth)} | ${pct(r.growth_3y)} | ${pct(r.operating_margin)} | ${pct(r.cash_margin)} |`);
+    out.push(`| ${r.x.ticker || ticker} | ${r.x.name} | ${does.toLowerCase()} | ${mio(r.sales)} | ${pct(r.growth)} | ${pct(r.growth_3y)} | ${pct(r.operating_margin)} | ${pct(r.cash_margin)} |`);
   }
   if (!out.length) return "No company fits. Ask for less, or leave the field out.";
   return [`${rows.length} companies pass the numbers${wanted ? `, before looking at the field. These are the first ${out.length} in ${field}, sorted by ${by}` : `. These are the first ${out.length}, sorted by ${by}`}. Year ${year}, from reports to the SEC ([source](https://data.sec.gov/api/xbrl/frames/us-gaap/Revenues/USD/CY${year}.json)). Sales in USD millions.`,
@@ -280,7 +295,7 @@ async function filingsText(x: Listed, kind: string): Promise<string> {
   const rows = (r.form ?? []).map((form: string, i: number) => ({ form, filed: r.filingDate[i], to: r.reportDate[i], accn: r.accessionNumber[i], doc: r.primaryDocument[i], items: r.items?.[i] ?? "" }))
     .filter((f: any) => (KINDS[kind] ?? /^(10-[KQ]|20-F|40-F|6-K|8-K)/).test(f.form)).slice(0, kind === "events" ? 15 : 10);
   if (!rows.length) return "The SEC has no reports of this kind for this company.";
-  return `Reports of ${x.name} (${x.ticker}) to the SEC, the newest first. In 8-K reports, item 2.02 means results, 1.01 a contract, 2.01 a purchase or sale, 5.02 a change at the top, 1.05 a security breach.\n${rows.map((f: any) => `- ${f.form}, filed ${f.filed}${f.to ? `, for ${f.to}` : ""}${f.items ? `, items ${f.items}` : ""}: ${filingUrl(x.cik, f.accn, f.doc)}`).join("\n")}`;
+  return `Reports of ${title(x)} to the SEC, the newest first. In 8-K reports, item 2.02 means results, 1.01 a contract, 2.01 a purchase or sale, 5.02 a change at the top, 1.05 a security breach.\n${rows.map((f: any) => `- ${f.form}, filed ${f.filed}${f.to ? `, for ${f.to}` : ""}${f.items ? `, items ${f.items}` : ""}: ${filingUrl(x.cik, f.accn, f.doc)}`).join("\n")}`;
 }
 
 // ---- What employees get
@@ -289,7 +304,7 @@ const text = { type: "string" }, number = { type: "number" };
 const form = (properties: Record<string, object>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false });
 const TOOLS: { name: string; about: string; description: string; inputSchema: Record<string, unknown>; run: (input: any) => Promise<string> }[] = [
   { name: "company_numbers", about: "Sales, margins, profit, cash, debt and shares by year and quarter", description: "Official numbers of up to four companies listed in the United States, by year and by quarter, with margins and growth already worked out and a link to each report. Always start here for numbers of a company, instead of the web.",
-    inputSchema: form({ companies: { type: "array", items: text, description: "Tickers, such as MSFT." }, years: { ...number, description: "How many years, up to 12. 5 if left out." }, quarters: { ...number, description: "How many quarters, up to 12. 6 if left out." } }, ["companies"]),
+    inputSchema: form({ companies: { type: "array", items: text, description: "Full names, such as Microsoft Corporation, or tickers." }, years: { ...number, description: "How many years, up to 12. 5 if left out." }, quarters: { ...number, description: "How many quarters, up to 12. 6 if left out." } }, ["companies"]),
     async run({ companies: wanted, years = 5, quarters = 6 }) {
       const all = await companies(), list = [wanted ?? []].flat().slice(0, 4);
       if (!list.length) throw new Refused("Name at least one company.");
@@ -299,7 +314,7 @@ const TOOLS: { name: string; about: string; description: string; inputSchema: Re
           if (!n.years.length && !n.quarters.length) return `${x.name}: the SEC has no numbers in a form the app can read.`;
           const table = (name: string, l: Period[], many: number) => (l.length && many > 0 ? `${name}\n${tableOf(x.cik, n, l, Math.min(many, 12))}` : "");
           const newest = [n.years[0]?.end ?? "", n.quarters[0]?.end ?? ""].sort().at(-1)!, old = Date.now() - Date.parse(newest) > 200 * DAY;
-          return [`${x.name} (${x.ticker})${old ? `. Careful: the newest numbers here are from ${newest}. Find newer ones in its reports or on its own website` : ""}`, table("Years", n.years, years), table("Single quarters", n.quarters, quarters)].filter(Boolean).join("\n\n");
+          return [`${title(x)}${old ? `. Careful: the newest numbers here are from ${newest}. Find newer ones in its reports or on its own website` : ""}`, table("Years", n.years, years), table("Single quarters", n.quarters, quarters)].filter(Boolean).join("\n\n");
         } catch (e) { return `${w}: ${e instanceof Error ? e.message : "It didn't work."}`; }
       }));
       return `${parts.join("\n\n---\n\n")}\n\nFree cash flow is cash from operations without spending on buildings and equipment. "–" means the company didn't report it under a name the app knows, and not zero. Numbers of shares from before a split can't be compared with later ones.`;
@@ -316,11 +331,14 @@ const TOOLS: { name: string; about: string; description: string; inputSchema: Re
     run: async ({ url, about }) => partsAbout(textOf(await get(String(url), 72)), String(about ?? "")) },
 ];
 
+/** Without an address to write to, the SEC doesn't open the reports themselves. */
+const usable = () => TOOLS.filter((t) => known() || t.name !== "read_report");
+
 export const sec: ToolSource = {
-  look: async (secret) => { knock(secret); try { await companies(); } catch (e) { throw trouble("The SEC didn't let the app in.", e instanceof Error ? e.message : ""); } return TOOLS.map(({ name, about }): Lookup => ({ name, about, on: true })); },
+  look: async (secret) => { knock(secret); try { await companies(); } catch (e) { throw trouble("The SEC didn't let the app in.", e instanceof Error ? e.message : ""); } return usable().map(({ name, about }): Lookup => ({ name, about, on: true })); },
   open: async (secret, connection) => {
     knock(secret);
-    const tools = TOOLS.filter((t) => connection.tools.some((x) => x.on && x.name === t.name));
+    const tools = usable().filter((t) => connection.tools.some((x) => x.on && x.name === t.name));
     return {
       id: connection.id, name: connection.name, open: true, tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
       async call(name, input) {

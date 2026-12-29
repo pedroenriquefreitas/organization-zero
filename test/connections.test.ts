@@ -156,6 +156,8 @@ test("what starts switched on is useful and small", () => {
 test("the form: known tools bring their address, and anything else needs a safe one", () => {
   assert.deepEqual(fromForm({ service: "new-relic", key: " NRAK-1 " }), { connection: { id: "new-relic", name: "New Relic", kind: "api" }, secret: { url: "https://api.newrelic.com/graphql", headers: { "API-Key": "NRAK-1" } } });
   assert.deepEqual((fromForm({ service: "posthog", key: "phx_1" }).secret as any).headers, { "x-posthog-read-only": "true", "x-posthog-mcp-mode": "tools", Authorization: "Bearer phx_1" });
+  assert.deepEqual((fromForm({ service: "sec" }).secret as any).headers, {}, "public numbers need nothing from the person");
+  assert.throws(() => fromForm({ service: "sec", extra: "nobody" }), /isn't an email address/);
   assert.throws(() => fromForm({ service: "supabase", key: "sbp_1", extra: "a&read_only=false" }), /Project ID/);
   assert.deepEqual(fromForm({ name: "Our CRM", url: "https://crm.example/mcp", key: "abc" }), { connection: { id: "our-crm", name: "Our CRM", kind: "mcp" }, secret: { url: "https://crm.example/mcp", headers: { Authorization: "Bearer abc" } } });
   assert.deepEqual(fromForm({ service: "email", user: "hi@gmail.com", host: "imap.gmail.com", password: "abcd efgh ijkl mnop" }).secret, { host: "imap.gmail.com", port: 993, user: "hi@gmail.com", password: "abcdefghijklmnop" });

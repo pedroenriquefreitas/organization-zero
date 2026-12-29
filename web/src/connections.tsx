@@ -146,7 +146,7 @@ function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { 
           {!at && f.user?.includes("@") && <Field label="Mail server" hint="Your email company calls it the IMAP server. If Google runs this address, close this and choose Gmail."><input required placeholder="imap.example.com" {...typed("host")} /></Field>}</>}
         {s?.kind === "open" && <p>These numbers and reports are public, so there is no key, and they cost nothing extra. Every employee who can use the internet looks here first, before searching the web.</p>}
         <Steps steps={steps} />
-        {s?.extra && <Field label={s.extra.label} hint={s.extra.hint}><input required type={s.kind === "open" ? "email" : "text"} autoComplete={s.kind === "open" ? "email" : "off"} {...typed("extra")} /></Field>}
+        {s?.extra && <Field label={s.extra.label} hint={s.extra.hint}><input required={s.kind !== "open"} type={s.kind === "open" ? "email" : "text"} autoComplete={s.kind === "open" ? "email" : "off"} {...typed("extra")} /></Field>}
         {(s?.kind === "mcp" || s?.kind === "api") && <Field label={`Key from ${s.name}`}><input {...secret} placeholder={s.key} {...typed("key")} /></Field>}
         {g?.url && <>
           {blanks.map((b) => <Field key={b} label={`Your ${b.replaceAll("_", " ")}`} hint="A part of the address that is only yours."><input required pattern="[A-Za-z0-9._\-]+" autoComplete="off" {...typed(`blank-${b}`)} /></Field>)}

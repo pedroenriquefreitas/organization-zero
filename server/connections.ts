@@ -249,8 +249,8 @@ export function fromForm(d: any, there: Pick<Connection, "id" | "kind" | "accoun
   }
   if (s?.kind === "open") {
     const email = str(d.extra, 200);
-    if (!/^[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+$/.test(email)) throw new Refused("Write your email address. The SEC wants to know who is asking.");
-    return { connection: { id: s.id, name: s.name, kind: s.kind }, secret: { url: s.places![0][1], headers: { "user-agent": `Organization Zero ${email}` } } };
+    if (email && !/^[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+$/.test(email)) throw new Refused("This isn't an email address. Correct it, or leave it empty.");
+    return { connection: { id: s.id, name: s.name, kind: s.kind }, secret: { url: s.places![0][1], headers: email ? { "user-agent": `Organization Zero ${email}` } : {} } };
   }
   const key = str(d.key, 4000);
   if (/[\r\n]/.test(key)) throw new Refused("The key has more than one line. Copy only the key.");

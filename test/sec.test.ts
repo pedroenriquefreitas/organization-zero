@@ -36,6 +36,10 @@ test("companies by ticker or name, and the right part of a long report", () => {
   const all = [{ cik: 1, ticker: "MSFT", name: "MICROSOFT CORP" }, { cik: 2, ticker: "BRK-B", name: "Berkshire Hathaway Inc" }];
   assert.deepEqual([pick(all, "msft").cik, pick(all, "Microsoft").cik, pick(all, "BRK.B").cik], [1, 1, 2]);
   assert.throws(() => pick(all, "Padaria do Zé"), /isn't in the list/);
+  const nameless = all.map((x) => ({ ...x, ticker: "" }));
+  assert.equal(pick(nameless, "Microsoft").cik, 1, "without an email address there are only names");
+  assert.throws(() => pick(nameless, "MSFT"), /full name/);
+  assert.throws(() => pick(nameless, ""), /isn't in the list/);
   const text = textOf(`<html><head><style>x{}</style></head><body><p>Weather &amp; sales were fine.</p>${"<p>Nothing to see here at all in this part.</p>".repeat(60)}<div>One customer accounted for 31% of revenue.</div></body></html>`);
   assert.ok(text.startsWith("Weather & sales were fine."));
   assert.match(partsAbout(text, "customer accounted revenue"), /31% of revenue/);
