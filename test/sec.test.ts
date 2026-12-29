@@ -1,7 +1,7 @@
 // Official numbers: what companies report, turned into years, quarters and sums.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lastYear, neededGrowth, numbersFrom, partsAbout, pick, tableOf, signsIn, textOf, worth } from "../server/sec.ts";
+import { investedOf, lastYear, usualMargin, neededGrowth, numbersFrom, partsAbout, pick, tableOf, signsIn, textOf, worth } from "../server/sec.ts";
 import { closedPage } from "../server/desk.ts";
 
 const fact = (start: string | undefined, end: string, val: number, form = "10-Q", filed = end) => ({ ...(start ? { start } : {}), end, val, form, filed, accn: "0000000001-26-000001" });
@@ -26,6 +26,16 @@ test("years and quarters come out of what a company reported, corrected, and wit
   assert.equal(lastYear(n)!.v.sales, 1000e6);
   const { PaymentsToAcquirePropertyPlantAndEquipment: _, ...rest } = FACTS["us-gaap"];
   assert.doesNotMatch(tableOf(7, numbersFrom({ "us-gaap": rest }), numbersFrom({ "us-gaap": rest }).years, 5), /Free cash flow/, "without what was invested, nobody knows the free cash flow");
+});
+test("money put into oil wells counts, and the small rest alone never stands for everything", () => {
+  const { PaymentsToAcquirePropertyPlantAndEquipment: _, ...rest } = FACTS["us-gaap"];
+  const year = (v: number) => usd(fact("2025-01-01", "2025-12-31", v, "10-K"));
+  const of = (more: object) => numbersFrom({ "us-gaap": { ...rest, ...more } }).years[0].v.invested;
+  assert.equal(of({ PaymentsToAcquireOtherPropertyPlantAndEquipment: year(9e6) }), undefined);
+  assert.equal(of({ PaymentsToAcquireOilAndGasPropertyAndEquipment: year(90e6), PaymentsToAcquireOtherPropertyPlantAndEquipment: year(9e6) }), 99e6);
+  assert.equal(of({ PaymentsToAcquireProductiveAssets: year(95e6), PaymentsToAcquireOilAndGasPropertyAndEquipment: year(90e6) }), 95e6, "the total isn't added to its part");
+  assert.equal(investedOf(5e6, 90e6), 95e6);
+  assert.equal(usualMargin({ currency: "USD", quarters: [], years: [0.25, 0.5, 0.75].map((m) => ({ start: "", end: "", accn: "", v: { sales: 100, fromOperations: m * 100 + 10, invested: 5, paidInShares: 5 } })) }), 0.5);
 });
 test("what a price assumes: the sum goes both ways, and says when it can't be done", () => {
   const value = worth(1000, 0.2, 0.25, 0.12, 0.09, 0.03);

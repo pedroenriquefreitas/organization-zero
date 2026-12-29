@@ -10,7 +10,7 @@ import {
 import { chatgptBy, signedIn } from "./chatgpt.ts";
 import { AgentError, answerSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type LastLook } from "./agent.ts";
 import { Folder } from "./folder.ts";
-import { coveredFor, coveredNow } from "./covered.ts";
+import { beforeIt, coveredFor, coveredNow } from "./covered.ts";
 import { cleanLines, gapsPrompt, gapsSchema, mayPass, MORE, planPrompt, planSchema } from "./plan.ts";
 import { honest, linksIn } from "../shared/report.ts";
 import { takeVisuals, visualLine } from "../shared/visual.ts";
@@ -298,7 +298,7 @@ export class Office {
       }
       const { text, sources } = tidy(answer.work, (answer.sources ?? []).map((s) => ({ title: str(s?.title, 120), url: str(s?.url, 2000) })));
       // Who looked nothing up can only know what they were given. So what isn't there doesn't pass.
-      const checked = looksUp(run) ? { text, out: [] } : honest(text, givenTo(run));
+      const checked = looksUp(run) ? { text, out: [] } : honest(text, givenTo(run) + beforeIt(this.company(), run));
       for (const out of checked.out) run.activity.push({ at: now(), kind: "app", text: out });
       run.draft = checked.text;
       run.covered = str(answer.covered, 400) || undefined;
@@ -364,7 +364,7 @@ export class Office {
     try {
       // What was read in a private tool never goes to DeepSeek here either.
       const pictures = /\]\(visual:/.test(answer.work);
-      const { value, costUsd } = await this.brain({ ...(pictures ? { offline: true, kits: { most: 2, list: [viewer(this.folder, [...(run.visuals ?? []), ...c.runs.flatMap((r) => r.visuals ?? [])], (what) => say(`Looking at ${what}`), signal)] } } : {}), ai: ready(aiFor(c, lead, run), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? Math.min(CHECK_COST, left) : pictures ? 0.3 : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run)) });
+      const { value, costUsd } = await this.brain({ ...(pictures ? { offline: true, kits: { most: 2, list: [viewer(this.folder, [...(run.visuals ?? []), ...c.runs.flatMap((r) => r.visuals ?? [])], (what) => say(`Looking at ${what}`), signal)] } } : {}), ai: ready(aiFor(c, lead, run), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? Math.min(CHECK_COST, left) : pictures ? 0.3 : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run) + beforeIt(c, run)) });
       if (signal.aborted) return answer;
       this.spent.delete(run.id);
       run.costs.push({ at: now(), usd: costUsd });

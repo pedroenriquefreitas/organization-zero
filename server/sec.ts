@@ -80,7 +80,10 @@ const MEASURES = {
   operating: { gaap: ["OperatingIncomeLoss"], ifrs: ["ProfitLossFromOperatingActivities"] },
   profit: { gaap: ["NetIncomeLoss", "ProfitLoss"], ifrs: ["ProfitLossAttributableToOwnersOfParent", "ProfitLoss"] },
   fromOperations: { gaap: ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"], ifrs: ["CashFlowsFromUsedInOperatingActivities"] },
-  invested: { gaap: ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets", "PaymentsToAcquireOtherPropertyPlantAndEquipment", "PaymentsForCapitalImprovements"], ifrs: ["PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"] },
+  invested: { gaap: ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"], ifrs: ["PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"], largest: true },
+  // Oil and gas companies report what they spend on wells under names of their own, and the small rest next to it.
+  wells: { gaap: ["PaymentsToAcquireOilAndGasPropertyAndEquipment", "PaymentsToExploreAndDevelopOilAndGasProperties"], largest: true },
+  otherInvested: { gaap: ["PaymentsToAcquireOtherPropertyPlantAndEquipment"] },
   paidInShares: { gaap: ["ShareBasedCompensation"], ifrs: ["AdjustmentsForSharebasedPayments"] },
   buybacks: { gaap: ["PaymentsForRepurchaseOfCommonStock"], ifrs: ["PaymentsToAcquireOrRedeemEntitysShares"] },
   shares: { gaap: ["WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasic"], ifrs: ["AdjustedWeightedAverageShares", "WeightedAverageShares"], unit: "shares" },
@@ -133,10 +136,11 @@ export function numbersFrom(facts: any): Numbers {
       if (!p) by.push(p = { start: f.start!, end: f.end, accn: f.accn, v: {} });
       if (p.v[name] === undefined || (largest && f.val > p.v[name]!)) p.v[name] = f.val;
     };
-    for (const name of ["sales", "profit", "gross", "costs", "operating", "fromOperations", "invested", "paidInShares", "buybacks", "perShare"] as Name[]) {
+    for (const name of ["sales", "profit", "gross", "costs", "operating", "fromOperations", "invested", "wells", "otherInvested", "paidInShares", "buybacks", "perShare"] as Name[]) {
       const m: Measure = MEASURES[name];
       for (const list of read(name)) for (const f of single(list)[which]) put(name, f, m.largest);
     }
+    for (const p of by) p.v.invested = investedOf(p.v.invested, p.v.wells, p.v.otherInvested);
     // An average number of shares can't be worked out from the others, so only what was reported counts.
     for (const list of read("shares")) for (const f of once(list.filter((f) => f.start && (which === "years" ? isYear(days(f)) : isQuarter(days(f)))))) put("shares", f);
     for (const p of by) for (const name of ["cash", "shortInvestments", "longDebt", "shortDebt", "inventory"] as Name[]) for (const list of read(name)) {
@@ -148,6 +152,8 @@ export function numbersFrom(facts: any): Numbers {
   };
   return { currency, years: periods("years"), quarters: periods("quarters") };
 }
+/** Everything put into buildings, machines and wells. The "other" part alone would make a company look rich that isn't, so then nothing is known. */
+export const investedOf = (all?: number, wells?: number, other = 0) => (wells === undefined || (all ?? 0) >= wells + other ? all : wells + Math.max(all ?? 0, other));
 const free = (p?: Period) => (p?.v.fromOperations === undefined || p.v.invested === undefined ? undefined : p.v.fromOperations - p.v.invested);
 const debt = (p?: Period) => (p?.v.longDebt === undefined && p?.v.shortDebt === undefined ? undefined : (p!.v.longDebt ?? 0) + (p!.v.shortDebt ?? 0));
 const money = (p?: Period) => (p?.v.cash === undefined ? undefined : p.v.cash + (p.v.shortInvestments ?? 0));
@@ -225,6 +231,12 @@ export function neededGrowth(value: number, sales: number, now: number, then: nu
   return (low + high) / 2;
 }
 
+/** What stays of sales as free cash flow after pay in shares, over the last three years together. Longer ago, a young company was another one. */
+export function usualMargin(n: Numbers): number | undefined {
+  const all = n.years.slice(0, 3).flatMap((p) => { const f = free(p); return f === undefined || !p.v.sales ? [] : [(f - (p.v.paidInShares ?? 0)) / p.v.sales]; });
+  return all.length < 3 ? undefined : all.reduce((a, b) => a + b, 0) / 3;
+}
+
 async function priceText(x: Listed, price: number, marginThen: number | undefined): Promise<string> {
   const n = await factsOf(x), t = lastYear(n);
   if (!(price > 0)) throw new Refused("Give today's price of one share, in the currency of the reports.");
@@ -235,14 +247,16 @@ async function priceText(x: Listed, price: number, marginThen: number | undefine
   const row = (name: string, v: string) => `| ${name} | ${v} |`;
   const needs = (rate: number) => (margin === undefined || end === undefined ? undefined : neededGrowth(whole, t.v.sales!, margin, end, rate));
   // Pay in shares is a cost for the owners. With the same sum in one place, nobody mixes two ways of measuring.
-  const paid = share(t.v.paidInShares, t.v.sales), strict = paid && margin !== undefined && end !== undefined ? neededGrowth(whole, t.v.sales, margin - paid, end - paid) : undefined;
+  const paid = share(t.v.paidInShares, t.v.sales) ?? 0, own = margin === undefined ? undefined : margin - paid, usual = usualMargin(n);
+  const strict = (rate: number) => (own === undefined || (marginThen === undefined && usual === undefined) ? undefined : neededGrowth(whole, t.v.sales!, own, marginThen === undefined ? usual! : end! - paid, rate));
+  const goal = marginThen === undefined ? usual : end === undefined ? undefined : end - paid;
   return [
     ...(n.currency !== "USD" ? [`Careful: this company reports in ${n.currency}, so the price has to be in ${n.currency} for one ordinary share. A paper sold in New York can stand for several of them.`] : []),
     `${title(x)} at ${price} ${n.currency} a share. Numbers for the twelve months to ${t.end}, from [this filing](${filingUrl(x.cik, t.accn)}) and the ones before it. The app did the sums.`,
-    ["| What | Value |", "| --- | --- |", row(`Value of all shares, ${n.currency} millions`, mio(value)), row("Value with debt and without cash", mio(whole)), row("Price for one of profit (P/E)", t.v.profit && t.v.profit > 0 ? nr(value / t.v.profit, 1) : "no profit"), row("Price for one of free cash flow", cash && cash > 0 ? nr(value / cash, 1) : "no free cash flow"), row("Value for one of sales", nr(whole / t.v.sales, 1)), row("Free cash flow of sales", pct(margin)), row("The same, after pay in shares", pct(share(cash === undefined ? undefined : cash - (t.v.paidInShares ?? 0), t.v.sales))), row("Sales growth a year, last 3, 5 and 10 years", [3, 5, 10].map((k) => pct(past(k))).join(", "))].join("\n"),
+    ["| What | Value |", "| --- | --- |", row(`Value of all shares, ${n.currency} millions`, mio(value)), row("Value with debt and without cash", mio(whole)), row("Price for one of profit (P/E)", t.v.profit && t.v.profit > 0 ? nr(value / t.v.profit, 1) : "no profit"), row("Price for one of free cash flow", cash && cash > 0 ? nr(value / cash, 1) : "no free cash flow"), row("Value for one of sales", nr(whole / t.v.sales, 1)), row("Free cash flow of sales", pct(margin)), row("The same, after pay in shares", pct(share(cash === undefined ? undefined : cash - (t.v.paidInShares ?? 0), t.v.sales))), row("The same on average in the last three full years", pct(usual)), row("Sales growth a year, last 3, 5 and 10 years", [3, 5, 10].map((k) => pct(past(k))).join(", "))].join("\n"),
     needs(0.09) === undefined ? "There is no honest answer to what growth this price needs: the free cash flow is missing or too small. Ask again with margin_in_ten_years, the part of sales you think can stay as free cash flow, in percent, and say in your work why you think so."
       : `What the price needs: sales have to grow ${pct(needs(0.09))} a year for ten years, if ${pct(end)} of sales is free cash flow by then, the owner wants 9% a year, and growth after that is 3%. If the owner is happy with 8%, it needs ${pct(needs(0.08))}. If they want 10%, it needs ${pct(needs(0.1))}. Compare this with the growth of the past years. It's a sum with assumptions and not a forecast, so name them.`,
-    strict === undefined ? "" : `If pay in shares counts as a cost, as it should when companies are compared, it needs ${pct(strict)} a year for the 9%. Use this one in comparisons, the same for every company.`,
+    strict(0.09) === undefined ? "" : `The number for comparing companies: ${pct(strict(0.09))} a year for an owner who wants 9%, and ${pct(strict(0.11))} for one who wants 11%. Here pay in shares counts as a cost, and what stays of sales moves from ${pct(own)} now to ${pct(goal)}${marginThen === undefined ? ", the average of the last three years, so that one very good or bad year doesn't decide" : ", your assumption"}. Use this one in tables, worked out the same way for every company.`,
     await signsText(x),
     "This doesn't fit banks, insurers and real estate companies, because cash flow means something else there. If the company has several kinds of shares or a listing where one paper stands for several shares, check the value of all shares against another source.",
   ].filter(Boolean).join("\n\n");
@@ -268,12 +282,14 @@ async function findText(input: any): Promise<string> {
   // The last year for which most companies have reported.
   let year = Number(input.year) || new Date().getUTCFullYear() - 1, now = await sales(year);
   if (now.size < 2000 && !input.year) now = await sales(--year);
-  const [one, three, operating, flow, invested] = await Promise.all([sales(year - 1), sales(year - 3), frame("OperatingIncomeLoss", year), frame("NetCashProvidedByUsedInOperatingActivities", year), frame("PaymentsToAcquirePropertyPlantAndEquipment", year)]);
+  const [one, three, operating, flow, invested] = await Promise.all([sales(year - 1), sales(year - 3), frame("OperatingIncomeLoss", year), frame("NetCashProvidedByUsedInOperatingActivities", year), Promise.all([...MEASURES.invested.gaap, ...MEASURES.wells.gaap, ...MEASURES.otherInvested.gaap].map((t) => frame(t, year)))]);
+  const [plants, assets, wellsA, wellsB, other] = invested;
+  const [spent, drilled] = [largest([plants, assets]), largest([wellsA, wellsB])], put = (cik: number) => investedOf(spent.get(cik), drilled.get(cik), other.get(cik));
   const seen = new Set<number>();
   const rows = all.filter((x) => !seen.has(x.cik) && seen.add(x.cik)).flatMap((x) => {
     const s = now.get(x.cik);
     if (!s || s < (Number(input.min_sales) || 500) * 1e6 || s > (Number(input.max_sales) || Infinity) * 1e6) return [];
-    const cash = flow.has(x.cik) && invested.has(x.cik) ? flow.get(x.cik)! - invested.get(x.cik)! : undefined;
+    const cash = flow.has(x.cik) && put(x.cik) !== undefined ? flow.get(x.cik)! - put(x.cik)! : undefined;
     return [{ x, sales: s, growth: growth(s, one.get(x.cik)), growth_3y: yearly(s, three.get(x.cik), 3), operating_margin: share(operating.get(x.cik), s), cash_margin: share(cash, s) }];
   }).filter((r) => ([["min_growth", "growth"], ["min_growth_3y", "growth_3y"], ["min_operating_margin", "operating_margin"], ["min_cash_margin", "cash_margin"]] as const).every(([limit, k]) => input[limit] === undefined || (r[k] !== undefined && r[k]! * 100 >= Number(input[limit]))));
   const by = SORTS.find((s) => s === input.sort) ?? "growth_3y";

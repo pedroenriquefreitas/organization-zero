@@ -306,6 +306,11 @@ test("whoever writes the end knows what the person was told before, and the plan
   c.runs = [run({ id: "a", status: "done", result: "# Halozyme first", costs: [{ at: new Date().toISOString(), usd: 2 }] }), run({ id: "z", status: "done", employee: "tom", result: "# Not Grace's" })];
   assert.match(promptFor(c, run({})), /Reports the person got before:\n“Rank the names”, [\d-]+:\n# Halozyme first\n\nIf one of them/);
   assert.doesNotMatch(promptFor(c, run({ closes: undefined })), /got before/);
+  const long = `# Old report ${"x".repeat(9000)} an open inquiry`;
+  c.runs = [run({ id: "q", status: "done", title: "Something else entirely", result: `# Other ${"y".repeat(9000)} hidden end` }), run({ id: "a", status: "done", result: long })];
+  assert.match(promptFor(c, run({})), /an open inquiry/, "the report about the same question comes whole");
+  assert.doesNotMatch(promptFor(c, run({})), /hidden end/);
+  c.runs = [run({ id: "a", status: "done", result: "# Halozyme first", costs: [{ at: new Date().toISOString(), usd: 2 }] })];
   c.dailyLimitUsd = 4.3;
   assert.match(planPrompt(c, { id: "p", by: c.coordinator!, goal: "g", lines: [], talk: [], costs: [], status: "working", createdAt: "" } as any).prompt, /US\$2\.30 is left now.*about 5 lines before the last one/);
 });

@@ -1,6 +1,7 @@
 // Writes a plan, and changes it while the person talks about it. Each round is one short answer from the AI, without the web.
 import { aiFor, below, clock, DAYS, leaders, needs, planOf, titleFrom, type Company, type Plan, type PlanLine, rulesFor, spentToday } from "../shared/model.ts";
 import { isPrivate, missing, openTools, toolName, toolsOf } from "../shared/connections.ts";
+import { reportsBefore } from "./covered.ts";
 import { ANY_GOAL, lineCost, linesOf, lineState, purpose } from "../shared/plan.ts";
 
 const text = { type: "string" };
@@ -40,6 +41,7 @@ export function planPrompt(c: Company, plan: Plan, now = new Date()) {
   // The latest results, so the plan starts from what the team already knows.
   const known = c.runs.filter((r) => people.includes(r.employee) || r.employee === me.id).filter((r) => r.status === "done" && r.result && !r.trigger.wrapUp && +now - Date.parse(r.createdAt) < 14 * 86_400_000).slice(0, 14);
   const before = c.plans.find((p) => p.id !== plan.id && p.status === "approved");
+  const told = reportsBefore(c, plan.goal, (r) => people.includes(r.employee) || r.employee === me.id, +now);
   const notes = planOf(c, me.id)?.instructions;
   const secret = known.some(isPrivate);
   const ai = aiFor(c, me.id, { data: secret || undefined });
@@ -58,6 +60,7 @@ export function planPrompt(c: Company, plan: Plan, now = new Date()) {
     `Their jobs:\n${people.flatMap((id) => jobsFor(c, id)).map((j) => `- ${j.id}: "${j.title}", done by ${name(j.employee)}${toolsOf(j).length ? `, reads ${toolsOf(j).map((t) => (t === "database" ? "the company's database" : toolName(c, t))).join(" and ")}, and has no web` : ""}${j.schedule?.on ? `, already a routine on ${j.schedule.days.map((d) => DAYS[d]).join(", ")} at ${j.schedule.time}` : ""}${j.ask ? ", needs something each time, so it can't repeat" : ""}. About US$${lineCost(c, { job: j.id, employee: j.employee } as PlanLine).usd.toFixed(2)}. ${cut(j.instructions, 220)}`).join("\n") || "None."}`,
     ...(openTools(c).length ? [`Everyone who can use the internet also has these public tools: ${openTools(c).map((x) => `${x.name} (${x.tools.filter((t) => t.on).map((t) => t.about.toLowerCase()).join("; ")})`).join(", ")}. Plan with what they can do.`] : []),
     `What the team found in the last two weeks:\n${known.map((r) => `- ${name(r.employee)}, "${r.title}", ${clock(c.timezone, new Date(r.createdAt)).day}: ${cut(r.result!, 700)}`).join("\n") || "Nothing yet."}`,
+    ...(told ? [`${told}\n\nIf the person asks one of these questions again, they want a better and newer answer, and not the same work twice. Plan what could be wrong in the old one, what it left open and what happened since.`] : []),
     ...(before ? [`The plan before this one:\n${linesOf(before).map((l) => `- ${l.title}, ${name(l.employee)}, ${l.repeats ? "repeats" : lineState(c, before, l).is}`).join("\n")}\nWhat hasn't started there won't start once the person approves the new plan, so take over what still matters.`] : []),
     ...(notes ? [`The person once wrote this about how you lead. Use it only where it fits: what they want now comes first, and it never limits the plan to one task.\n${cut(notes, 1200)}`] : []),
     `There is no calendar to fill. After the yes, everything that needs nothing else starts at the same time, and each other line starts the moment what it needs is done, so the whole plan takes hours and not days. The only order is "after": name every line whose result is needed. Give a date only if the person asked for one.`,

@@ -1,7 +1,7 @@
 // What the team already looks into, in one short line for each piece of work. An employee reads it before starting, so nobody pays for the same search twice.
 // The lines come from what the app keeps anyway, so they cost no extra AI call.
 import { clock, leaders, needs, partsOf, rootOf, type Company, type Run } from "../shared/model.ts";
-import { toolsOf } from "../shared/connections.ts";
+import { isPrivate, toolsOf } from "../shared/connections.ts";
 
 const LINES = 12, DAYS_BACK = 2;
 const cut = (s: string, n: number) => { const one = s.replace(/\s+/g, " ").trim(); return one.length > n ? `${one.slice(0, n)}…` : one; };
@@ -40,3 +40,16 @@ export function coveredFor(c: Company, run: Run, now = new Date()): string[] {
 }
 /** Only what is going on this minute, for when somebody finished planning. Others may have planned at the same time. */
 export const coveredNow = (c: Company, run: Run) => c.runs.filter((r) => r.kind === "job" && r.id !== run.id && r.status === "working" && r.employee !== run.employee && r.activity.length && maySee(c, run, r)).slice(0, 6).map((r) => lineOf(c, run, r));
+
+const wordsOf = (s: string) => new Set(s.toLowerCase().match(/[\p{L}\d]{4,}/gu) ?? []);
+/** Reports the person got before, for whoever writes or plans the next one. The one about the same question comes whole, because what is missing in the new one is lost. The others only show what they were about. */
+export function reportsBefore(c: Company, asked: string, by: (r: Run) => boolean, now = Date.now()): string {
+  const all = c.runs.filter((r) => r.closes && r.status === "done" && r.result && !isPrivate(r) && by(r) && now - Date.parse(r.createdAt) < 60 * 86_400_000).slice(0, 3);
+  const about = (r: Run) => `${r.title} ${c.plans.find((p) => p.id === r.trigger.plan)?.goal ?? ""}`;
+  const mine = wordsOf(asked);
+  const same = all.find((r) => { const old = wordsOf(about(r)), both = [...old].filter((w) => mine.has(w)).length; return both > 0 && both / Math.min(old.size, mine.size) >= 0.5; });
+  const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n[cut here]` : s);
+  return all.length ? `Reports the person got before:\n${all.map((r) => `“${r.title}”, ${clock(c.timezone, new Date(r.finishedAt ?? r.createdAt)).day}:\n${short(r.result!, r === same ? 24_000 : 1200)}`).join("\n\n")}` : "";
+}
+/** The same, for one piece of work. */
+export const beforeIt = (c: Company, run: Run) => !run.closes ? "" : reportsBefore(c, `${run.title} ${c.plans.find((p) => p.id === run.trigger.plan)?.goal ?? ""}`, (r) => r.id !== run.id && (r.employee === run.employee || leaders(c).includes(run.employee)));
