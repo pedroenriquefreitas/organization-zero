@@ -6,7 +6,7 @@ import { test, type TestContext } from "node:test";
 import { isResult, partsOf, plain, tidy, aiFor, below, bosses, canTalk, handOver, headline, inbox, leaders, levels, moveUnder, planOf, reports, rootOf, spentToday, toRead, turns, type Run } from "../shared/model.ts";
 import { logOf } from "../shared/log.ts";
 import { AgentError, lastLookSchema, type Ask, type Brain } from "../server/agent.ts";
-import { Office } from "../server/office.ts";
+import { corrected, Office } from "../server/office.ts";
 
 const answer = (over: object = {}) => ({ status: "done", question: "", work: "Work", decisions: [], handoffs: [], posts: [], ...over });
 type Script = (ask: Ask, n: number) => object | Promise<object>;
@@ -847,4 +847,9 @@ test("pictures made for a colleague are judged too, because nobody further on ca
   const made = o.company().runs.find((r) => r.employee === "bia")!;
   assert.ok(made.review, "the coordinator looked at Bia's picture");
   assert.match(looks[0].prompt, /made this as part of the team's work/);
+});
+
+test("single corrections go into a text only where their words stand exactly once", () => {
+  assert.equal(corrected("Call 1. Pay $5 on Monday, and $5 later.", [{ old: "Call 1", new: "Call $&2" }, { old: "$5", new: "$9" }, { old: "Tuesday", new: "Friday" }, { old: " on Monday", new: "" }]), "Call $&2. Pay $5, and $5 later.");
+  assert.equal(corrected("Same", undefined), "Same");
 });

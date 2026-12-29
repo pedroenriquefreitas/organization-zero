@@ -218,9 +218,10 @@ test("the end of a plan gets the finished work of a manager's team, all of it, a
   const last = jobs.filter((j) => /Your job: Report/.test(j.prompt));
   assert.equal(last.length, 1);
   assert.ok(last[0].prompt.includes(long) && !last[0].prompt.includes("Nina is working on it."), "it waits for the finished work, and nothing is cut");
-  assert.match(last[0].prompt, /You write what joins everyone's work/);
+  assert.match(last[0].prompt, /You make what the person gets, from everyone's work/);
   assert.deepEqual([last[0].web, last[0].offline], [undefined, true], "the report is written from the findings, without the web");
   assert.match(looks[0].prompt, /you are its judge/);
+  assert.deepEqual([looks[0].web, /You can also look things up/.test(looks[0].prompt)], [{ most: 4 }, true], "the last check can open a few pages");
   const [report] = toRead(o.company());
   assert.ok(report.maxCostUsd > o.company().jobs.find((j) => j.id === report.job)!.maxCostUsd && report.maxCostUsd <= 1, "the last text gets more room than its job");
   assert.ok(report.closes && /bars: Growth/.test(report.result!) && !/Invented|made\.up/.test(report.result!), "what nobody found is taken out");
@@ -235,7 +236,7 @@ test("the end of a plan gets the finished work of a manager's team, all of it, a
   const spent = spentToday(o.company()), again = async (left: number) => { o.folder.write("company.json", { ...JSON.parse(o.folder.read()["company.json"]), dailyLimitUsd: spentToday(o.company()) + left }); const l = looks.length, j = jobs.length; o.do({ type: "planStart", plan: plan().id, line: "2" }); await o.quiet(); return [jobs.length - j, looks.length - l]; };
   assert.ok(spent > 0);
   const cost = o.company().runs.find((r) => r.closes)!.costs[0].usd;
-  assert.deepEqual(await again(cost + 0.35), [1, 1]);
+  assert.deepEqual(await again(cost + 0.45), [1, 1]);
   assert.deepEqual(await again(0.305), [1, 0]);
   assert.deepEqual(await again(0.1), [0, 0]);
 });
