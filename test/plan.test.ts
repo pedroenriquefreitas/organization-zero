@@ -384,12 +384,13 @@ test("the facts the end stands on are looked up once more, corrected, and shown 
   const checks: Ask[] = [];
   const fact = (claim: string, is: string, url = "https://a.com/terms") => ({ claim, is, url, note: "" });
   const { o, plan, jobs } = office(t, () => ({ lines: [line("1"), line("2", { employee: "bia", job: "write-post", after: ["1"] })] }), ({ prompt }) => ({ work: /You make what/.test(prompt) ? /has to change/.test(prompt) ? "# Plan B" : "# Plan\n\nIt is never allowed. It costs 10." : "Work", needsYes: false }),
-    (ask) => { checks.push(ask); return { facts: [fact("With a permit it is allowed", "corrected"), fact("It costs 10", "right", "made up"), fact("Open daily", "open", "")], fixes: [{ old: "never allowed", new: "allowed with a permit" }, { old: "not there", new: "x" }], breaks: checks.length === 2 ? "It closed, so the place has to change" : "" }; });
+    (ask) => { checks.push(ask); return { facts: [fact("With a permit it is allowed", "corrected"), fact("It costs 10", "right", "made up"), fact("Open daily", "open", ""), fact("Run by the city", "reworded", "")], fixes: [{ old: "never allowed", new: "allowed with a permit" }, { old: "not there", new: "x" }], breaks: checks.length === 2 ? "It closed, so the place has to change" : "" }; });
   o.do({ type: "plan", goal: "Trip" }); await o.quiet();
   o.do({ type: "planApprove", plan: plan().id }); await o.quiet();
   const end = o.company().runs.find((r) => r.closes)!;
   assert.equal(end.result, "# Plan\n\nIt is allowed with a permit. It costs 10.");
-  assert.deepEqual(end.facts!.map((f) => [f.is, f.url]), [["corrected", "https://a.com/terms"], ["open", undefined], ["open", undefined]], "without a page, nothing counts as checked");
+  assert.deepEqual(end.facts!.map((f) => [f.is, f.url]), [["corrected", "https://a.com/terms"], ["open", undefined], ["open", undefined]], "without a page, nothing counts as checked, and what the text no longer needs isn't shown");
+  assert.ok(end.activity.some((a) => a.text === "Checked 4 facts, corrected 1, and reworded 1 that nobody could confirm"));
   assert.deepEqual([checks.length, checks[0].web, checks[0].ai], [1, { most: 10 }, "claude"]);
   assert.match(checks[0].prompt, /asked for this:\n\nTrip[\s\S]*It is never allowed/);
   // When a wrong fact overturns the result, whoever wrote it makes a new one, once.

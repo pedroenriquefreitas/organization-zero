@@ -398,11 +398,12 @@ export class Office {
       run.costs.push({ at: now(), usd: costUsd });
       paid = true;
       const { facts, fixes, breaks } = value as FactCheck;
-      run.facts = (Array.isArray(facts) ? facts : []).map((f) => ({ claim: str(f?.claim, 400), url: /^https?:\/\//.test(str(f?.url)) ? str(f.url, 2000) : undefined, is: (["right", "corrected"].includes(f?.is) && /^https?:\/\//.test(str(f?.url)) ? f.is : "open") as "open", note: str(f?.note, 400) || undefined })).filter((f) => f.claim).slice(0, 12);
+      const reworded = (Array.isArray(facts) ? facts : []).filter((f) => f?.is === "reworded").length;
+      run.facts = (Array.isArray(facts) ? facts : []).filter((f) => f?.is !== "reworded").map((f) => ({ claim: str(f?.claim, 400), url: /^https?:\/\//.test(str(f?.url)) ? str(f.url, 2000) : undefined, is: (["right", "corrected"].includes(f?.is) && /^https?:\/\//.test(str(f?.url)) ? f.is : "open") as "open", note: str(f?.note, 400) || undefined })).filter((f) => f.claim).slice(0, 12);
       const work = corrected(answer.work, fixes);
       run.checking = undefined;
       const wrong = run.facts.filter((f) => f.is === "corrected").length;
-      say(`Checked ${run.facts.length} facts${wrong ? `, and corrected ${wrong}` : ""}`);
+      say(`Checked ${run.facts.length + reworded} facts${wrong ? `, corrected ${wrong}` : ""}${reworded ? `, and reworded ${reworded} that nobody could confirm` : ""}`);
       if (!str(breaks) || spentToday(this.company()) > c.dailyLimitUsd) return { ...answer, work };
       run.draft = work;
       run.review = { by: who, at: now(), asked: str(breaks, 2000) };
