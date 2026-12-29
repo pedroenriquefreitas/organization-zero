@@ -15,7 +15,8 @@ import { Addresses, cleanDatabase, type DataSource } from "./database.ts";
 import { Office, ready, Refused } from "./office.ts";
 import { createCompany } from "./onboarding.ts";
 import { findGuide } from "./guide.ts";
-import { typeOf } from "./studio.ts";
+import { photosFor, see, typeOf } from "./studio.ts";
+import { pageOf } from "../shared/visual.ts";
 import { promptForOwnAi, readAnswer, suggestTeam, teamSoFar, type Now } from "./team.ts";
 
 const types: Record<string, string> = {
@@ -88,7 +89,12 @@ export function createApp(o: Options) {
     if (!title) throw new Refused("Give it a title.");
     publishing.add(run.id);
     try {
-      const { url } = await o.publish(secret, { title, about, text: work.text, live });
+      const { folder } = office(id), pictures: { id: string; title: string; png: Buffer }[] = [];
+      for (const v of c.runs.flatMap((r) => r.visuals ?? []).filter((v) => work.text.includes(`(visual:${v.id})`)).slice(0, 8)) {
+        const png = await see(pageOf(v, photosFor(folder, v)), v.width, v.height);
+        if (png) pictures.push({ id: v.id, title: v.title, png });
+      }
+      const { url } = await o.publish(secret, { title, about, text: work.text, live, pictures });
       office(id).published(run.id, { url, live });
       return { url };
     } finally { publishing.delete(run.id); }

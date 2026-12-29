@@ -63,7 +63,9 @@ export async function makePhoto(what: string, shape: string, signal?: AbortSigna
 }
 /** What a file really is, read from its first letters. */
 export const typeOf = (b: Buffer): string => (b[0] === 0xff && b[1] === 0xd8 ? "image/jpeg" : b.subarray(1, 4).toString("latin1") === "PNG" ? "image/png" : b.subarray(8, 12).toString("latin1") === "WEBP" ? "image/webp" : "");
-export const dataUrl = (b: Buffer) => `data:${typeOf(b)};base64,${b.toString("base64")}`;
+const dataUrl = (b: Buffer) => `data:${typeOf(b)};base64,${b.toString("base64")}`;
+/** The photos of a picture, ready to be put in. */
+export const photosFor = (folder: Folder, v: Visual): Record<string, string> => Object.fromEntries(photosIn(v.html).flatMap((id) => { const b = folder.photo(id); return b ? [[id, dataUrl(b)]] : []; }));
 
 // ---- The tools
 
@@ -74,7 +76,7 @@ export function studio(o: { folder: Folder; /** Pictures from before, which can 
   const drawn = new Map<string, Visual>();
   let drawings = 0, photos = 0, usd = 0;
   const show = async (v: Visual): Promise<Shown> => {
-    const own = photosIn(v.html), found = Object.fromEntries(own.flatMap((id) => { const b = o.folder.photo(id); return b ? [[id, dataUrl(b)]] : []; }));
+    const own = photosIn(v.html), found = photosFor(o.folder, v);
     const png = await (o.look ?? see)(pageOf(v, found), v.width, v.height, o.signal);
     const lost = own.filter((id) => !found[id]);
     const said = [`To show it in your work, put this line there, alone in its own paragraph:\n${visualLine(v)}`, ...(lost.length ? [`There is no photo ${lost.join(", ")}.`] : [])];

@@ -9,7 +9,7 @@ import { connected, isPrivate } from "../shared/connections.ts";
 function blog(t: TestContext, answer: (url: string, o: any) => { status?: number; json: unknown }) {
   const asked: { url: string; body: any; auth: string }[] = [], real = globalThis.fetch;
   t.after(() => { globalThis.fetch = real; });
-  globalThis.fetch = (async (url: string, o: any) => { asked.push({ url, body: o.body && JSON.parse(o.body), auth: o.headers.Authorization }); const { status = 200, json } = answer(url, o); return new Response(typeof json === "string" ? json : JSON.stringify(json), { status }); }) as typeof fetch;
+  globalThis.fetch = (async (url: string, o: any) => { asked.push({ url, body: typeof o.body === "string" ? JSON.parse(o.body) : undefined, auth: o.headers.Authorization }); const { status = 200, json } = answer(url, o); return new Response(typeof json === "string" ? json : JSON.stringify(json), { status }); }) as typeof fetch;
   return asked;
 }
 const { connection, secret } = fromForm({ service: "wordpress", extra: "lume.example/blog/wp-admin/", user: "ana", password: "abcd efgh" });
@@ -29,6 +29,15 @@ test("a text becomes a draft, or public only when asked", async (t) => {
   assert.deepEqual(asked.map((a) => [a.url, a.body.status]), [["https://lume.example/blog/wp-json/wp/v2/posts", "draft"], ["https://lume.example/blog/wp-json/wp/v2/posts", "publish"]]);
   assert.match(asked[0].body.content, /<strong>you<\/strong>/);
   assert.doesNotMatch(html(post.text), /<script|<img|visual:/);
+});
+test("pictures go along, the first one on top", async (t) => {
+  let n = 0;
+  const asked = blog(t, (url) => ({ json: url.endsWith("/media") ? { id: ++n, source_url: `https://lume.example/${n}.png` } : { id: 7, link: "https://lume.example/p" } }));
+  const png = Buffer.from("x");
+  await wordpress.publish(secret, { title: "T", about: "", text: "![Pão, 1 × 1](visual:aa)\n\nHi\n\n![Two, 1 × 1](visual:bb)\n\n![Lost, 1 × 1](visual:cc)", live: false, pictures: [{ id: "aa", title: "Pão", png }, { id: "bb", title: "Two", png }] });
+  assert.deepEqual(asked.map((a) => a.url.split("/").at(-1)), ["media", "media", "posts"]);
+  assert.equal(asked[2].body.featured_media, 1);
+  assert.equal(asked[2].body.content.match(/<img[^>]*>/g).join(), '<img src="https://lume.example/2.png" alt="Two"/>');
 });
 test("connecting only looks, and says what is wrong", async (t) => {
   const asked = blog(t, () => ({ json: { id: 1, capabilities: { edit_posts: true } } }));

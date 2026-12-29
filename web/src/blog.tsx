@@ -33,7 +33,7 @@ function Publish({ run, at, onClose }: { run: Run; at: string; onClose: () => vo
         <Field label="Title"><input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         <Field label="Description" hint="For search results. Can stay empty."><textarea rows={2} maxLength={400} value={about} onChange={(e) => setAbout(e.target.value)} /></Field>
         <Choice label="Who can see it" value={how} onChange={setHow} options={[["draft", "Only you, as a draft", `You look at it on ${at} and publish it there.`], ["live", "Everyone, right now", `It appears on ${at} as soon as you press the button.`]]} />
-        {!!run.visuals?.length && <p className="soft">Pictures don’t go along yet. Download them and add them on the blog.</p>}
+        {workOf(run).text.includes("](visual:") && <p className="soft">The pictures go along, and the first one goes on top. This needs Chrome, Edge or Brave on this computer.</p>}
         {error && <p className="banner" role="alert">{error}</p>}
         <div className="row"><button className="btn main" disabled={busy}>{busy ? "Sending" : how === "live" ? "Publish it" : "Save the draft"}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
       </form>
