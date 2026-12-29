@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agent } from "./agent.ts";
 import { createApp } from "./app.ts";
+import { awake } from "./awake.ts";
 import { api } from "./api.ts";
 import { wordpress } from "./blog.ts";
 import { google } from "./google.ts";
@@ -28,7 +29,7 @@ createApp({
   // Practice work is kept apart, so it never mixes with real work.
   companies: resolve(home, process.env.COMPANIES ?? (practicing ? "practice" : "companies")),
   examples: resolve(root, "examples"), screen: resolve(root, "web/dist"), envFile,
-  brain: practicing ? practice() : agent, practice: practicing,
+  brain: practicing ? practice() : awake(agent), practice: practicing,
   addresses: resolve(home, practicing ? "practice/.databases.json" : ".databases.json"), data: practicing ? practiceData : mongo,
   secrets: resolve(home, practicing ? "practice/.connections.json" : ".connections.json"), tools: practicing ? { mcp: practiceTools, api: practiceTools, email: practiceTools, open: practiceTools, google: practiceTools, blog: practiceTools } : { mcp, api, email, open: sec, google, blog: wordpress },
   signIn: resolve(home, practicing ? "practice/.chatgpt.json" : ".chatgpt.json"),

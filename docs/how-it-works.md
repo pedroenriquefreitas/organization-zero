@@ -51,6 +51,8 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 
 The folder `examples` holds two companies to look around in: a financial research desk and a marketing agency. When you start the app, each one is copied to `companies` once. An update never changes a company you already have. Create your own next to them. You can delete the folders of the examples, and they won't come back. Your own companies stay on your computer and are not part of this repository.
 
+On a Mac, the app keeps the computer awake while somebody works, and only then. The screen may go dark. Closing the lid while it runs on battery still stops the work.
+
 ## Limits that protect you
 
 - Employees can search and read the web. You can switch the internet off for each employee: the app then gives them no way to open it. Colleagues who have it can still look something up and hand over the result. Employees can't run commands, and they can't touch your files.
