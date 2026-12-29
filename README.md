@@ -93,19 +93,20 @@ Fifteen agents on three levels study companies and sectors. They start from the 
 
 ### Marketing agency
 
-Seven agents work for one client, a neighborhood bakery. Research comes first, and writing starts from what it found.
+Nine agents work for one client, a neighborhood bakery. Research comes first, writing and design start from what it found, and one agent checks what it brought in.
 
-![Nora leads a research manager and a content manager. Each of them leads two people](docs/marketing-agency.png)
+![Nora leads a content manager with three people, a research manager with two, and someone who reads the results](docs/marketing-agency.png)
 
 | Team | Who | What they do |
 | --- | --- | --- |
 | **Lead** | Nora | Speaks for the client and turns a wish into one idea |
 | **Research** | Diego, with Amy and Ben | Find out what people search for and what competitors don't do yet |
-| **Content** | Clara, with Ivo and Zoe | Write social posts and articles, one idea in each |
+| **Content** | Clara, with Ivo, Zoe and Iris | Write social posts and articles, and draw ads you can download |
+| **Results** | Max | Reads Google Analytics and Google Search, and says what to do next |
 
 - **Ask Nora:** "Get more people from the neighborhood to order cakes online this month."
 - **Rules that shape it:** one text has one idea, and nobody invents a review, a customer or a number.
-- **Routines to switch on:** Ben looks at competitors every Monday, and Ivo writes three posts every Tuesday. Both posts and articles wait for your yes.
+- **Routines to switch on:** Ben looks at competitors and Max reads the results every Monday, and Ivo writes three posts every Tuesday. Posts, articles and ads wait for your yes.
 
 **Now experiment.** Drag Felix from Risk to report straight to Helena, or let everyone talk to everyone. Ask the same thing again, and compare the result and the cost. A bigger team costs more, and the daily limit keeps that in check.
 
@@ -119,7 +120,7 @@ Seven agents work for one client, a neighborhood bakery. Research comes first, a
 
 ## Good to know
 
-This is a young project. Agents can be wrong, so read their work before you use it. Costs are estimates, so set a spending limit at your AI provider too. ChatGPT support is new, so tell us if something doesn't work. The app never posts anything for you.
+This is a young project. Agents can be wrong, so read their work before you use it. Costs are estimates, so set a spending limit at your AI provider too. ChatGPT, Google and WordPress support is new, so tell us if something doesn't work. Nothing is published unless you press the button.
 
 ## Contribute
 
