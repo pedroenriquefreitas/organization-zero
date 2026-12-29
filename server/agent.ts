@@ -7,44 +7,18 @@ import { createSdkMcpServer, query, tool, type McpServerConfig } from "@anthropi
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { AIS, askerOf, below, bosses, canTalk, clock, DEPTHS, FORUM_READ, leaders, reports, rulesFor, type Ai, type Company, type Decision, type Depth, type Handoff, type Run, type SendBack, type Source } from "../shared/model.ts";
+import { AIS, askerOf, below, bosses, canTalk, clock, DEPTHS, FORUM_READ, leaders, reports, rulesFor, type Ai, type Company, type Decision, type Handoff, type Run, type SendBack, type Source } from "../shared/model.ts";
 import { isPrivate, missing, toolName, toolsOf } from "../shared/connections.ts";
-import type { Kit } from "./connections.ts";
+import { AgentError, openDesk, TOO_EXPENSIVE, WORDS, type Ask, type Brain } from "./desk.ts";
+import { chatgpt } from "./openai.ts";
+
+export { AgentError, type Ask, type Brain };
 
 export type Answer = {
   status: "done" | "check" | "question"; question: string; work: string; sources?: Source[]; decisions: Decision[]; handoffs: Handoff[];
   posts: { text: string; rule: string; everyone: boolean }[];
   needsYes?: boolean; covered?: string; sendBack?: SendBack[];
 };
-export type Ask = {
-  system: string; prompt: string; schema: object; maxCostUsd: number;
-  effort: "low" | "medium"; /** Claude, unless something else is chosen. */ ai?: Ai;
-  /** Opens the web, after the employee planned and chose how deep to go. "most" lowers what any depth allows. DeepSeek has no such limits. */
-  web?: { most: number };
-  /** Has nothing to open. The person can still follow the steps. */
-  offline?: boolean;
-  /** Opens the database instead of the web. */
-  data?: { most: number; ask: (collection: string, pipeline: unknown) => Promise<string> };
-  /** Opens connected tools instead of the web. */
-  kits?: { most: number; list: Kit[] };
-  signal?: AbortSignal; /** Called for each search and page, and for each step the employee announces. */
-  onActivity?: (kind: "step" | "search" | "read" | "data" | "tool", text: string, detail?: string) => void;
-  onDepth?: (depth: Depth) => void;
-  /** What colleagues are looking into at this moment, asked for once, right after the plan. */
-  colleagues?: () => string[];
-  /** Called with the answer so far, as unfinished JSON, while it is being written. */
-  onPartial?: (json: string) => void;
-  /** Called with about what it has cost so far, for work that is stopped before the exact price is known. */
-  onCost?: (usd: number) => void;
-};
-/** Answers a question. Tests and practice mode swap in one that doesn't use the AI. */
-export type Brain = (ask: Ask) => Promise<{ value: any; costUsd: number; searches?: number }>;
-
-/** Something went wrong after money may have been spent. */
-export class AgentError extends Error {
-  constructor(message: string, readonly costUsd: number) { super(message); }
-}
-
 const text = { type: "string" };
 const object = (properties: Record<string, object>) =>
   ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
@@ -219,7 +193,7 @@ export function webFor(c: Company, run: Run) {
 }
 
 const problems: Record<string, string> = {
-  error_max_budget_usd: "It reached the job's cost limit before finishing. You can raise the limit in the job.",
+  error_max_budget_usd: TOO_EXPENSIVE,
   error_max_turns: "It took too many turns and was stopped.",
   error_max_structured_output_retries: "The answer came back in a form the app couldn't read. Trying again usually helps.",
 };
@@ -235,7 +209,7 @@ export function deepseekPrices(now = new Date()) {
   return { input: 0.15 * busy, output: 0.6 * busy, cacheRead: 0.003 * busy, cacheWrite: 0.15 * busy };
 }
 /** The same for Claude, from https://platform.claude.com/docs/en/about-claude/pricing (December 2026). Only for the estimate of stopped work: finished work gets its price from the Agent SDK. */
-const CLAUDE_PRICES = { claude: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }, opus: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } };
+const CLAUDE_PRICES: Record<"claude" | "opus", { input: number; output: number; cacheRead: number; cacheWrite: number }> = { claude: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }, opus: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 } };
 
 /** DeepSeek understands the same requests as Claude, at its own address. The Agent SDK gets its prices, so the cost limit stays true. */
 function deepseek() {
@@ -243,7 +217,7 @@ function deepseek() {
   if (!key) throw new AgentError("Add your DeepSeek key in Settings first.", 0);
   const { model } = AIS.deepseek;
   // Nothing meant for Claude goes along, above all not its key.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC_|DEEPSEEK_)/.test(k)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC_|DEEPSEEK_|OPENAI_)/.test(k)));
   return {
     env: { ...env, ANTHROPIC_BASE_URL: process.env.DEEPSEEK_BASE_URL ?? "https://api.deepseek.com/anthropic", ANTHROPIC_AUTH_TOKEN: key,
       ANTHROPIC_DEFAULT_SONNET_MODEL: model, ANTHROPIC_DEFAULT_OPUS_MODEL: model, ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
@@ -253,56 +227,35 @@ function deepseek() {
   };
 }
 
-export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web, offline, data, kits, effort, maxCostUsd, signal, onActivity, onDepth, onPartial, onCost, colleagues }) => {
+export const agent: Brain = async (ask) => {
+  if (ask.ai === "chatgpt") return chatgpt(ask);
+  const { ai = "claude", system, prompt, schema, web, offline, data, kits, effort, maxCostUsd, signal, onActivity, onPartial, onCost } = ask;
   const provider = ai === "deepseek" ? deepseek() : {};
   // The agent sits in an empty folder. It can search and read the web, and nothing else.
-  const desk = mkdtempSync(join(tmpdir(), "organization-zero-"));
+  const folder = mkdtempSync(join(tmpdir(), "organization-zero-"));
   const abortController = new AbortController();
   // The Agent SDK ends its process politely, and in that time it can still send a paid request or two. So the app starts the process itself, and ends it on the spot. It has nothing to save.
   let child: ChildProcess | undefined;
   const stop = () => { child?.kill("SIGKILL"); abortController.abort(); };
   signal?.addEventListener("abort", stop);
   let costUsd = 0;
-  const looks = web ?? data ?? kits;
   const free = !!web && searchesFreely(ai);
-  let allowed: { searches: number; pages: number; questions: number; lookups: number } | undefined;
-  const used = { searches: 0, pages: 0, questions: 0, lookups: 0 };
+  const desk = openDesk(ask, free);
+  const { looks, used } = desk;
   let partial = "";
   // Follows the price while it works. Thinking that was cut off isn't counted by anyone yet, so a fifth is added to stay on the safe side.
-  const price = ai === "deepseek" ? deepseekPrices() : CLAUDE_PRICES[ai];
+  const price = ai === "claude" || ai === "opus" ? CLAUDE_PRICES[ai] : deepseekPrices();
   let before = 0, reading = 0, writing = 0;
   const count = () => onCost?.(Math.min(maxCostUsd, (before + reading + writing) * 1.2 + (free ? 0 : used.searches * 0.01)));
   let outcome: { value?: any; error?: string } | undefined;
   try {
     const tools = web ? ["WebSearch", "WebFetch"] : [];
-    const progress = tool("progress", "Tells the person which step you are starting.", { step: z.string().describe("One short sentence, in the language you write in.") },
-      async ({ step }) => { onActivity?.("step", step.trim().slice(0, 200)); return { content: [{ type: "text", text: "Go on." }] }; }, { alwaysLoad: true });
-    const plan = tool("plan", "Tells the person your plan, and opens what you need for as deep as you choose to go.", {
-      plan: z.string().describe("One short sentence, in the language you write in."), depth: z.enum(["quick", "focused", "deep"]),
-    }, async ({ plan, depth }) => {
-      let others = "";
-      if (!allowed) {
-        const now = colleagues?.() ?? [];
-        if (now.length) others = ` Colleagues are working on this right now, so leave it to them if you can:\n${now.map((l) => `- ${l}`).join("\n")}`;
-        const [searches, pages, questions] = (["searches", "pages", "questions"] as const).map((k) => (free ? Infinity : Math.min(DEPTHS[depth][k], looks!.most)));
-        allowed = { searches, pages, questions, lookups: Math.min(DEPTHS[depth].lookups, looks!.most * 3) };
-        onDepth?.(depth);
-        onActivity?.("step", plan.trim().slice(0, 300));
-      }
-      return { content: [{ type: "text", text: (free ? "Go on." : !web ? `You have up to ${[...(data ? [`${allowed.questions} questions`] : []), ...(kits ? [`${allowed.lookups} lookups`] : [])].join(" and ")}.` : `You have up to ${allowed.searches} searches and ${allowed.pages} pages.`) + others }] };
-    }, { alwaysLoad: true });
-    const ask = tool("query", "Asks the database one question. Read only.", {
-      why: z.string().describe("What you want to know, in one short sentence, in the language you write in."),
-      collection: z.string(), pipeline: z.array(z.record(z.string(), z.any())).describe("MongoDB aggregation stages."),
-    }, async ({ why, collection, pipeline }) => {
-      const say = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], isError });
-      if (!allowed) return say(`Call the "plan" tool first.`, true);
-      if (used.questions >= allowed.questions) return say("You used all your questions for this job. Finish with what you have, and say what you couldn't confirm.", true);
-      used.questions++;
-      onActivity?.("data", why.trim().slice(0, 200), `${collection} ${JSON.stringify(pipeline)}`.slice(0, 4000));
-      try { return say(await data!.ask(collection, pipeline)); } catch (e) { return say(e instanceof Error ? e.message : "It didn't work.", true); }
-    }, { alwaysLoad: true });
-    // Each connected tool shows the agent only what is switched on. The app makes the call itself, with the key the agent never sees.
+    const say = ({ text, isError = false }: { text: string; isError?: boolean }) => ({ content: [{ type: "text" as const, text }], isError });
+    const progress = tool("progress", WORDS.progress, { step: z.string().describe(WORDS.sentence) }, async ({ step }) => say(desk.step(step)), { alwaysLoad: true });
+    const plan = tool("plan", WORDS.plan, { plan: z.string().describe(WORDS.sentence), depth: z.enum(["quick", "focused", "deep"]) }, async ({ plan, depth }) => say(desk.plan(plan, depth)), { alwaysLoad: true });
+    const question = tool("query", WORDS.query, { why: z.string().describe(WORDS.why), collection: z.string(), pipeline: z.array(z.record(z.string(), z.any())).describe(WORDS.pipeline) },
+      async ({ why, collection, pipeline }) => say(await desk.query(why, collection, pipeline)), { alwaysLoad: true });
+    // Each connected tool shows the agent only what is switched on.
     const names: string[] = [];
     const connected = Object.fromEntries((kits?.list ?? []).map((kit) => {
       const instance = new McpServer({ name: kit.id, version: "1" }, { capabilities: { tools: {} } });
@@ -311,14 +264,8 @@ export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web,
       names.push(...[...known.keys()].map((n) => `mcp__${kit.id}__${n}`));
       server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [...known].map(([name, t]) => ({ name, description: t.description, inputSchema: t.inputSchema as { type: "object" }, annotations: { readOnlyHint: true }, _meta: { "anthropic/alwaysLoad": true } })) }));
       server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-        const say = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], isError });
         const t = known.get(params.name);
-        if (!t) return say("This isn't switched on.", true);
-        if (!allowed) return say(`Call the "plan" tool first.`, true);
-        if (used.lookups >= allowed.lookups) return say("You used all your lookups for this job. Finish with what you have, and say what you couldn't confirm.", true);
-        used.lookups++;
-        onActivity?.("tool", `${kit.name}: ${t.name.replace(/[_-]+/g, " ")}`, JSON.stringify(params.arguments ?? {}, null, 1).slice(0, 4000));
-        try { return say(await kit.call(t.name, params.arguments ?? {})); } catch (e) { return say(e instanceof Error ? e.message : "It didn't work.", true); }
+        return say(t ? await desk.lookup(kit, t.name, params.arguments ?? {}) : { text: "This isn't switched on.", isError: true });
       });
       return [kit.id, { type: "sdk" as const, name: kit.id, instance }];
     }));
@@ -328,15 +275,14 @@ export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web,
       options: {
         ...provider, model: AIS[ai].model, systemPrompt: system, tools, allowedTools: [...tools, ...(looks ? ["mcp__desk__plan"] : []), "mcp__desk__progress", ...(data ? ["mcp__desk__query"] : []), ...names], permissionMode: "dontAsk",
         outputFormat: { type: "json_schema", schema: schema as Record<string, unknown> },
-        ...(looks || offline ? { mcpServers: { desk: createSdkMcpServer({ name: "desk", tools: [...(looks ? [plan] : []), progress, ...(data ? [ask] : [])] }), ...connected } as Record<string, McpServerConfig> } : {}),
+        ...(looks || offline ? { mcpServers: { desk: createSdkMcpServer({ name: "desk", tools: [...(looks ? [plan] : []), progress, ...(data ? [question] : [])] }), ...connected } as Record<string, McpServerConfig> } : {}),
         ...(web ? { hooks: { PreToolUse: [{ matcher: "WebSearch|WebFetch", hooks: [async (input) => {
           if (input.hook_event_name !== "PreToolUse") return {};
           const search = input.tool_name === "WebSearch";
           const kind = search ? "searches" as const : "pages" as const;
-          // The plan and the limit are kept here, by the app, so they don't depend on the agent remembering them.
-          const no = (permissionDecisionReason: string) => ({ hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason } });
-          if (!allowed) return no(`Call the "plan" tool first.`);
-          if (used[kind] >= allowed[kind]) return no(`You used all your ${kind} for this job. Finish with what you have, and say what you couldn't confirm.`);
+          // The plan and the limit are kept by the app, so they don't depend on the agent remembering them.
+          const no = desk.refusal(kind);
+          if (no) return { hookSpecificOutput: { hookEventName: "PreToolUse" as const, permissionDecision: "deny" as const, permissionDecisionReason: no } };
           used[kind]++;
           const { query, url } = input.tool_input as { query?: string; url?: string };
           onActivity?.(search ? "search" : "read", (search ? query : url) ?? "");
@@ -344,7 +290,7 @@ export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web,
         }] }] } } : {}),
         includePartialMessages: !!onPartial || !!onCost, effort,
         settingSources: [], strictMcpConfig: true, persistSession: false, maxTurns: free ? 200 : looks ? 35 : 10, maxBudgetUsd: maxCostUsd,
-        cwd: desk, abortController,
+        cwd: folder, abortController,
         spawnClaudeCodeProcess: ({ command, args, cwd, env, signal }) => {
           const p = spawn(command, args, { cwd, env, signal, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
           p.stdin.on("error", () => {}); // Something can still be on its way in when it ends.
@@ -377,7 +323,7 @@ export const agent: Brain = async ({ ai = "claude", system, prompt, schema, web,
     outcome ??= { error: explain(e instanceof Error ? e.message : String(e), ai) };
   } finally {
     signal?.removeEventListener("abort", stop);
-    rmSync(desk, { recursive: true, force: true });
+    rmSync(folder, { recursive: true, force: true });
   }
   if (signal?.aborted) throw new AgentError("Stopped.", costUsd);
   if (outcome?.value) return { value: outcome.value, costUsd, searches: used.searches };

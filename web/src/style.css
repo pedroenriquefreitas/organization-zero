@@ -501,3 +501,9 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .danger { display: grid; gap: 12px; margin-top: 28px; } .danger h3 { color: var(--red); }
 .danger > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px 24px; padding: 18px 20px; border: 1px solid var(--red); border-radius: 16px; } .danger > div > span { display: grid; gap: 2px; flex: 1 1 260px; }
 .danger > div > .btn { color: var(--red); } .danger > div > .btn:hover, .btn.red { background: var(--red); border-color: var(--red); color: var(--dark); } .btn.red:hover:not(:disabled) { background: #ff8a84; }
+
+/* The AI accounts, one under the other in one frame. */
+.ais { border-block: 1px solid var(--line); } .ais > section { display: grid; gap: 10px; padding: 18px 0; } .ais > section + section { border-top: 1px solid var(--line); }
+.ais header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; } .ais header b { font-size: 17px; } .ais header small { color: var(--soft); } .ais p { margin: 0; font-size: 15px; }
+.allow { display: flex; gap: 12px; align-items: start; cursor: pointer; line-height: 1.35; } .allow small { display: block; margin-top: 2px; color: var(--soft); } .allow input { margin-top: 3px; flex: none; }
+.plain { display: grid; gap: 10px; padding-left: 20px; margin: 0; line-height: 1.45; } .groups { display: grid; gap: 18px; padding-left: 26px; }

@@ -39,7 +39,8 @@ export function planPrompt(c: Company, plan: Plan, now = new Date()) {
   const known = c.runs.filter((r) => people.includes(r.employee) || r.employee === me.id).filter((r) => r.status === "done" && r.result && !r.trigger.wrapUp && +now - Date.parse(r.createdAt) < 14 * 86_400_000).slice(0, 14);
   const before = c.plans.find((p) => p.id !== plan.id && p.status === "approved");
   const notes = planOf(c, me.id)?.instructions;
-  const ai = aiFor(c, me.id, { data: known.some(isPrivate) || undefined });
+  const secret = known.some(isPrivate);
+  const ai = aiFor(c, me.id, { data: secret || undefined });
   const system = [
     `You plan the work at ${c.name}. You are ${me.name}, ${me.role}. A person runs the company, and decides if your plan happens.`,
     `About the company:\n${c.about}`,
@@ -63,7 +64,7 @@ export function planPrompt(c: Company, plan: Plan, now = new Date()) {
       ...(plan.lines.some((l) => l.removed) ? [`The person took these out. Don't bring them back unless they ask: ${plan.lines.filter((l) => l.removed).map((l) => l.title).join("; ")}.`] : [])] : []),
     ...(plan.talk.length ? [`What you two said:\n${plan.talk.slice(-12).map((t) => `${t.by === "you" ? "Person" : "You"}: ${t.text}`).join("\n")}\n\nAnswer the last thing the person said, and give the complete plan again. Change only what follows from it. If they only asked something, leave the lines as they are.`] : []),
   ].join("\n\n");
-  return { system, prompt, ai };
+  return { system, prompt, ai, secret };
 }
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");

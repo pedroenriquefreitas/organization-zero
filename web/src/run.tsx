@@ -182,7 +182,7 @@ export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => voi
         </div>}
         {run.status === "working" && <div className="needs calm"><h3 aria-live="polite">{last ? `${last.who ? `${nameOf(c, last.who)}: ` : ""}${activityText(last)}` : `${nameOf(c, run.employee)} is getting started`}</h3><p className="soft">This can take a few minutes. You can close it and come back.</p></div>}
         {run.status === "failed" && <div className="needs bad"><h3>{nameOf(c, run.employee)} couldn’t finish</h3><p>{run.error}</p></div>}
-        {run.status === "stopped" && <div className="needs calm"><h3>Stopped by you</h3><p className="soft">{run.startedAt ? `It had cost about ${usd(costOf(run))}. The steps it had taken are still here.` : "It hadn’t started, so it cost nothing."}</p></div>}
+        {run.status === "stopped" && <div className="needs calm"><h3>Stopped by you</h3><p className="soft">{run.startedAt ? `${run.onPlan && !costOf(run) ? "It used your ChatGPT plan" : `It had cost about ${usd(costOf(run))}`}. The steps it had taken are still here.` : "It hadn’t started, so it cost nothing."}</p></div>}
         {run.status === "next" && <div className="needs calm"><h3>Waiting in line</h3><p className="soft">It starts when {nameOf(c, run.employee)} is free and there’s money left for today.</p></div>}
         {work && <Checked run={run} />}
         <Paper run={run} />
@@ -213,7 +213,7 @@ export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => voi
         </section>}
         {(run.instructions || run.request) && run.kind === "job" && <details><summary>What it was told to do</summary>
           {run.instructions && <blockquote><Text>{run.instructions}</Text></blockquote>}{run.request && <blockquote><b>{startedBy(c, run)}</b><Text>{run.request}</Text></blockquote>}</details>}
-        <p className="soft">{run.kind === "job" ? `${LEVELS[run.autonomy][0]}. ` : ""}{run.offline && !run.data && !run.uses?.length && "Worked without the internet. "}{run.went && `${{ quick: "It chose a quick look", focused: "It chose a focused search", deep: "It chose to go deep" }[run.went]}. `}Cost {usd(costOf(run))}{run.ai && ` on ${AIS[run.ai].name}`}{minutes ? `, about ${minutes} ${minutes === 1 ? "minute" : "minutes"}` : ""}.{all > 1 && ` The whole request, with ${all} pieces of work, cost ${usd(costOfAll(c, root))}.`}</p>
+        <p className="soft">{run.kind === "job" ? `${LEVELS[run.autonomy][0]}. ` : ""}{run.offline && !run.data && !run.uses?.length && "Worked without the internet. "}{run.went && `${{ quick: "It chose a quick look", focused: "It chose a focused search", deep: "It chose to go deep" }[run.went]}. `}{run.onPlan && !costOf(run) ? "Used your ChatGPT plan" : <>Cost {usd(costOf(run))}{run.ai && ` on ${AIS[run.ai].name}`}</>}{minutes ? `, about ${minutes} ${minutes === 1 ? "minute" : "minutes"}` : ""}.{all > 1 && ` The whole request, with ${all} pieces of work, cost ${usd(costOfAll(c, root))}.`}</p>
       </div>
     </div>
   );

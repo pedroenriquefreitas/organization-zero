@@ -1,6 +1,6 @@
 // The plan: what the team will do, when and why. It sits on top of the board, and nothing in it starts before the person says yes.
 import { useEffect, useState } from "react";
-import { below, clock, coordinatorOf, DAYS, leaders, moment, needs, type Company, type Employee, type Plan, type PlanLine } from "../../shared/model.ts";
+import { aiFor, below, clock, coordinatorOf, DAYS, leaders, moment, needs, type Company, type Employee, type Plan, type PlanLine } from "../../shared/model.ts";
 import { ANY_GOAL, before, leadsTo, lineCost, linesOf, lineState, planCost, progress } from "../../shared/plan.ts";
 import { useOffice } from "./api.ts";
 import { DAY_NAMES, Dialog, Face, Field, Icon, nameOf, usd, when } from "./parts.tsx";
@@ -57,7 +57,8 @@ const list = (names: string[]) => new Intl.ListFormat("en").format([...new Set(n
 
 /** The leader says in a few words how it will work. The full list is one click away, and the conversation is below. */
 export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
-  const { c, act } = useOffice();
+  const { c, act, onPlan } = useOffice();
+  const free = onPlan && plan.lines.every((l) => l.removed || aiFor(c, l.employee) === "chatgpt");
   const name = nameOf(c, plan.by);
   const lines = linesOf(plan), gone = plan.lines.filter((l) => l.removed);
   const busy = plan.status === "working", ready = plan.status === "ready" || busy, approved = plan.status === "approved";
@@ -93,7 +94,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
         {ready && <>
           <div className="decide">{lines.length > 0 && <button className="btn main big" disabled={left || busy} onClick={() => act({ type: "planApprove", plan: plan.id })}>Approve the plan</button>}
             <button className="btn quiet" disabled={busy} onClick={() => act({ type: "planDrop", plan: plan.id })}>Drop it</button>
-            {lines.length > 0 && <p>About {cost.once > 0 && usd(cost.once)}{cost.once > 0 && cost.weekly > 0 && ", and then about "}{cost.weekly > 0 && `${usd(cost.weekly)} a week for what repeats`}.{lost > 0 && ` It replaces the current plan, so ${lost === 1 ? "one thing there that hasn’t started won’t start" : `${lost} things there that haven’t started won’t start`}.`}{left && " Someone in it left the team, so change that part first."}</p>}</div>
+            {lines.length > 0 && <p>{free ? "It uses your ChatGPT plan" : <>About {cost.once > 0 && usd(cost.once)}{cost.once > 0 && cost.weekly > 0 && ", and then about "}{cost.weekly > 0 && `${usd(cost.weekly)} a week for what repeats`}</>}.{lost > 0 && ` It replaces the current plan, so ${lost === 1 ? "one thing there that hasn’t started won’t start" : `${lost} things there that haven’t started won’t start`}.`}{left && " Someone in it left the team, so change that part first."}</p>}</div>
           <Talk plan={plan} busy={busy} />
         </>}
         {approved && plan.talk.length > 0 && <details className="older"><summary>What you and {name} said</summary><Said plan={plan} /></details>}
@@ -104,7 +105,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
 }
 
 function Lines({ plan, lines, free }: { plan: Plan; lines: PlanLine[]; /** The person can still change them. */ free: boolean }) {
-  const { c, act, open, now } = useOffice();
+  const { c, act, open, now, onPlan } = useOffice();
   const [edit, setEdit] = useState<PlanLine>();
   const today = clock(c.timezone, now).day, approved = plan.status === "approved";
   const dayText = (day: string) => (day === today ? "Today" : day === dayAfter(today, 1) ? "Tomorrow" : `${DAY_NAMES[new Date(`${day}T12:00:00Z`).getUTCDay()]} ${+day.slice(8)}`);
@@ -132,7 +133,7 @@ function Lines({ plan, lines, free }: { plan: Plan; lines: PlanLine[]; /** The p
             <span role="cell" className="how">{s ? s.run ? <button className={`state ${s.is}`} onClick={() => open(s.is === "asks" ? `inbox/${s.run!.id}` : `work/${s.run!.id}`)}>{s.is === "done" && <Icon name="check" size={15} />}{STATE[s.is]}</button>
                 : s.is === "routine" ? <button className="state" onClick={() => open("routines")}>Repeats</button>
                   : <span className={`state ${s.is}`}>{s.is === "later" ? (s.after ? `Waits for ${nameOf(c, s.after.employee)}` : "Not yet") : STATE[s.is]}</span>
-              : <span title={cost.guess ? "A guess, because nobody did this before" : "What it cost the last times"}>{usd(cost.usd)}{l.repeats && l.days.length > 1 ? <small>{l.days.length} times a week</small> : null}</span>}
+              : <span title={cost.guess ? "A guess, because nobody did this before" : "What it cost the last times"}>{onPlan && aiFor(c, l.employee) === "chatgpt" ? "On your plan" : usd(cost.usd)}{l.repeats && l.days.length > 1 ? <small>{l.days.length} times a week</small> : null}</span>}
               {s?.is === "blocked" && <small>“{s.after!.title}” didn’t work out</small>}</span>
             <span role="cell" className="tools">{!approved && <><button className="icon plain" disabled={!free} title="Change" aria-label={`Change “${l.title}”`} onClick={() => setEdit(l)}><Icon name="pencil" size={16} /></button><button className="icon plain" disabled={!free} title="Remove" aria-label={`Remove “${l.title}”`} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id })}><Icon name="trash" size={16} /></button></>}
               {again && <button className="link" onClick={() => act({ type: "planStart", plan: plan.id, line: l.id })}>{s!.is === "failed" || s!.is === "stopped" ? "Try again" : "Start now"}</button>}

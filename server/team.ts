@@ -2,17 +2,17 @@
 // the person's own Claude or ChatGPT as pasted text. Both have the same format, and go through the same checks.
 import {
   below, COLORS, DAYS, handOver, leaders, planOf, reports, settle, SHAPES, slug, titleFrom,
-  type Autonomy, type Draft, type Employee, type Group, type Job,
+  type Ai, type Autonomy, type Draft, type Employee, type Group, type Job,
 } from "../shared/model.ts";
 import { serviceNamed, toolName } from "../shared/connections.ts";
 import type { Ask, Brain } from "./agent.ts";
-import { Refused } from "./office.ts";
+import { ready, Refused } from "./office.ts";
 
 /** The team as it is now. It's empty for a new company. */
 export type Now = Group & Pick<Draft, "rules"> & { /** Employees may read a database. */ database?: boolean; /** The tools that are connected. */ connections?: { id: string; name: string }[] };
 /** A proposed team, complete, with what stayed the same. Nothing is saved yet. */
 export type Proposal = Omit<Now, "database" | "connections"> & { /** A summary of the company, for a new one. */ about: string; why: string };
-type Wish = { name: string; about: string; language: string; /** What the person wants, in their own words. */ wants: string };
+type Wish = { name: string; about: string; language: string; /** What the person wants, in their own words. */ wants: string; /** The AI that leads the team. */ ai?: Ai };
 
 const MOST = { people: 20, jobs: 60, rules: 40 };
 const text = { type: "string" };
@@ -75,7 +75,7 @@ function guide(c: Now, w: Wish) {
 /** Asks the AI for a team. The person sees and edits it before anything is saved. */
 export async function suggestTeam(brain: Brain, now: Now, wish: Wish, live: Pick<Ask, "signal" | "onPartial"> = {}): Promise<Proposal> {
   const { value } = await brain({
-    effort: "low", maxCostUsd: 0.25, schema, ...live,
+    ai: ready(wish.ai ?? "claude"), effort: "low", maxCostUsd: 0.25, schema, ...live,
     system: "You help someone who isn't technical set up a small company where every employee is an AI agent. Keep everything simple and practical.",
     prompt: guide(now, wish),
   });

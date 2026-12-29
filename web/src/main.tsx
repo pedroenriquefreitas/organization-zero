@@ -1,11 +1,12 @@
 import "@fontsource-variable/onest";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { aiFor, inbox, spentToday, toRead, type Company } from "../../shared/model.ts";
+import { aiFor, AIS, inbox, spentToday, toRead, type Company } from "../../shared/model.ts";
 import { call, OfficeContext, useAbout, useCompany, useNow, type Home, type Office } from "./api.ts";
 import { AboutButton } from "./editors.tsx";
 import { StopFirst } from "./managers.tsx";
 import { Picker } from "./picker.tsx";
+import { isConnected, PlanHello } from "./ai.tsx";
 import { Dialog, usd } from "./parts.tsx";
 import { RunView } from "./run.tsx";
 import { Inbox } from "./inbox.tsx";
@@ -27,7 +28,7 @@ function useAddress() {
 const VIEWS = [["team", "Team"], ["board", "Board"], ["inbox", "Inbox"], ["routines", "Routines"], ["rules", "Rules"], ["forum", "Forum"], ["connections", "Connections"]];
 
 /** The screens of a company. */
-function Shell({ office, view, item, left, right, practice = false, unread = 0, id = "", onKey = () => {} }: { office: Office; id?: string; view: string; item?: string; left: React.ReactNode; right?: React.ReactNode; practice?: boolean; unread?: number; onKey?: () => void }) {
+function Shell({ office, view, item, left, right, home, unread = 0, id = "", onKey = () => {} }: { office: Office; id?: string; view: string; item?: string; left: React.ReactNode; right?: React.ReactNode; home: Home; unread?: number; onKey?: () => void }) {
   const { c, open, now } = office;
   // Opening a piece of work keeps the screen behind it.
   const [behind, setBehind] = useState(view === "work" ? "board" : view);
@@ -45,7 +46,7 @@ function Shell({ office, view, item, left, right, practice = false, unread = 0, 
       </header>
       <main className={`view on-${shown}`}>
         {shown === "board" ? <Board item={view === "board" ? item : undefined} /> : shown === "inbox" ? <Inbox id={view === "inbox" ? item : undefined} /> : shown === "rules" ? <Rules number={view === "rules" && item ? +item : undefined} />
-          : shown === "routines" ? <Routines /> : shown === "forum" ? <Forum id={view === "forum" ? item : undefined} /> : shown === "connections" ? <Connections id={id} item={view === "connections" ? item : undefined} /> : shown === "settings" ? <Settings id={id} practice={practice} onKey={onKey} /> : <Team arrived={arrived} />}
+          : shown === "routines" ? <Routines /> : shown === "forum" ? <Forum id={view === "forum" ? item : undefined} /> : shown === "connections" ? <Connections id={id} item={view === "connections" ? item : undefined} /> : shown === "settings" ? <Settings id={id} home={home} onKey={onKey} /> : <Team arrived={arrived} />}
       </main>
       <Arrivals runs={arrived} />
       <Terminal />
@@ -72,7 +73,7 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
     }
   }, [id, load]);
   useEffect(() => { if (company) document.title = `${inbox(company).length ? `(${inbox(company).length}) ` : ""}${company.name}`; }, [company]);
-  const office = useMemo(() => company && ({ c: company, now, connected: home.connected, act, open }), [company, now, home.connected, act, open]);
+  const office = useMemo(() => company && ({ c: company, now, connected: isConnected(home), onPlan: home.plan === "on", act, open }), [company, now, home, act, open]);
   // New forum messages are counted until you open the forum on this computer.
   const latest = company?.posts.filter((x) => x.by !== "you").map((x) => x.at).sort() ?? [];
   const [seen, setSeen] = useState(() => localStorage.getItem(`forum-${id}`) ?? "");
@@ -81,15 +82,17 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
   const unread = latest.filter((at) => at > seen).length;
   const message = problem || error;
   const alert = message && <div className="toast" role="alert"><span>{message}</span>{problem && <button className="x" onClick={() => setProblem("")} aria-label="Dismiss">×</button>}</div>;
-  const deepseek = company?.employees.some((e) => aiFor(company, e.id) === "deepseek");
-  const claude = !(home.deepseek && company?.employees.every((e) => aiFor(company, e.id) === "deepseek"));
+  // The chosen AIs that aren't connected. Another one takes over, if there is one.
+  const wanted = new Set(company?.employees.map((e) => aiFor(company, e.id)).map((ai) => (ai === "opus" ? "claude" : ai)));
+  const lacking = [...wanted].filter((ai) => !home[ai]);
+  const instead = home.claude ? "Claude Sonnet" : home.chatgpt ? "ChatGPT" : undefined;
   if (!office) return <main className="empty">{alert || <p className="soft">Opening</p>}{error && <button className="btn" onClick={() => { location.hash = ""; }}>See all companies</button>}</main>;
   return (
     <>
       {home.practice && <p className="strip">Practice mode. The work is made up, and nothing costs money.</p>}
-      {claude && !home.connected ? <p className="strip">Your team can’t work yet. <button className="link" onClick={() => open("settings")}>Add your Anthropic key</button></p>
-        : deepseek && !home.deepseek && <p className="strip">Everyone uses Claude Sonnet for now, which costs more. <button className="link" onClick={() => open("settings")}>Add your DeepSeek key</button></p>}
-      <Shell office={office} view={view} item={item} id={id} practice={home.practice} onKey={reload}
+      {lacking.length > 0 && <p className="strip">{home.plan === "again" && lacking.includes("chatgpt") ? "Your ChatGPT sign-in ended. " : ""}{!instead ? "Your team can’t work yet. " : `${lacking.map((ai) => AIS[ai].name.split(" ")[0]).join(" and ")} ${lacking.length > 1 ? "aren’t" : "isn’t"} connected, so ${instead} does that work for now. `}
+        <button className="link" onClick={() => open("settings")}>{instead ? "Change it in Settings" : "Connect Claude or ChatGPT"}</button></p>}
+      <Shell office={office} view={view} item={item} id={id} home={home} onKey={reload}
         left={<Picker home={home} id={id} name={company!.name} onPick={(x) => { location.hash = x; reload(); }} />} unread={unread}
         right={<><AboutHere /><button className="link" aria-current={view === "settings" ? "page" : undefined} onClick={() => open("settings")}>Settings</button></>} />
       {asking && <StopFirst key={asking.stops.join()} c={company!} now={now} stops={asking.stops} onAnswer={asking.answer} />}
@@ -111,8 +114,8 @@ function App() {
   const load = useCallback(() => call<Home>("companies").then((h) => { setHome(h); setError(""); }).catch((e) => setError(e.message)), []);
   useEffect(() => { load(); }, [load, id]);
   if (!home) return <main className="empty"><p>{error}</p></main>;
-  if (home.companies.some((x) => x.id === id)) return <Live key={id} home={home} id={id} view={view} item={rest.join("/") || undefined} reload={load} />;
-  return <Welcome home={home} onOpen={async (x) => { await load(); location.hash = x; }} onKey={load} />;
+  if (home.companies.some((x) => x.id === id)) return <><PlanHello home={home} /><Live key={id} home={home} id={id} view={view} item={rest.join("/") || undefined} reload={load} /></>;
+  return <><PlanHello home={home} /><Welcome home={home} onOpen={async (x) => { await load(); location.hash = x; }} onKey={load} /></>;
 }
 
 createRoot(document.getElementById("root")!).render(<App />);

@@ -2,12 +2,13 @@
 import { useState } from "react";
 import { COLORS, handOver, moveUnder, settle, SHAPES, slug, type Draft, type Employee, type Group, type Job } from "../../shared/model.ts";
 import { call, type Home } from "./api.ts";
+import { AiChoice, ConnectAi, isConnected, startingAi } from "./ai.tsx";
 import { OrgChart } from "./chart.tsx";
 import { Crew } from "./draft.tsx";
 import { RuleFields } from "./editors.tsx";
 import { NewManager, type Takes } from "./managers.tsx";
 import { Choice, Face, Field, Icon } from "./parts.tsx";
-import { KeyForm, StructurePicker } from "./views.tsx";
+import { StructurePicker } from "./views.tsx";
 import { Write } from "./voice.tsx";
 import { OwnAi, useProposal, Wants, type Proposal } from "./wants.tsx";
 
@@ -47,13 +48,19 @@ const languages = ["English", "Brazilian Portuguese", "Spanish", "French", "Germ
 const guess = () => ({ pt: "Brazilian Portuguese", es: "Spanish", fr: "French", de: "German", it: "Italian" })[navigator.language.slice(0, 2)] ?? "English";
 
 export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: string) => void; onKey: () => void }) {
-  const [step, setStep] = useState(-1);
-  const [d, set] = useState<Draft>({ name: "", about: "", language: guess(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, dailyLimitUsd: 3, approveRules: true, structure: "direct", employees: [], jobs: [], rules: [] });
+  // What was typed before the person left to sign in with ChatGPT.
+  const [left] = useState<{ name: string; language: string; wants: string } | undefined>(() => { const x = sessionStorage.getItem("setup"); sessionStorage.removeItem("setup"); return x ? JSON.parse(x) : undefined; });
+  const [step, setStep] = useState(left ? 0 : -1);
+  const [d, set] = useState<Draft>({ name: left?.name ?? "", about: "", language: left?.language ?? guess(), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, dailyLimitUsd: 3, approveRules: true, structure: "direct", employees: [], jobs: [], rules: [] });
+  const connected = isConnected(home);
+  // Until the person chooses, a new company uses what is connected.
+  const [ais, setAis] = useState<ReturnType<typeof startingAi>>();
+  const using = ais ?? startingAi(home);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const change = (x: Partial<Draft>) => set((old) => ({ ...old, ...x }));
   const go = (n: number) => { setError(""); setStep(n); window.scrollTo(0, 0); };
-  const [wants, setWants] = useState("");
+  const [wants, setWants] = useState(left?.wants ?? "");
   const [wish, setWish] = useState("");
   const [why, setWhy] = useState("");
   const [own, setOwn] = useState(false);
@@ -86,17 +93,15 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
       {(error || problem) && <p className="banner" role="alert">{error || problem}</p>}
 
       {step < 2 && proposing}
-      {step === 0 && !proposing && <form onSubmit={(e) => { e.preventDefault(); if (home.connected) ask(wants); else setOwn(true); }}>
+      {step === 0 && !proposing && <form onSubmit={(e) => { e.preventDefault(); if (connected) ask(wants); else setOwn(true); }}>
         <h1>What do you want done?</h1>
         <div className="two"><Field label="Name of the company"><input autoFocus required maxLength={80} value={d.name} onChange={(e) => change({ name: e.target.value })} /></Field>
           <Field label="Language the team writes in"><select value={d.language} onChange={(e) => change({ language: e.target.value })}>{languages.map((l) => <option key={l}>{l}</option>)}</select></Field></div>
-        <Wants value={wants} onText={setWants} connected={home.connected} onAsk={() => ask(wants)} onOwn={() => setOwn(true)} label="What does the company do, and what results do you want?"
-          placeholder="For example: We sell handmade lamps online to people in small apartments. I want an article every week that brings people from Google, quick and kind answers for customers, and someone telling me what our competitors do.">
-          {!home.connected && <div className="keybox"><h3>To get a proposal here, connect Claude</h3><p className="soft">Create a key in the <a href="https://platform.claude.com" target="_blank" rel="noreferrer">Claude Console</a> and paste it in the next box. It stays on this computer.</p></div>}
-        </Wants>
+        <Wants value={wants} onText={setWants} connected={connected} onAsk={() => ask(wants)} onOwn={() => setOwn(true)} label="What does the company do, and what results do you want?"
+          placeholder="For example: We sell handmade lamps online to people in small apartments. I want an article every week that brings people from Google, quick and kind answers for customers, and someone telling me what our competitors do." />
         <div className="row"><button type="button" className="btn big" onClick={(e) => { if (e.currentTarget.form!.reportValidity()) { change({ about: wants, employees: [], jobs: [], rules: [], structure: "direct", coordinator: undefined, director: undefined }); go(1); } }}>Pick a ready-made team</button><button type="button" className="btn big" onClick={() => go(-1)}>Back</button></div>
       </form>}
-      {step === 0 && !proposing && !home.connected && <KeyForm onSaved={onKey} />}
+      {step === 0 && !proposing && !connected && <div className="keybox"><h3>To get a proposal here, connect Claude or ChatGPT</h3><p className="soft">One is enough. It stays on this computer.</p><ConnectAi home={home} onChange={onKey} onLeave={() => sessionStorage.setItem("setup", JSON.stringify({ name: d.name, language: d.language, wants }))} mix={false} /></div>}
       {own && <OwnAi setting={setting} wants={wants} onTeam={got} onClose={() => setOwn(false)} />}
 
       {step === 1 && !proposing && !d.employees.length && <>
@@ -111,7 +116,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
         <h1>Meet your team</h1>
         <p className="lead">{why || "Change anything you like. You can also do it later."}</p>
         <Crew d={d} about={{ name: d.name, text: d.about, onSave: (about) => { change({ about }); return Promise.resolve(true); } }} onChange={change} />
-        {home.connected && <form className="wish" onSubmit={(e) => { e.preventDefault(); ask(wish.trim()); }}>
+        {connected && <form className="wish" onSubmit={(e) => { e.preventDefault(); ask(wish.trim()); }}>
           <Write single required minLength={10} aria-label="What should be different?" placeholder="Want something different? For example, add someone for Instagram" maxLength={2000} value={wish} onText={setWish} />
           <button className="btn">Change the team</button></form>}
         <div className="row"><button className="btn main big" onClick={() => go(2)}>Next</button><button className="btn big" onClick={() => { change({ employees: [], jobs: [], rules: [], structure: "direct", coordinator: undefined, director: undefined }); go(0); }}>Start over</button></div>
@@ -125,7 +130,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
         <div className="row"><button className="btn main big" onClick={() => go(3)}>Next</button><button className="btn big" onClick={() => go(1)}>Back</button></div>
       </>}
 
-      {step === 3 && <form onSubmit={(e) => { e.preventDefault(); attempt(async () => onOpen((await call("companies", { ...d, rules: d.rules.filter((r) => r.text.trim()) })).id)); }}>
+      {step === 3 && <form onSubmit={(e) => { e.preventDefault(); attempt(async () => onOpen((await call("companies", { ...d, ...using, rules: d.rules.filter((r) => r.text.trim()) })).id)); }}>
         <h1>What must they never forget?</h1>
         <p className="lead">Rules are numbered. When you ask why an employee did something, it points to the rule behind it.</p>
         <ol className="rules edit">{d.rules.map((r, i) => (
@@ -133,6 +138,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
             <button type="button" className="icon" title="Delete this rule" aria-label={`Delete rule ${i + 1}`} onClick={() => change({ rules: d.rules.filter((_, n) => n !== i) })}><Icon name="trash" /></button></li>))}</ol>
         <button type="button" className="btn" onClick={() => change({ rules: [...d.rules, { text: "", appliesTo: "everyone" }] })}>Add a rule</button>
         <Choice label="When an employee learns something that could be a rule" value={d.approveRules ? "ask" : "auto"} onChange={(v) => change({ approveRules: v === "ask" })} options={[["ask", "I decide", "You turn their message into a rule with one click. Recommended."], ["auto", "Use it right away", "Faster, but a bad rule can spread before you see it."]]} />
+        {[home.claude, home.chatgpt, home.deepseek].filter(Boolean).length > 1 && <AiChoice value={using} leads={d.structure === "coordinator" || d.structure === "director"} onChange={setAis} />}
         <Field label="Most to spend in a day (US$)" hint="No work starts if it could pass this limit."><input type="number" min={0.1} max={100} step={0.1} required value={d.dailyLimitUsd} onChange={(e) => change({ dailyLimitUsd: +e.target.value })} /></Field>
         <div className="row"><button className="btn main big" disabled={busy}>Open {d.name}</button><button type="button" className="btn big" onClick={() => go(2)}>Back</button></div>
       </form>}

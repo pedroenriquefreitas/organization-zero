@@ -28,6 +28,7 @@ createApp({
   brain: practicing ? practice() : agent, practice: practicing,
   addresses: resolve(home, practicing ? "practice/.databases.json" : ".databases.json"), data: practicing ? practiceData : mongo,
   secrets: resolve(home, practicing ? "practice/.connections.json" : ".connections.json"), tools: practicing ? { mcp: practiceTools, api: practiceTools, email: practiceTools } : { mcp, api, email },
+  signIn: resolve(home, practicing ? "practice/.chatgpt.json" : ".chatgpt.json"),
   mail: practicing ? async () => {} : sendMail,
 })
   .on("error", (e: NodeJS.ErrnoException) => {

@@ -35,11 +35,11 @@ To add a tool that has an MCP address, start in `shared/connections.ts`. For one
 
 ## Add another AI
 
-Claude and DeepSeek are built in. The easiest to add is a service with an address that understands Claude's API, the way DeepSeek does. For any other, put a gateway that translates in between. Follow what is there for `deepseek`:
+Claude, ChatGPT and DeepSeek are built in. The easiest to add is a service with an address that understands Claude's API, the way DeepSeek does. For any other, put a gateway that translates in between, or write its own loop, as `server/openai.ts` does for ChatGPT. The limits and tools in `server/desk.ts` are shared. Follow what is there for `deepseek`:
 
 1. **`shared/model.ts`**: add its name and model to `Ai` and `AIS`. In `aiFor`, decide if it may read work from private tools.
 2. **`server/agent.ts`**: copy `deepseek()` with the new address, key and prices, and use it in `agent` where `deepseek()` is used. The prices matter, because the cost limits depend on them.
-3. **`server/app.ts`** and **`ready` in `server/office.ts`**: accept and save its key, and say what happens when there is none.
-4. **`web/src/views.tsx`**: add it to the choices in Settings, with a field for its key.
+3. **`server/app.ts`** and **`ready` in `server/office.ts`**: add its key to `KEYS`, and say what happens when there is none.
+4. **`web/src/ai.tsx`**: add it to the choices in Settings, with a field for its key.
 
 Then search the code for `deepseek` to find the smaller places, such as error messages.

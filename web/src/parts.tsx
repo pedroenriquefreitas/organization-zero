@@ -2,7 +2,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { siteOf, type Autonomy, type Company, type Employee } from "../../shared/model.ts";
+import { costOf, siteOf, type Autonomy, type Company, type Employee, type Run } from "../../shared/model.ts";
 
 const SHAPE: Record<string, string> = {
   bubble: "M14 8h36a10 10 0 0 1 10 10v22a10 10 0 0 1-10 10H32L18 61V50h-4A10 10 0 0 1 4 40V18A10 10 0 0 1 14 8z",
@@ -45,6 +45,8 @@ export const Who = ({ c, id, size }: { c: Company; id: string; size?: number }) 
   id === "you" ? <You size={size} /> : <Face e={c.employees.find((e) => e.id === id)} size={size} />;
 
 export const nameOf = (c: Company, id?: string) => (id === "you" ? "You" : c.employees.find((e) => e.id === id)?.name ?? "A former employee");
+/** What a piece of work cost. On the person's ChatGPT plan, that is no money. */
+export const price = (r: Run) => (r.onPlan && !costOf(r) ? "on your ChatGPT plan" : usd(costOf(r)));
 export const usd = (n: number) => (n > 0 && n < 0.01 ? "under US$0.01" : `US$${n.toFixed(2)}`);
 export const when = (c: Company, iso: string) =>
   new Date(iso).toLocaleString("en-GB", { timeZone: c.timezone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

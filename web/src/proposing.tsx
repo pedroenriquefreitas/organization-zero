@@ -1,4 +1,4 @@
-// The team appears here person by person, while Claude is still putting it together.
+// The team appears here person by person, while the AI is still putting it together.
 import { useEffect, useRef, useState } from "react";
 import { COLORS, SHAPES } from "../../shared/model.ts";
 import { Face } from "./parts.tsx";
@@ -33,7 +33,7 @@ export function Proposing({ company, about, changing, soFar, onCancel }: { compa
             <ul>{jobs.filter((j) => j.employee === e.name).map((j) => <li key={j.title}>{j.title}</li>)}</ul></section>
         );
       })}</div>
-      <div className="lines" ref={log} role="log" aria-label="What Claude is doing">{lines.map((l, i) => <p key={i} className="line"><span><b>[Claude]</b> {l}</span></p>)}<p className="cursor" aria-hidden="true" /></div>
+      <div className="lines" ref={log} role="log" aria-label="What the app is doing">{lines.map((l, i) => <p key={i} className="line"><span><b>[Organization Zero]</b> {l}</span></p>)}<p className="cursor" aria-hidden="true" /></div>
       <div className="row"><button className="btn" onClick={onCancel}>Cancel</button><span className="soft">{seconds < 60 ? "This usually takes less than a minute." : "Taking a little longer than usual."} You can change everything after.</span></div>
     </div>
   );

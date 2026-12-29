@@ -6,6 +6,7 @@ import {
   aiFor, AIS, askedFor, below, canMove, coordinatorOf, canTalk, clock, forColleague, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, needs, outcome, overLimit, PLAN_COST, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, stopsWith, tidy, titleFrom, writeCard,
   type Ai, type Company, type Database, type Employee, type Group, type Job, type OldRoutine, type Plan, type PlanLine, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
+import { chatgptBy, signedIn } from "./chatgpt.ts";
 import { AgentError, answerSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type LastLook } from "./agent.ts";
 import { Folder } from "./folder.ts";
 import { coveredFor, coveredNow } from "./covered.ts";
@@ -48,10 +49,10 @@ export class Office {
       run.status = "failed";
       run.error = "The app was closed while this was running.";
       run.finishedAt = now();
-      run.costs.push({ at: now(), usd: run.maxCostUsd }); // The real cost is unknown, so count the most it could be.
+      run.costs.push({ at: now(), usd: run.onPlan ? 0 : run.maxCostUsd }); // The real cost is unknown, so count the most it could be.
       this.save(run);
     }
-    for (const p of this.company().plans.filter((p) => p.status === "working")) this.savePlan({ ...p, status: "ready", error: "The app was closed before the plan was ready.", costs: [...p.costs, { at: now(), usd: PLAN_COST }] });
+    for (const p of this.company().plans.filter((p) => p.status === "working")) this.savePlan({ ...p, status: "ready", error: "The app was closed before the plan was ready.", costs: [...p.costs, { at: now(), usd: p.onPlan ? 0 : PLAN_COST }] });
     // Employees used to answer each other in the forum. Answers still in line from then are dropped.
     for (const run of this.company().runs.filter((r) => r.kind === "discuss" && r.status === "next")) this.save({ ...run, status: "stopped", finishedAt: now() });
   }
@@ -147,10 +148,12 @@ export class Office {
     const c = this.company();
     const stop = new AbortController();
     this.busy.set(plan.id, stop);
+    const { system, prompt, ai, secret } = planPrompt(c, plan);
+    const uses = { ai: ready(ai, secret), secret };
+    plan = { ...plan, onPlan: onPlan(uses.ai, secret) };
     this.savePlan({ ...plan, status: "working", error: undefined });
-    const { system, prompt, ai } = planPrompt(c, plan);
     try {
-      const { value, costUsd } = await this.brain({ ai: ready(ai), effort: "medium", maxCostUsd: PLAN_COST, schema: planSchema, system, prompt, signal: stop.signal, onCost: (usd) => { if (!stop.signal.aborted) this.spent.set(plan.id, usd); } });
+      const { value, costUsd } = await this.brain({ ...uses, effort: "medium", maxCostUsd: PLAN_COST, schema: planSchema, system, prompt, signal: stop.signal, onCost: (usd) => { if (!stop.signal.aborted) this.spent.set(plan.id, usd); } });
       if (stop.signal.aborted) return;
       const lines = cleanLines(this.company(), plan.by, value.lines);
       const reply = str(value.reply, 2000);
@@ -278,8 +281,8 @@ export class Office {
     run.checking = lead;
     say(`Taking a last look at the work of ${name(run.employee)}`);
     try {
-      // What was read in a private tool stays with Claude here too.
-      const { value, costUsd } = await this.brain({ ai: ready(aiFor(c, lead, run)), effort: "low", maxCostUsd: 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work) });
+      // What was read in a private tool never goes to DeepSeek here either.
+      const { value, costUsd } = await this.brain({ ai: ready(aiFor(c, lead, run), isPrivate(run)), secret: isPrivate(run), effort: "low", maxCostUsd: 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work) });
       if (signal.aborted) return answer;
       this.spent.delete(run.id);
       run.costs.push({ at: now(), usd: costUsd });
@@ -316,7 +319,8 @@ export class Office {
     // Read each time it works, so switching the internet off counts from the next piece of work on.
     run.offline = c.employees.find((e) => e.id === run.employee)!.offline;
     run.knew = coveredFor(c, run);
-    run.ai = ready(aiFor(c, run.employee, run));
+    run.ai = ready(aiFor(c, run.employee, run), isPrivate(run));
+    run.onPlan = onPlan(run.ai, isPrivate(run));
     this.save(run);
     // The connection opens with the first question, and closes when the work ends.
     let desk: Promise<Desk> | undefined;
@@ -778,8 +782,15 @@ export class Office {
 }
 
 const named = (c: Company, ids: string[]) => new Intl.ListFormat("en").format(ids.map((id) => (id === "database" ? "your database" : toolName(c, id))));
-/** Without a key for DeepSeek, the work goes to Claude Sonnet. */
-export const ready = (ai: Ai): Ai => (ai === "deepseek" && !process.env.DEEPSEEK_API_KEY ? "claude" : ai);
+/** The AI that does the work: the chosen one, or another that is connected. What is private never moves to DeepSeek, and neither does anything else by itself. */
+export function ready(ai: Ai, secret = false): Ai {
+  const has = (x: Ai) => (x === "chatgpt" ? !!chatgptBy(secret) : !!process.env[x === "deepseek" ? "DEEPSEEK_API_KEY" : "ANTHROPIC_API_KEY"]);
+  if (has(ai)) return ai;
+  // With nothing connected, the message about the missing key should name the right one.
+  return (["claude", "chatgpt"] as const).find(has) ?? (ai === "chatgpt" || signedIn() ? "chatgpt" : ai === "deepseek" ? "claude" : ai);
+}
+/** The work counts toward the person's ChatGPT plan and costs no money. */
+export const onPlan = (ai: Ai, secret = false) => (ai === "chatgpt" && chatgptBy(secret) === "plan") || undefined;
 const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const money = (v: unknown, message: string) => {
   const n = Number(v);

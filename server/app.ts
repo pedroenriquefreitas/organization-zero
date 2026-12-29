@@ -3,9 +3,10 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
-import { headline, readCompany, slug, workOf, type Draft, type Me } from "../shared/model.ts";
+import { AIS, headline, readCompany, slug, workOf, type Ai, type Draft, type Me } from "../shared/model.ts";
 import type { Sender } from "./mailer.ts";
 import type { Brain } from "./agent.ts";
+import { allowSecret, chatgptBy, finishSignIn, keepSignInAt, signInState, signOut, startSignIn } from "./chatgpt.ts";
 import { canSend, mailAt, serviceOf, type Connection, type Guide } from "../shared/connections.ts";
 import { fromForm, lookAround, type Secret, type ToolSource } from "./connections.ts";
 import { Addresses, cleanDatabase, type DataSource } from "./database.ts";
@@ -24,7 +25,7 @@ export type Options = {
   /** Where the addresses of databases are kept. */
   addresses: string; data: DataSource;
   /** Where the keys of connected tools are kept. */
-  secrets: string; tools: Record<Connection["kind"], ToolSource>;
+  secrets: string; /** Where the sign-in to ChatGPT is kept. */ signIn: string; tools: Record<Connection["kind"], ToolSource>;
   /** Sends a report to the person, from an inbox they connected. */
   mail: Sender;
 };
@@ -38,6 +39,13 @@ async function body(req: IncomingMessage) {
   }
   try { return JSON.parse(text || "{}"); } catch { throw new Refused("The app couldn't read this."); }
 }
+
+/** The key each AI needs. Keys look alike, so a mistake is caught before it lands at the wrong company. */
+const KEYS = {
+  claude: { name: "ANTHROPIC_API_KEY", ok: /^sk-ant-[\w-]{10,}$/, no: "This doesn't look like an Anthropic key. It starts with sk-ant-." },
+  chatgpt: { name: "OPENAI_API_KEY", ok: /^sk-(?!ant-|[0-9a-f]{32}$)[\w-]{20,}$/, no: "This doesn't look like an OpenAI key. It usually starts with sk-proj-." },
+  deepseek: { name: "DEEPSEEK_API_KEY", ok: /^sk-(?!ant-|proj-|svcacct-|admin-)[\w-]{10,}$/, no: "This doesn't look like a DeepSeek key. It starts with sk-." },
+};
 
 /** Puts each example next to the person's companies, once. A folder that is already there is never touched, and a deleted example doesn't come back. */
 function addExamples(companies: string, examples: string) {
@@ -53,6 +61,7 @@ function addExamples(companies: string, examples: string) {
 
 export function createApp(o: Options) {
   addExamples(o.companies, o.examples);
+  keepSignInAt(o.signIn);
   const addresses = new Addresses(o.addresses);
   const secrets = new Addresses<Record<string, Secret>>(o.secrets);
   const offices = new Map<string, Office>();
@@ -110,17 +119,22 @@ export function createApp(o: Options) {
         };
         if (area === "key") {
           const key = String(data.key ?? "").trim();
-          const deepseek = data.ai === "deepseek";
-          if (!deepseek && !/^sk-ant-[\w-]{10,}$/.test(key)) throw new Refused("This doesn't look like an Anthropic key. It starts with sk-ant-.");
-          if (deepseek && (!/^sk-[\w-]{10,}$/.test(key) || key.startsWith("sk-ant-"))) throw new Refused("This doesn't look like a DeepSeek key. It starts with sk-.");
-          const name = deepseek ? "DEEPSEEK_API_KEY" : "ANTHROPIC_API_KEY";
+          const { name, ok, no } = KEYS[data.ai === "deepseek" || data.ai === "chatgpt" ? data.ai as "deepseek" | "chatgpt" : "claude"];
+          if (!ok.test(key)) throw new Refused(no);
           const other = existsSync(o.envFile) ? readFileSync(o.envFile, "utf8").split("\n").filter((l) => l.trim() && !l.startsWith(`${name}=`)) : [];
           writeFileSync(o.envFile, [...other, `${name}=${key}`, ""].join("\n"), { mode: 0o600 });
           process.env[name] = key;
           return send(200, {});
         }
+        if (area === "chatgpt") {
+          if (data.type === "start") return send(200, { url: startSignIn(host.split(":")[1] ?? "80", `http://${host}/${/^#[\w/-]*$/.test(data.back) ? data.back : ""}`) });
+          if (data.type === "secret") allowSecret(data.on === true);
+          else if (data.type === "out") return send(200, { told: await signOut() });
+          else throw new Refused("The app doesn't know this action.");
+          return send(200, {});
+        }
         const now: Now = { structure: "direct", employees: [], jobs: [], rules: [], ...data.team };
-        const wish = { name: str(data.name, 80), about: str(data.about, 5000), language: str(data.language, 60) || "English", wants: str(data.wants, 20000) };
+        const wish = { name: str(data.name, 80), about: str(data.about, 5000), language: str(data.language, 60) || "English", wants: str(data.wants, 20000), ...(data.ai in AIS ? { ai: data.ai as Ai } : {}) };
         // The same proposal can come from the person's own AI, for free: a text to copy, and an answer to paste.
         if (area === "prompt") return send(200, { prompt: promptForOwnAi(now, wish) });
         if (area === "paste") return send(200, { team: readAnswer(str(data.text, 200_000), now) });
@@ -236,6 +250,17 @@ export function createApp(o: Options) {
         }
         return send(404, { error: "Not found." });
       }
+      // OpenAI sends the person back here after they signed in.
+      if (url.pathname === "/auth/callback") {
+        let back: string;
+        try { back = await finishSignIn(url.searchParams); } catch (e) {
+          const said = e instanceof Error ? e.message : "Something went wrong.";
+          res.writeHead(200, { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" });
+          return void res.end(`<!doctype html><title>Organization Zero</title><p style="font:18px system-ui;max-width:34em;margin:15vh auto;padding:0 20px">${said.replace(/[<&]/g, "")}<br><br><a href="/">Back to the app</a></p>`);
+        }
+        res.writeHead(302, { location: back, "referrer-policy": "no-referrer" });
+        return void res.end();
+      }
       if (api === "api") {
         if (area === "companies" && !id) {
           const companies = ids().map((id) => {
@@ -244,7 +269,8 @@ export function createApp(o: Options) {
               return { id, name: c.name, team: c.employees.map(({ color, shape }) => ({ color, shape })) };
             } catch { return { id, name: id, team: [] }; }
           });
-          return send(200, { companies, connected: o.practice || !!process.env.ANTHROPIC_API_KEY, deepseek: o.practice || !!process.env.DEEPSEEK_API_KEY, practice: o.practice });
+          const has = (name: string) => o.practice || !!process.env[name];
+          return send(200, { companies, claude: has("ANTHROPIC_API_KEY"), chatgpt: o.practice || !!chatgptBy(), deepseek: has("DEEPSEEK_API_KEY"), openaiKey: has("OPENAI_API_KEY"), ...signInState(), practice: o.practice });
         }
         if (area === "companies" && action === undefined) {
           const { folder } = office(id);

@@ -8,10 +8,12 @@ import { parseCard, readCompany } from "../shared/model.ts";
 import { agent, answerSchema, deepseekPrices } from "../server/agent.ts";
 import { createApp } from "../server/app.ts";
 import { practice, practiceData, practiceTools } from "../server/practice.ts";
+import { keepSignInAt } from "../server/chatgpt.ts";
+import { pretendOpenAi } from "./pretend-openai.ts";
 import { pretendClaude, say, use } from "./pretend.ts";
 
 async function open(t: TestContext, examples = "test/companies", dir = mkdtempSync(join(tmpdir(), "oz-app-")), brain: typeof agent = practice(0)) {
-  const app = createApp({ companies: join(dir, "companies"), examples, screen: dir, envFile: join(dir, ".env"), brain, practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools }, mail: async () => {} });
+  const app = createApp({ companies: join(dir, "companies"), examples, screen: dir, envFile: join(dir, ".env"), brain, practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), signIn: join(dir, ".chatgpt.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools }, mail: async () => {} });
   await new Promise<void>((ok) => app.listen(0, "127.0.0.1", ok));
   t.after(() => { app.closeAllConnections(); app.close(); rmSync(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;
@@ -58,7 +60,32 @@ test("the key is saved on this computer and never sent back", async (t) => {
   assert.ok((await (await post("/api/key", { ai: "deepseek", key: "sk-ant-test-0123456789" })).json()).error, "a key can't land at the wrong company");
   assert.equal((await post("/api/key", { ai: "deepseek", key: "sk-deep-0123456789" })).status, 200);
   assert.equal(readFileSync(join(dir, ".env"), "utf8"), "ANTHROPIC_API_KEY=sk-ant-test-0123456789\nDEEPSEEK_API_KEY=sk-deep-0123456789\n");
-  assert.doesNotMatch(await (await fetch(`${url}/api/companies`)).text(), /sk-(ant|deep)/);
+  t.after(() => { delete process.env.OPENAI_API_KEY; });
+  for (const key of ["sk-ant-test-0123456789", `sk-${"0a".repeat(16)}`]) assert.ok((await (await post("/api/key", { ai: "chatgpt", key })).json()).error);
+  assert.ok((await (await post("/api/key", { ai: "deepseek", key: "sk-proj-0123456789012345" })).json()).error);
+  assert.deepEqual(await (await post("/api/key", { ai: "chatgpt", key: "sk-proj-0123456789012345" })).json(), {});
+  assert.match(readFileSync(join(dir, ".env"), "utf8"), /\nOPENAI_API_KEY=sk-proj-0123456789012345\n$/);
+  assert.doesNotMatch(await (await fetch(`${url}/api/companies`)).text(), /sk-(ant|deep|proj)/);
+});
+
+test("signing in with ChatGPT leads back to the same page, and the tokens never reach the screen", async (t) => {
+  const { dir, url, post } = await open(t);
+  const { sayYes, file } = await pretendOpenAi(t, () => []);
+  keepSignInAt(join(dir, ".chatgpt.json"));
+  assert.notEqual(file, join(dir, ".chatgpt.json"));
+  assert.match(await (await fetch(`${url}/auth/callback?state=x&code=y`)).text(), /too old/);
+  const { url: page } = await (await post("/api/chatgpt", { type: "start", back: "#stoccer/settings" })).json();
+  const res = await fetch(`${url}/auth/callback?${sayYes(page)}`, { redirect: "manual" });
+  assert.deepEqual([res.status, res.headers.get("location")], [302, `${url}/#stoccer/settings`]);
+  const home = await (await fetch(`${url}/api/companies`)).text();
+  assert.equal(JSON.parse(home).plan, "on");
+  assert.doesNotMatch(home, /access-|refresh-/);
+  await post("/api/chatgpt", { type: "secret", on: true });
+  assert.equal((await (await fetch(`${url}/api/companies`)).json()).planSecret, true);
+  assert.deepEqual(await (await post("/api/chatgpt", { type: "out" })).json(), { told: true });
+  assert.equal((await (await fetch(`${url}/api/companies`)).json()).plan, undefined);
+  const again = await (await post("/api/chatgpt", { type: "start", back: "//evil.example" })).json();
+  assert.equal((await fetch(`${url}/auth/callback?${sayYes(again.url)}`, { redirect: "manual" })).headers.get("location"), `${url}/`);
 });
 
 test("files edited by hand: Windows line endings work, and a broken file is named", () => {

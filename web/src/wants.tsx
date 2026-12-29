@@ -1,6 +1,6 @@
 // The person says which results they want, and gets a team that can bring them. Nobody has to think about employees first.
 import { useRef, useState, type ReactNode } from "react";
-import type { Company } from "../../shared/model.ts";
+import type { Ai, Company } from "../../shared/model.ts";
 import { call, stream, useAbout, useOffice } from "./api.ts";
 import { toApply, type TeamDraft } from "./apply.ts";
 import { Crew } from "./draft.tsx";
@@ -9,7 +9,7 @@ import { Proposing, type SoFar } from "./proposing.tsx";
 import { Write } from "./voice.tsx";
 
 export type Proposal = TeamDraft & { about: string; why: string };
-type Setting = { name: string; about: string; language: string; /** The team so far. */ team: TeamDraft & { database?: boolean; connections?: { id: string; name: string }[] } };
+type Setting = { name: string; about: string; language: string; /** The AI that leads the team. */ ai?: Ai; /** The team so far. */ team: TeamDraft & { database?: boolean; connections?: { id: string; name: string }[] } };
 
 /** Asks the app's AI for a team, and shows it while it's being written. */
 export function useProposal(setting: Setting, onTeam: (t: Proposal) => void) {
@@ -66,7 +66,7 @@ export function OwnAi({ setting, wants, onTeam, onClose }: { setting: Setting; w
 
 /** The big box, with the paid and the free way. */
 export function Wants({ value, onText, connected, onAsk, onOwn, label, placeholder, children }: {
-  value: string; onText: (t: string) => void; /** Has a key for Claude. */ connected: boolean; onAsk: () => void; onOwn: () => void; label: string; placeholder: string; children?: ReactNode;
+  value: string; onText: (t: string) => void; /** Claude or ChatGPT is connected. */ connected: boolean; onAsk: () => void; onOwn: () => void; label: string; placeholder: string; children?: ReactNode;
 }) {
   return (
     <>
@@ -74,7 +74,7 @@ export function Wants({ value, onText, connected, onAsk, onOwn, label, placehold
         <Write required minLength={10} maxLength={20000} rows={9} value={value} placeholder={placeholder} onText={onText} /></Field>
       <div className="ways">
         <div><button className="btn main big" disabled={!connected} onClick={(e) => { if (e.currentTarget.form!.reportValidity()) { e.preventDefault(); onAsk(); } }}>Propose a team</button>
-          <small>{connected ? "Usually costs about 5 cents of a dollar." : "This needs your Anthropic key. The free way doesn’t."}</small></div>
+          <small>{connected ? "Usually costs about 5 cents of a dollar, or nothing on a ChatGPT plan." : "Connect Claude or ChatGPT for this. The free way needs nothing."}</small></div>
         <div><button type="button" className="btn big" onClick={(e) => { if (e.currentTarget.form!.reportValidity()) onOwn(); }}>Use my own Claude or ChatGPT</button><small>Free with your own account. Takes a few more minutes.</small></div>
       </div>
       {children}
@@ -93,7 +93,7 @@ export function BuildTeam({ connected, onManual, onClose }: { connected: boolean
   const [d, setD] = useState<Proposal>();
   const [own, setOwn] = useState(false);
   const [saving, setSaving] = useState(false);
-  const setting = { name: c.name, about: c.about.trim(), language: c.language, team: { ...(d ? teamOf(d) : base), database: !!c.database, connections: c.connections.map(({ id, name }) => ({ id, name })) } };
+  const setting = { name: c.name, about: c.about.trim(), language: c.language, ai: c.leadAi, team: { ...(d ? teamOf(d) : base), database: !!c.database, connections: c.connections.map(({ id, name }) => ({ id, name })) } };
   const got = (t: Proposal) => { setD((old) => ({ ...t, why: t.why || old?.why || "" })); setMore(""); };
   const { ask, busy, error } = useProposal(setting, got);
   const changes = d && toApply(base, d);

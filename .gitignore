@@ -3,6 +3,8 @@ web/dist
 .env
 .databases.json
 .connections.json
+.chatgpt.json
+.chatgpt.json.new
 /companies
 /practice
 .DS_Store

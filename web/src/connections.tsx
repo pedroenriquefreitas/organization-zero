@@ -158,7 +158,7 @@ function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { 
           <details className="more"><summary>The key goes in another header</summary><div><Field label="Name of the header"><input placeholder="Authorization" {...typed("header")} /></Field></div></details></>}
         {error && <Failed e={error} />}
         {(!g || g.url) && !at?.cannot && <><div className="row"><button className="btn main" disabled={busy}>{busy ? "Trying it" : "Connect"}</button>{g && <Again g={g} onSearch={onSearch} />}</div>
-          <p className="soft">The app tries it right away and tells you if it worked. The key stays on this computer. What employees read is sent to Claude, never to DeepSeek.</p></>}
+          <p className="soft">The app tries it right away and tells you if it worked. The key stays on this computer. What employees read is sent to Claude or ChatGPT, whichever you use, and never to DeepSeek.</p></>}
         {g && !g.url && <Again g={g} onSearch={onSearch} />}
       </form>
     </Dialog>

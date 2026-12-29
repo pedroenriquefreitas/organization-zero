@@ -1,14 +1,15 @@
 // The screens of a company.
 import { useEffect, useRef, useState } from "react";
-import { askerOf, atWork, costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, toRead, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost, wayDown } from "../../shared/model.ts";
-import { useAbout, call, useOffice } from "./api.ts";
+import { askerOf, atWork, costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, toRead, type Employee, type Job, type Rule, type Run, type Structure, usualCost, wayDown } from "../../shared/model.ts";
+import { useAbout, call, useOffice, type Home } from "./api.ts";
 import { Kind, OrgChart, STRUCTURES } from "./chart.tsx";
 import { missing, toolName } from "../../shared/connections.ts";
 import { needsText, readsText, waitingFor as waitingTools } from "./connections.tsx";
 import { AboutButton, EmployeeForm, JobForm, newEmployee, newJob, RuleEditor } from "./editors.tsx";
 import { NewManager, NobodyToManage, type Takes } from "./managers.tsx";
 import { activityText } from "../../shared/log.ts";
-import { Choice, colorOf, Dialog, Face, Field, Icon, LEVELS, nameOf, team, Text, usd, when, Who } from "./parts.tsx";
+import { AiChoice, ConnectAi } from "./ai.tsx";
+import { Choice, colorOf, Dialog, Face, Field, Icon, LEVELS, nameOf, price, team, Text, usd, when, Who } from "./parts.tsx";
 import { RoutinesOf } from "./routines.tsx";
 import { YourEmail } from "./email.tsx";
 import { Write } from "./voice.tsx";
@@ -122,7 +123,7 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
         {leading && jobs.length > 0 && <p className="soft">These are from before. Choose “Edit” and give each one to an employee. Until then they still work.</p>}
         {jobs.map((j) => (
           <div className="job" key={j.id}>
-            <div><b>{j.title}</b><small>{needsText(c, j) ? <em className="lacks">{needsText(c, j)}</em> : <>{LEVELS[j.autonomy][0]}{readsText(c, j) && `. ${readsText(c, j)}`}</>}{usualCost(c, j) !== undefined && `. Usually ${usd(usualCost(c, j)!)}`}</small></div>
+            <div><b>{j.title}</b><small>{needsText(c, j) ? <em className="lacks">{needsText(c, j)}</em> : <>{LEVELS[j.autonomy][0]}{readsText(c, j) && `. ${readsText(c, j)}`}</>}{!!usualCost(c, j) && `. Usually ${usd(usualCost(c, j)!)}`}</small></div>
             <div className="row"><button className="link" onClick={() => setEdit({ job: j })}>Edit</button><StartButton job={j} /></div>
           </div>
         ))}
@@ -213,7 +214,7 @@ export function Board({ item }: { item?: string }) {
                     r.status === "working" ? (r.activity.length ? activityText(r.activity.at(-1)!) : "Getting started")
                       : r.status === "waiting" ? waitingFor(c, r)
                         : r.status === "next" ? (overLimit(c, r, now) ? "Today’s money is used up" : `Waiting for ${nameOf(c, r.employee)}`)
-                          : r.status === "failed" ? "Couldn’t finish" : r.status === "stopped" ? `Stopped by you, ${usd(costOf(r))}` : `${when(c, r.finishedAt!)}, ${usd(costOf(r))}`}</small>
+                          : r.status === "failed" ? "Couldn’t finish" : r.status === "stopped" ? `Stopped by you, ${price(r)}` : `${when(c, r.finishedAt!)}, ${price(r)}`}</small>
                 </button>
               );
             })}
@@ -340,11 +341,11 @@ function DangerZone({ id }: { id: string }) {
   );
 }
 
-export function Settings({ id, practice, onKey }: { id: string; practice: boolean; onKey: () => void }) {
+export function Settings({ id, home, onKey }: { id: string; home: Home; onKey: () => void }) {
+  const { practice } = home;
   const { c, act, open } = useOffice();
   const about = useAbout();
   const [s, set] = useState({ name: c.name, language: c.language, dailyLimitUsd: c.dailyLimitUsd, approveRules: c.approveRules, ai: c.ai, leadAi: c.leadAi });
-  const lead = leaders(c);
   const [saved, setSaved] = useState(false);
   const change = (x: Partial<typeof s>) => { set({ ...s, ...x }); setSaved(false); };
   return (
@@ -354,35 +355,17 @@ export function Settings({ id, practice, onKey }: { id: string; practice: boolea
         <Field label="Company name"><input required value={s.name} onChange={(e) => change({ name: e.target.value })} /></Field>
         <div className="field"><span>What every employee should know</span><AboutButton about={about} className="knows"><span><b>About {c.name}</b><small>{about.text}</small></span><em>Read or edit</em></AboutButton></div>
         <Field label="Language they write in"><input value={s.language} onChange={(e) => change({ language: e.target.value })} /></Field>
-        <Field label="Most to spend in a day (US$)" hint="No work starts if it could pass this limit. Costs are estimates, so also set a limit in the Claude Console."><input type="number" min={0.1} max={100} step={0.1} required value={s.dailyLimitUsd} onChange={(e) => change({ dailyLimitUsd: +e.target.value })} /></Field>
+        <Field label="Most to spend in a day (US$)" hint="No work starts if it could pass this limit. Costs are estimates, so also set a limit where you created the key."><input type="number" min={0.1} max={100} step={0.1} required value={s.dailyLimitUsd} onChange={(e) => change({ dailyLimitUsd: +e.target.value })} /></Field>
         <Choice label="When an employee’s message could be a rule" value={s.approveRules ? "ask" : "auto"} onChange={(v) => change({ approveRules: v === "ask" })}
           options={[["ask", "I decide", "You press “Make this a rule” on the message."], ["auto", "Use it right away", "The team learns faster, but a bad rule can spread before you see it."]]} />
-        <Choice label={lead.length ? "Which AI the employees use" : "Which AI does the work"} value={s.ai} onChange={(ai) => change({ ai })}
-          options={[["claude", "Claude Sonnet", "Better work, at a higher price."], ["deepseek", "DeepSeek", "About 7 to 17 times cheaper than Sonnet for each word. It doesn’t promise to keep what you send out of its training. Jobs that read your database or a connected tool stay on Claude, but a colleague on DeepSeek can still read their reports."]]} />
-        {lead.length > 0 && <Choice label={`Which AI ${lead.map((e) => nameOf(c, e)).join(" and ")} ${lead.length > 1 ? "use" : "uses"} to lead the team`} value={s.leadAi} onChange={(leadAi) => change({ leadAi })}
-          options={[["claude", "Claude Sonnet", "Plans the day and checks everyone’s work well. A good balance."], ["opus", "Claude Opus", "The strongest, at twice the price of Sonnet."], ["deepseek", "DeepSeek", "The cheapest."]]} />}
+        <AiChoice value={s} leads={leaders(c).length > 0} onChange={change} />
         <div className="row"><button className="btn main">Save</button>{saved && <span role="status">Saved</span>}</div>
       </form>
       <YourEmail />
-      {!practice && <><h3>Keys</h3><p className="soft">They’re kept in a file on this computer and never shown here.</p><KeyForm onSaved={onKey} />
-        <KeyForm ai="deepseek" onSaved={onKey} /><p className="soft">Without a DeepSeek key, everyone uses Claude Sonnet. Create one on the <a href="https://platform.deepseek.com" target="_blank" rel="noreferrer">DeepSeek platform</a> and add a small credit there.</p></>}
+      {!practice && <><h3>Your AI accounts</h3><p className="soft">One is enough. Keys stay in a file on this computer and are never shown here.</p><ConnectAi home={home} onChange={onKey} /></>}
       <h3>Connections</h3><p className="soft">PostHog, Gmail, a database and other tools have their own page now.</p><div className="row"><button className="btn" onClick={() => open("connections")}>Open Connections</button></div>
       <DangerZone id={id} />
     </div>
   );
 }
 
-export function KeyForm({ ai = "claude", onSaved }: { ai?: Ai; onSaved?: () => void }) {
-  const name = ai === "claude" ? "Anthropic" : "DeepSeek";
-  const [key, setKey] = useState("");
-  const [state, setState] = useState("");
-  return (
-    <form className="row keyform" onSubmit={async (e) => {
-      e.preventDefault();
-      try { await call("key", { key, ai }); setKey(""); setState("Saved"); onSaved?.(); } catch (x) { setState((x as Error).message); }
-    }}>
-      <input type="password" autoComplete="off" required aria-label={`${name} key`} placeholder={`${name} key, ${ai === "claude" ? "sk-ant-…" : "sk-…"}`} value={key} onChange={(e) => setKey(e.target.value)} />
-      <button className="btn">Save key</button>{state && <span role="status">{state}</span>}
-    </form>
-  );
-}

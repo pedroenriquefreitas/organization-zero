@@ -1,6 +1,6 @@
 {
   "name": "organization-zero",
-  "version": "0.27.1",
+  "version": "0.28.0",
   "description": "A swarm of AI agents for everything that isn't code. Build it like a company, and see what each agent did, why, and what it cost.",
   "keywords": [
     "ai-agents",
@@ -11,6 +11,7 @@
     "research",
     "marketing",
     "claude",
+    "chatgpt",
     "deepseek"
   ],
   "license": "MIT",

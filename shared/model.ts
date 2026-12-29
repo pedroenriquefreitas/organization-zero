@@ -8,10 +8,11 @@ export type Files = Record<string, string>;
 /** How much of a job belongs to the person. */
 export type Autonomy = "auto" | "review" | "always" | "prepare" | "human";
 /** The AI that does the work. The person chooses one for the employees, and one for who leads them. */
-export type Ai = "claude" | "opus" | "deepseek";
+export type Ai = "claude" | "opus" | "chatgpt" | "deepseek";
 export const AIS: Record<Ai, { name: string; model: string }> = {
   claude: { name: "Claude Sonnet", model: "claude-sonnet-5-6" },
   opus: { name: "Claude Opus", model: "claude-opus-5-6" },
+  chatgpt: { name: "ChatGPT", model: "gpt-6.2-sol" },
   deepseek: { name: "DeepSeek", model: "deepseek-flash" },
 };
 /** How deep a piece of work goes. The employee chooses it when it plans, and the app then keeps it to that. */
@@ -105,6 +106,7 @@ export type Run = {
   sources?: Source[];
   decisions: Decision[]; rules: { number: number; text: string }[]; handoffs: Handoff[]; sendBack?: SendBack[];
   costs: { at: string; usd: number; searches?: number }[];
+  /** Done on the person's ChatGPT plan, so it cost no money. */ onPlan?: boolean;
 };
 /** One thing somebody will do: once on a day, or again and again as a routine. */
 export type PlanLine = {
@@ -119,13 +121,13 @@ export type Plan = {
   id: string; at: string; by: string; goal: string; summary: string; lines: PlanLine[];
   /** ready: it waits for the person's yes. */
   status: "working" | "ready" | "approved" | "dropped";
-  talk: { by: "you" | "employee"; at: string; text: string }[]; costs: { at: string; usd: number }[];
+  talk: { by: "you" | "employee"; at: string; text: string }[]; costs: { at: string; usd: number }[]; /** Written on the person's ChatGPT plan. */ onPlan?: boolean;
   error?: string; approvedAt?: string; /** A newer plan took its place. */ endedAt?: string;
 };
 export type Settings = {
-  /** Work that reads the database always goes to Claude, whatever is chosen here. */
+  /** For everyone who doesn't lead. Work that reads private tools never goes to DeepSeek, whatever is chosen here. */
   ai: Ai;
-  /** For the coordinator and the director. */
+  /** For who leads others. The same as "ai" when one AI does everything. */
   leadAi: Ai;
   name: string; timezone: string; language: string; dailyLimitUsd: number;
   structure: Structure; coordinator?: string; director?: string;
@@ -307,10 +309,10 @@ export function moveUnder<T extends Group>(c: T, id: string, boss: string): T {
   return { ...c, employees: c.employees.map((e) => (e.id === id ? { ...e, manager: boss === "you" || boss === top(c).lead ? undefined : boss } : e.id === boss && !lead.includes(boss) ? { ...e, leads: true } : e)) };
 }
 
-/** Which AI an employee uses for this work. What comes out of the database or a connected tool never goes to DeepSeek. */
+/** Which AI an employee should use for this work. The server looks for another one when it isn't connected. What comes out of the database or a connected tool never goes to DeepSeek. */
 export function aiFor(c: Company, employee: string, work: Pick<Job, "data" | "uses"> = {}): Ai {
   const ai = leaders(c).includes(employee) ? c.leadAi : c.ai;
-  return isPrivate(work) && ai === "deepseek" ? "claude" : ai;
+  return isPrivate(work) && ai === "deepseek" ? (c.leadAi === "chatgpt" ? "chatgpt" : "claude") : ai;
 }
 
 export function clock(timezone: string, date: Date) {
@@ -478,7 +480,7 @@ export function outcome(c: Company, run: Run): Run | undefined {
 }
 /** What this job usually costs, with all the work it led to, from its last three finished runs. */
 export function usualCost(c: Company, job: Job) {
-  const past = c.runs.filter((r) => r.job === job.id && r.status === "done" && !r.trigger.run && r.went).slice(0, 3);
+  const past = c.runs.filter((r) => r.job === job.id && r.status === "done" && !r.onPlan && !r.trigger.run && r.went).slice(0, 3);
   return past.length ? past.reduce((s, r) => s + costOfAll(c, r), 0) / past.length : undefined;
 }
 /** The cost of a piece of work and everything it led to. */

@@ -68,7 +68,7 @@ function Map({ value, busy, onSave, onCancel }: { value: Database; busy: boolean
   const open = d.collections.filter((c) => c.open).length;
   return (
     <div className="map">
-      <p><b>Choose what your employees can see in “{d.name}”.</b> What they read is sent to Claude, so fields that look personal, such as names and emails, start hidden. Please check them, because the app can only guess.</p>
+      <p><b>Choose what your employees can see in “{d.name}”.</b> What they read is sent to Claude or ChatGPT, whichever you use, so fields that look personal, such as names and emails, start hidden. Please check them, because the app can only guess.</p>
       <ul>{d.collections.map((c) => {
         const seen = c.fields.filter((f) => f.open).length;
         return (
