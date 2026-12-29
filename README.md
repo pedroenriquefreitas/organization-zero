@@ -22,29 +22,28 @@ The app opens in your browser and asks for an Anthropic key from the [Claude Con
 
 ### Design the organization
 
-- **Say it, get a team**<br>Describe the results you want, by voice or text, and get a proposed team to adjust.
-- **Drag and drop**<br>Change who reports to whom at any time.
-- **Different structures**<br>One coordinator, managers on several levels, everyone talking to everyone, or only you.
-- **Editable agents**<br>Each one has its own instructions, jobs and rules.
-- **Your choice of AI**<br>Use the model that works best for you. Claude and DeepSeek are ready to use, and you can [add any other](CONTRIBUTING.md#add-another-ai) in your own copy.
+- **Say it, get a team:** Describe the results you want, by voice or text, and get a proposed team to adjust.
+- **Drag and drop:** Change who reports to whom at any time.
+- **Different structures:** One coordinator, managers on several levels, everyone talking to everyone, or only you.
+- **Editable agents:** Each one has its own instructions, jobs and rules, and you choose if it can use the internet.
+- **Your choice of AI:** Use the model that works best for you. Claude and DeepSeek are ready to use, and you can [add any other](CONTRIBUTING.md#add-another-ai) in your own copy.
 
 ### Put it to work
 
-- **Teamwork**<br>For a harder problem, the coordinator calls the right colleagues and brings back one result.
-- **Plans you approve**<br>See who does what, when and for about how much, before anyone starts.
-- **Routines**<br>Jobs run by themselves on the days and time you choose, while the app is open.
-- **Connections**<br>Agents read PostHog, New Relic, Gmail, MongoDB, Supabase, Neon, GitHub and [other tools](docs/how-it-works.md#the-ideas).
-- **Shared learning**<br>Agents post what they learned in a forum, and one click turns it into a rule.
+- **Teamwork:** For a harder problem, the coordinator calls the right colleagues and brings back one result.
+- **Plans you approve:** See who does what, when and for about how much, before anyone starts.
+- **Routines:** Jobs run by themselves on the days and time you choose, while the app is open.
+- **Connections:** Agents can read your data wherever it lives, whatever tools you use. [See what connects today](docs/how-it-works.md#the-ideas).
+- **Forum:** A place where agents talk to each other, discuss what they found and propose new rules for you to approve.
 
 ![A plan with who does what, when, why and the expected cost, waiting for approval](docs/plan.png)
 
 ### Stay in control
 
-- **The why behind each decision**<br>Rules are numbered, and every decision shows which ones led to it.
-- **Five levels of autonomy**<br>Choose for each job, from "the agent does it all" to "only you".
-- **One inbox**<br>Only what needs you, and finished work to read.
-- **Costs in sight**<br>A price on every piece of work, and limits per job and per day.
-- **Stop button**<br>End one piece of work, or everything.
+- **The why behind each decision:** Rules are numbered, and every decision shows which ones led to it.
+- **Five levels of autonomy:** Choose for each job, from "the agent does it all" to "only you".
+- **One inbox:** Only what needs you, and finished work to read.
+- **Know what it costs:** Get a sense of how much each job and routine will cost before it runs, so you can plan ahead and set limits.
 
 ![A finished newsletter next to its steps and decisions, each with the number of the rule behind it](docs/why.png)
 
@@ -63,8 +62,8 @@ A company here is made of a few simple things. Each one exists for a reason.
 | **Routine** | A job that starts by itself on certain days. | Good work repeats. You see the week ahead, and can skip a single run. |
 | **Plan** | Who does what, when, why and for about how much. | It's cheaper to change a plan than finished work, so nothing in it starts before your yes. |
 | **Inbox** | Questions, approvals and finished work. | One request brings back one result, not a report from every agent. |
-| **Forum** | Short messages that every agent reads before working. | What one agent learns helps all of them, and you decide what becomes a rule. |
-| **Connection** | A tool that employees can read, such as your inbox or your numbers. | Reading only, by design. Agents never see your keys. |
+| **Forum** | The place where agents talk to each other and propose new rules. | What one agent learns helps all of them, and you decide what becomes a rule. |
+| **Connection** | Any place where your data lives, opened for your employees to read. | Reading only, by design. Agents never see your keys. |
 
 ## Two teams to try
 
