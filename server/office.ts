@@ -97,7 +97,9 @@ export class Office {
     const earlier = trigger.wrapUp && c.runs.find((r) => r.id === trigger.run);
     const { title, instructions } = earlier || (own ? { title: titleFrom(request), instructions: leadJob({ id: job.employee }).instructions } : job);
     // The text at the end stands on everything the others were paid for. It must not stop halfway because of a limit made for a normal job.
-    const maxCostUsd = more.closes ? Math.max(job.maxCostUsd, Math.min(FINAL_COST, Math.floor((c.dailyLimitUsd - spentToday(c)) * 100) / 100)) : job.maxCostUsd;
+    // It also starts with a little less than its job allows, when that is what the day has left. Otherwise it would wait until tomorrow.
+    const room = Math.floor((c.dailyLimitUsd - spentToday(c)) * 100) / 100;
+    const maxCostUsd = more.closes && room >= 0.3 ? Math.min(Math.max(job.maxCostUsd, FINAL_COST), room) : job.maxCostUsd;
     const run = this.newRun({
       job: job.id, title, employee: job.employee, trigger, request, depth,
       autonomy: job.autonomy, instructions, maxCostUsd, data: job.data, uses: job.uses, ...more,
@@ -349,7 +351,8 @@ export class Office {
     run.draft = answer.work;
     run.redo = run.checked = false;
     // The check stays inside the money for the day. With too little left it would stop halfway, and cost something for nothing.
-    const left = c.dailyLimitUsd - spentToday(c);
+    // While this work goes on, its whole limit counts as spent. What it really cost is counted already.
+    const left = c.dailyLimitUsd - spentToday(c) + (run.status === "working" ? run.maxCostUsd : 0);
     if (run.closes && left < CHECK_COST / 2) { run.activity.push({ at: now(), kind: "app", text: "No last check, because today’s money is almost used up" }); this.save(run); return answer; }
     run.checking = lead;
     say(`Taking a last look at the work of ${name(run.employee)}`);

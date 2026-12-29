@@ -230,6 +230,13 @@ test("the end of a plan gets the finished work of a manager's team, all of it, a
   await o.quiet();
   assert.deepEqual([jobs.length, /Your job: Report/.test(jobs.at(-1)!.prompt)], [n + 1, true], "written again from the same findings");
   assert.throws(() => o.do({ type: "planStart", plan: plan().id, line: "1" }), /already running/);
+  // What the day has left decides: enough for both, too little for the check, and too little for the text itself.
+  const spent = spentToday(o.company()), again = async (left: number) => { o.folder.write("company.json", { ...JSON.parse(o.folder.read()["company.json"]), dailyLimitUsd: spentToday(o.company()) + left }); const l = looks.length, j = jobs.length; o.do({ type: "planStart", plan: plan().id, line: "2" }); await o.quiet(); return [jobs.length - j, looks.length - l]; };
+  assert.ok(spent > 0);
+  const cost = o.company().runs.find((r) => r.closes)!.costs[0].usd;
+  assert.deepEqual(await again(cost + 0.35), [1, 1]);
+  assert.deepEqual(await again(0.305), [1, 0]);
+  assert.deepEqual(await again(0.1), [0, 0]);
 });
 
 test("charts: read, refused when the numbers don't compare, and a table everywhere else", () => {
