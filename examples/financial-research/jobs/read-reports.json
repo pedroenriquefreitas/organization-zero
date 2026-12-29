@@ -1,7 +1,7 @@
 {
   "title": "Read the latest report",
   "employee": "priya",
-  "instructions": "Find the latest annual or quarterly report of the company you were asked about, on the company's own site or at the regulator. Say what changed since the one before, what the company expects, and what it says less about than last time.",
+  "instructions": "Read the latest annual or quarterly report of the company you were asked about, from the regulator or the company's own site. Look for what only the report says: how much depends on the largest customers, what was promised and is still to be paid, what changed in the risks, lawsuits, one-time gains, and what it says less about than last time. Quote the few words that matter.",
   "autonomy": "auto",
   "maxCostUsd": 0.5
 }

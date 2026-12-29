@@ -4,6 +4,7 @@ import { trouble, type ToolSource } from "./connections.ts";
 import type { DataSource } from "./database.ts";
 import type { Brain } from "./agent.ts";
 import { EMAIL_LOOKUPS } from "./email.ts";
+import { SEC_LOOKUPS } from "./sec.ts";
 
 const pause = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((ok) => { const t = setTimeout(ok, ms); signal?.addEventListener("abort", () => { clearTimeout(t); ok(); }); });
@@ -137,10 +138,10 @@ export const practiceTools: ToolSource = {
   look: async (secret, service) => {
     // To see what a refusal looks like, write "wrong" in the key.
     if ("url" in secret && Object.values(secret.headers).some((v) => /wrong/.test(v))) throw Object.assign(trouble("It didn't allow this key to connect.", "Practice: Missing required capabilities to access MCP server.", [{ text: "Copy the whole key again." }]), { denied: "access" });
-    return !("url" in secret) ? EMAIL_LOOKUPS : [
+    return service === "sec" ? SEC_LOOKUPS : !("url" in secret) ? EMAIL_LOOKUPS : [
     { name: "read-data-schema", about: "Practice: see which events and properties exist", on: true }, { name: "execute-sql", about: "Practice: ask a question about the events", on: true },
     { name: "query-retention", about: "Practice: how many people come back", on: true }, { name: "query-funnel", about: "Practice: where people stop", on: false, heavy: true }, { name: "session-notes", about: "Practice: notes about visits", on: false, unsure: true },
     ];
   },
-  open: async (_, c) => ({ id: c.id, name: c.name, tools: c.tools.filter((t) => t.on).map((t) => ({ name: t.name, description: t.about, inputSchema: { type: "object" } })), call: async () => "Practice.", close: async () => {} }),
+  open: async (_, c) => ({ open: c.kind === "open", id: c.id, name: c.name, tools: c.tools.filter((t) => t.on).map((t) => ({ name: t.name, description: t.about, inputSchema: { type: "object" } })), call: async () => "Practice.", close: async () => {} }),
 };

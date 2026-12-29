@@ -1,7 +1,7 @@
 {
   "title": "Work out the key numbers",
   "employee": "tom",
-  "instructions": "Find sales, profit, debt and cash for the last three periods you can confirm. Work out growth and margins, and what the price today expects from them, compared with its own past and with competitors. Put them in one table and explain in three sentences what they say.",
+  "instructions": "Start from the official numbers: sales, margins, free cash flow, debt and the number of shares, over at least five years and the last six quarters. Find what changed direction, where profit and cash disagree, and what is unusual next to competitors. Then work out what the price today assumes, and say if the company ever did that before. One table, and then what it means in a few sentences.",
   "autonomy": "auto",
   "maxCostUsd": 0.5
 }

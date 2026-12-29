@@ -14,6 +14,7 @@ export type Kit = {
   tools: { name: string; description: string; inputSchema: Record<string, unknown> }[];
   call: (tool: string, input: Record<string, unknown>) => Promise<string>;
   close: () => Promise<void>;
+  /** Public, so nothing in it has to be kept from anyone. */ open?: boolean;
 };
 export type ToolSource = {
   /** Connects once, and lists what the tool can look up. */
@@ -245,6 +246,11 @@ export function fromForm(d: any, there: Pick<Connection, "id" | "kind" | "accoun
     const same = there.find((x) => x.kind === "email" && (x.id === d.id || x.account?.toLowerCase() === user.toLowerCase()));
     const id = same?.id ?? (there.some((x) => x.id === "email") ? slug(at?.id ?? user.split("@")[1], there.map((x) => x.id)) : "email");
     return { connection: { id, name: at?.name ?? `Email at ${user.split("@")[1]}`, kind: "email", account: user, ...(at ? { mail: at.id } : {}) }, secret: { host, port: Number(port) || 993, user, password: /^([a-z]{4} ){3}[a-z]{4}$/.test(password) ? password.replaceAll(" ", "") : password } };
+  }
+  if (s?.kind === "open") {
+    const email = str(d.extra, 200);
+    if (!/^[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+$/.test(email)) throw new Refused("Write your email address. The SEC wants to know who is asking.");
+    return { connection: { id: s.id, name: s.name, kind: s.kind }, secret: { url: s.places![0][1], headers: { "user-agent": `Organization Zero ${email}` } } };
   }
   const key = str(d.key, 4000);
   if (/[\r\n]/.test(key)) throw new Refused("The key has more than one line. Copy only the key.");

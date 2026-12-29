@@ -1,5 +1,5 @@
 // Runs a company: who works on what, when to stop for the person, and what happens after each answer.
-import { isPrivate, missing, toolName, toolsOf, type Connection, type Trouble } from "../shared/connections.ts";
+import { isPrivate, missing, openTools, toolName, toolsOf, type Connection, type Trouble } from "../shared/connections.ts";
 import type { Kit } from "./connections.ts";
 import type { Desk } from "./database.ts";
 import {
@@ -396,6 +396,8 @@ export class Office {
         const x = c.connections.find((x) => x.id === id)!;
         try { kits.push(await need(this.openTool, "Tools can't be opened here.")(x)); } catch (e) { throw new Error(`${x.name}: ${e instanceof Error ? e.message : e}${e instanceof Refused && e.trouble ? `${e.trouble.said ? ` Its answer: “${e.trouble.said}”.` : ""} Open Connections, choose ${x.name} and try the connection to see how to fix it.` : ""}`); }
       }
+      // Public tools are there for everyone who can use the internet. One that doesn't answer holds nobody up.
+      if (!isPrivate(run) && !run.offline && this.openTool) for (const x of openTools(c)) await this.openTool(x).then((k) => kits.push(k), () => {});
       if (signal.aborted) throw new Error("Stopped.");
       const { value, costUsd, searches } = await this.brain({
         ai: run.ai, effort: "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,

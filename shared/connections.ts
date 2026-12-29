@@ -4,11 +4,11 @@ import { slug, type Company, type Job } from "./model.ts";
 /** One thing a tool can look up. "about" comes from the tool itself. */
 export type Lookup = { name: string; about: string; on: boolean; /** The tool doesn't say that this only reads. */ unsure?: boolean; /** Long to explain, so it makes each job more expensive. */ heavy?: boolean };
 /** What the company's files say about a connection. The address and the key are kept somewhere else. */
-export type Connection = { id: string; name: string; kind: "mcp" | "api" | "email"; tools: Lookup[];
+export type Connection = { id: string; name: string; kind: "mcp" | "api" | "email" | "open"; tools: Lookup[];
   /** For an inbox: which email company, and whose address. */ mail?: string; account?: string };
 
 export type Service = {
-  id: string; name: string; kind: "mcp" | "api" | "email" | "database"; /** What employees can do with it. */ what: string;
+  id: string; name: string; kind: "mcp" | "api" | "email" | "database" | /** Public: no key, and everyone with the internet can use it. */ "open"; /** What employees can do with it. */ what: string;
   /** Other words people use for it. */ also?: RegExp;
   /** Where it is. With more than one place, the app tries them in this order. "{extra}" is replaced by what the person types. */
   places?: [name: string, url: string][]; extra?: { label: string; hint: string };
@@ -23,6 +23,11 @@ export type Fix = { text: string; link?: string; when?: RegExp };
 /** Why a tool didn't connect: its own words, the places the app tried, and what to check, in order. */
 export type Trouble = { said: string; tried: string[]; fixes: { text: string; link?: string }[] };
 export const SERVICES: Service[] = [
+  {
+    id: "sec", name: "Official company numbers", kind: "open", what: "Sales, profit and reports of companies listed in the US", also: /^(sec|edgar|stocks?|stock numbers|company (numbers|reports|filings))$/,
+    places: [["SEC", "https://data.sec.gov"]], readOnly: true, extra: { label: "Your email address", hint: "The SEC asks every program for a contact. It goes to the SEC and nowhere else." },
+    fixes: [{ text: "The website of the SEC may be down or busy. Try again in a few minutes.", link: "https://www.sec.gov" }],
+  },
   {
     id: "posthog", name: "PostHog", kind: "mcp", what: "How people use your product", also: /^post ?(hog+|hawk|hug|hock?|hoc)s?$/,
     places: [["PostHog Cloud", "https://mcp.posthog.com/mcp"]], header: "Authorization",
@@ -141,4 +146,6 @@ export const toolsOf = (j: Pick<Job, "data" | "uses">) => [...(j.data ? ["databa
 export const isPrivate = (j: Pick<Job, "data" | "uses">) => toolsOf(j).length > 0;
 /** What a job still waits for. It can start when this is empty. */
 export const missing = (c: Has, j: Pick<Job, "data" | "uses">) => toolsOf(j).filter((id) => (id === "database" ? !c.database : !c.connections.some((x) => x.id === id)));
-export const connected = (c: Has) => [...(c.database ? ["database"] : []), ...c.connections.map((x) => x.id)];
+/** What a job can be told to read. Public tools are there for everyone with the internet, so nobody has to choose them. */
+export const connected = (c: Has) => [...(c.database ? ["database"] : []), ...c.connections.filter((x) => (x as Connection).kind !== "open").map((x) => x.id)];
+export const openTools = (c: { connections: Connection[] }) => c.connections.filter((x) => x.kind === "open" && x.tools.some((t) => t.on));

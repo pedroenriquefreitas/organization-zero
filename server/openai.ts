@@ -83,7 +83,7 @@ async function modelFor(plan: boolean, signal?: AbortSignal) {
 
 export const chatgpt: Brain = async (ask: Ask) => {
   const { system, prompt, schema, web, offline, data, kits, effort, maxCostUsd, signal, onActivity, onPartial, onCost } = ask;
-  const by = chatgptBy(!!(ask.secret || data || kits));
+  const by = chatgptBy(!!(ask.secret || data || kits?.list.some((k) => !k.open)));
   if (!by) throw new AgentError(chatgptBy() ? "This work reads private things, and you haven't allowed that on your ChatGPT plan. Allow it in Settings, or add an OpenAI or Anthropic key." : "Connect ChatGPT in Settings first.", 0);
   const plan = by === "plan";
   const desk = openDesk(ask);

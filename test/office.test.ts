@@ -760,3 +760,12 @@ test("private work never gets the internet, whatever the employee's switch says"
     assert.match(asks[0].prompt, /"plan" tool/);
   }
 });
+
+test("whoever does something every week reads what they delivered the last time", async (t) => {
+  const { o, asks } = office(t, (_, n) => ({ work: `Table number ${n}` }));
+  o.folder.write("jobs/weekly.json", { title: "Follow three clubs", employee: "nina", instructions: "Follow them", autonomy: "auto", maxCostUsd: 0.5, schedule: { on: false, days: [1], time: "09:00" } });
+  o.do({ type: "run", job: "weekly" }); await o.quiet();
+  o.do({ type: "run", job: "weekly" }); await o.quiet();
+  assert.doesNotMatch(asks[0].prompt, /delivered the last time/);
+  assert.match(asks[1].prompt, /What you delivered the last time, on [\d-]+:\nTable number 1/);
+});

@@ -67,7 +67,7 @@ export function openDesk({ web, data, kits, onActivity, onDepth, colleagues }: A
         onDepth?.(depth);
         onActivity?.("step", plan.trim().slice(0, 300));
       }
-      return { text: (free ? "Go on." : !web ? `You have up to ${[...(data ? [`${allowed.questions} questions`] : []), ...(kits ? [`${allowed.lookups} lookups`] : [])].join(" and ")}.` : `You have up to ${allowed.searches} searches and ${allowed.pages} pages.`) + others };
+      return { text: (free ? `Go on.${kits ? ` You also have ${allowed.lookups} lookups in ${kits.list.map((k) => k.name).join(" and ")}.` : ""}` : !web ? `You have up to ${[...(data ? [`${allowed.questions} questions`] : []), ...(kits ? [`${allowed.lookups} lookups`] : [])].join(" and ")}.` : `You have up to ${allowed.searches} searches and ${allowed.pages} pages${kits ? `, and ${allowed.lookups} lookups in ${kits.list.map((k) => k.name).join(" and ")}` : ""}.`) + others };
     },
     async query(why: string, collection: string, pipeline: unknown): Promise<Said> {
       const no = refusal("questions");

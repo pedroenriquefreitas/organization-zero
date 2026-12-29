@@ -1,0 +1,44 @@
+// Official numbers: what companies report, turned into years, quarters and sums.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { lastYear, neededGrowth, numbersFrom, partsAbout, pick, tableOf, textOf, worth } from "../server/sec.ts";
+
+const fact = (start: string | undefined, end: string, val: number, form = "10-Q", filed = end) => ({ ...(start ? { start } : {}), end, val, form, filed, accn: "0000000001-26-000001" });
+const usd = (...list: object[]) => ({ units: { USD: list } });
+const FACTS = { "us-gaap": {
+  Assets: usd(fact(undefined, "2025-12-31", 1)),
+  Revenues: usd(fact("2024-01-01", "2024-12-31", 800e6, "10-K"), fact("2025-01-01", "2025-12-31", 990e6, "10-K"), fact("2025-01-01", "2025-12-31", 1000e6, "10-K", "2026-06-01"), fact("2025-01-01", "2025-12-31", 1e9, "DEF 14A", "2026-07-01"), fact("2024-10-01", "2025-09-30", 950e6),
+    fact("2025-01-01", "2025-03-31", 200e6), fact("2025-04-01", "2025-06-30", 220e6), fact("2025-07-01", "2025-09-30", 260e6)),
+  RevenueFromContractWithCustomerExcludingAssessedTax: usd(fact("2025-01-01", "2025-12-31", 700e6, "10-K")),
+  NetCashProvidedByUsedInOperatingActivities: usd(fact("2025-01-01", "2025-03-31", 50e6), fact("2025-01-01", "2025-06-30", 110e6), fact("2025-01-01", "2025-09-30", 190e6), fact("2025-01-01", "2025-12-31", 300e6, "10-K")),
+  PaymentsToAcquirePropertyPlantAndEquipment: usd(fact("2025-01-01", "2025-12-31", 100e6, "10-K")),
+  CashAndCashEquivalentsAtCarryingValue: usd(fact(undefined, "2025-12-31", 80e6, "10-K")),
+} };
+
+test("years and quarters come out of what a company reported, corrected, and without mixing up names", () => {
+  const n = numbersFrom(FACTS);
+  assert.deepEqual(n.years.map((y) => [y.end, y.v.sales]), [["2025-12-31", 1000e6], ["2024-12-31", 800e6]], "the corrected number counts, and twelve months to September aren't a year");
+  assert.deepEqual(n.quarters.map((q) => [q.end, q.v.sales! / 1e6, q.v.fromOperations! / 1e6]), [["2025-12-31", 320, 110], ["2025-09-30", 260, 80], ["2025-06-30", 220, 60], ["2025-03-31", 200, 50]], "what is only reported since January is split into quarters");
+  const table = tableOf(7, n, n.years, 5);
+  assert.match(table, /\| 2025-12-31 \| 1,000 \| 25\.0% \| 200 \| 20\.0% \| 80 \| \[filing\]\(https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/7\/000000000126000001\//);
+  assert.doesNotMatch(table, /Inventory|Debt/, "columns without a number are left out");
+  assert.equal(lastYear(n)!.v.sales, 1000e6);
+  const { PaymentsToAcquirePropertyPlantAndEquipment: _, ...rest } = FACTS["us-gaap"];
+  assert.doesNotMatch(tableOf(7, numbersFrom({ "us-gaap": rest }), numbersFrom({ "us-gaap": rest }).years, 5), /Free cash flow/, "without what was invested, nobody knows the free cash flow");
+});
+test("what a price assumes: the sum goes both ways, and says when it can't be done", () => {
+  const value = worth(1000, 0.2, 0.25, 0.12, 0.09, 0.03);
+  assert.ok(Math.abs(neededGrowth(value, 1000, 0.2, 0.25)! - 0.12) < 1e-6);
+  assert.ok(neededGrowth(value * 1.5, 1000, 0.2, 0.25)! > 0.12);
+  assert.equal(neededGrowth(value, 1000, -0.1, -0.1), undefined);
+});
+test("companies by ticker or name, and the right part of a long report", () => {
+  const all = [{ cik: 1, ticker: "MSFT", name: "MICROSOFT CORP" }, { cik: 2, ticker: "BRK-B", name: "Berkshire Hathaway Inc" }];
+  assert.deepEqual([pick(all, "msft").cik, pick(all, "Microsoft").cik, pick(all, "BRK.B").cik], [1, 1, 2]);
+  assert.throws(() => pick(all, "Padaria do Zé"), /isn't in the list/);
+  const text = textOf(`<html><head><style>x{}</style></head><body><p>Weather &amp; sales were fine.</p>${"<p>Nothing to see here at all in this part.</p>".repeat(60)}<div>One customer accounted for 31% of revenue.</div></body></html>`);
+  assert.ok(text.startsWith("Weather & sales were fine."));
+  assert.match(partsAbout(text, "customer accounted revenue"), /31% of revenue/);
+  assert.ok(partsAbout(text, "customer accounted revenue").length < 2500);
+  assert.match(partsAbout(text, "volcano"), /Nothing in this report/);
+});

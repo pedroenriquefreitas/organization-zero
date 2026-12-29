@@ -10,6 +10,7 @@ import { mongo } from "./database.ts";
 import { email } from "./email.ts";
 import { sendMail } from "./mailer.ts";
 import { practice, practiceData, practiceTools } from "./practice.ts";
+import { sec } from "./sec.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 /** Where companies and keys are kept. The folder of the app, unless it was started with npx. */
@@ -27,7 +28,7 @@ createApp({
   examples: resolve(root, "examples"), screen: resolve(root, "web/dist"), envFile,
   brain: practicing ? practice() : agent, practice: practicing,
   addresses: resolve(home, practicing ? "practice/.databases.json" : ".databases.json"), data: practicing ? practiceData : mongo,
-  secrets: resolve(home, practicing ? "practice/.connections.json" : ".connections.json"), tools: practicing ? { mcp: practiceTools, api: practiceTools, email: practiceTools } : { mcp, api, email },
+  secrets: resolve(home, practicing ? "practice/.connections.json" : ".connections.json"), tools: practicing ? { mcp: practiceTools, api: practiceTools, email: practiceTools, open: practiceTools } : { mcp, api, email, open: sec },
   signIn: resolve(home, practicing ? "practice/.chatgpt.json" : ".chatgpt.json"),
   mail: practicing ? async () => {} : sendMail,
 })

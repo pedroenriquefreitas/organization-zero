@@ -61,7 +61,7 @@ export function Connections({ id, item }: { id: string; item?: string }) {
     close();
     const jobs = c.jobs.filter((j) => j.uses?.includes(id) && missing(c, j).every((x) => x === id));
     const more = [...new Set(c.jobs.filter((j) => j.uses?.includes(id)).flatMap((j) => missing(c, j)))].filter((x) => x !== id);
-    setDone(`${name} is connected.${place ? ` Your data is in ${place}.` : ""} ${jobs.length ? `${listed(jobs.map((j) => `“${j.title}”`))} can start now.` : more.length ? `Next, connect ${listed(more.map((x) => toolName(c, x)))}.` : "Choose it in a job, and the employee can read it."}`);
+    setDone(`${name} is connected.${place ? ` Your data is in ${place}.` : ""} ${jobs.length ? `${listed(jobs.map((j) => `“${j.title}”`))} can start now.` : more.length ? `Next, connect ${listed(more.map((x) => toolName(c, x)))}.` : serviceOf(id)?.kind === "open" ? "Everyone with the internet can use it now." : "Choose it in a job, and the employee can read it."}`);
   };
   const again = (x: Connection) => { const s = serviceOf(x.id), g = c.guides.find((g) => g.id === x.id); return x.kind === "email" ? { service: serviceOf("email")!, mail: MAILS.find((m) => m.id === x.mail), again: x.id } : s ? { service: s } : g ? { guide: g } : { manual: true as const }; };
   const tiles = SERVICES.filter((s) => s.kind !== "email" && (s.kind === "database" ? !c.database : !c.connections.some((x) => x.id === s.id)));
@@ -84,7 +84,7 @@ export function Connections({ id, item }: { id: string; item?: string }) {
 
       {(c.connections.length > 0 || c.database) && <section><h3>Connected</h3><ul className="tools-on">
         {c.connections.map((x) => { const on = x.tools.filter((t) => t.on).length, used = c.jobs.filter((j) => j.uses?.includes(x.id));
-          return <li key={x.id}><span><b>{x.name}</b><small>{on ? (x.kind === "email" ? `Reads ${x.account ?? "the inbox"}` : `Can look up ${on} of ${x.tools.length} things`) : "Nothing is switched on yet"}. {used.length ? `Used for ${listed(used.map((j) => `“${j.title}”`))}` : "No job uses it yet"}.</small></span>
+          return <li key={x.id}><span><b>{x.name}</b><small>{on ? (x.kind === "email" ? `Reads ${x.account ?? "the inbox"}` : `Can look up ${on} of ${x.tools.length} things`) : "Nothing is switched on yet"}. {x.kind === "open" ? "Everyone with the internet can use it" : used.length ? `Used for ${listed(used.map((j) => `“${j.title}”`))}` : "No job uses it yet"}.</small></span>
             <button className="btn" onClick={() => setShown({ tools: x })}>{on ? "Change" : "Choose"}</button></li>; })}
         {c.database && <li><span><b>MongoDB</b><small>“{c.database.name}”. {c.jobs.some((j) => j.data) ? `Used for ${listed(c.jobs.filter((j) => j.data).map((j) => `“${j.title}”`))}` : "No job uses it yet"}.</small></span><button className="btn" onClick={() => setShown({ database: true })}>Change</button></li>}
       </ul></section>}
@@ -144,8 +144,9 @@ function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { 
           <Field label="Email address"><input type="email" required autoComplete="off" placeholder={mail?.id === "gmail" ? "support@gmail.com" : "hello@yourcompany.com"} {...typed("user")} /></Field>
           <Field label="App password"><input {...secret} {...typed("password")} /></Field>
           {!at && f.user?.includes("@") && <Field label="Mail server" hint="Your email company calls it the IMAP server. If Google runs this address, close this and choose Gmail."><input required placeholder="imap.example.com" {...typed("host")} /></Field>}</>}
+        {s?.kind === "open" && <p>These numbers and reports are public, so there is no key, and they cost nothing extra. Every employee who can use the internet looks here first, before searching the web.</p>}
         <Steps steps={steps} />
-        {s?.extra && <Field label={s.extra.label} hint={s.extra.hint}><input required autoComplete="off" {...typed("extra")} /></Field>}
+        {s?.extra && <Field label={s.extra.label} hint={s.extra.hint}><input required type={s.kind === "open" ? "email" : "text"} autoComplete={s.kind === "open" ? "email" : "off"} {...typed("extra")} /></Field>}
         {(s?.kind === "mcp" || s?.kind === "api") && <Field label={`Key from ${s.name}`}><input {...secret} placeholder={s.key} {...typed("key")} /></Field>}
         {g?.url && <>
           {blanks.map((b) => <Field key={b} label={`Your ${b.replaceAll("_", " ")}`} hint="A part of the address that is only yours."><input required pattern="[A-Za-z0-9._\-]+" autoComplete="off" {...typed(`blank-${b}`)} /></Field>)}
@@ -158,7 +159,7 @@ function Connect({ id, what, onClose, onDone, onSearch }: { id: string; what: { 
           <details className="more"><summary>The key goes in another header</summary><div><Field label="Name of the header"><input placeholder="Authorization" {...typed("header")} /></Field></div></details></>}
         {error && <Failed e={error} />}
         {(!g || g.url) && !at?.cannot && <><div className="row"><button className="btn main" disabled={busy}>{busy ? "Trying it" : "Connect"}</button>{g && <Again g={g} onSearch={onSearch} />}</div>
-          <p className="soft">The app tries it right away and tells you if it worked. The key stays on this computer. What employees read is sent to Claude or ChatGPT, whichever you use, and never to DeepSeek.</p></>}
+          <p className="soft">{s?.kind === "open" ? "The app tries it right away and tells you if it worked." : <>The app tries it right away and tells you if it worked. The key stays on this computer. What employees read is sent to Claude or ChatGPT, whichever you use, and never to DeepSeek.</>}</p></>}
         {g && !g.url && <Again g={g} onSearch={onSearch} />}
       </form>
     </Dialog>
@@ -194,7 +195,7 @@ function Choose({ id, x, onAgain, onClose }: { id: string; x: Connection; onAgai
           <span><b>{t.name.replace(/[_-]+/g, " ")}</b><small>{t.about}{t.unsure && <em> {x.name} doesn’t say if this only reads. Switch it on only if you’re sure.</em>}{t.heavy && <em> Makes jobs more expensive.</em>}</small></span></label></li>))}</ul>
       {error && <Failed e={error} />}
       <div className="row"><button className="btn main" disabled={busy || !on.length} onClick={() => send({ type: "tools", on }, onClose)}>Save</button>
-        <button className="btn" disabled={busy} onClick={() => send({ type: "refresh" })}>{busy ? "Trying it" : "Try the connection"}</button><button className="btn" onClick={onAgain}>New key</button>
+        <button className="btn" disabled={busy} onClick={() => send({ type: "refresh" })}>{busy ? "Trying it" : "Try the connection"}</button>{x.kind !== "open" && <button className="btn" onClick={onAgain}>New key</button>}
         <button className="btn quiet" disabled={busy} onClick={() => (sure ? send({ type: "disconnect" }, onClose) : setSure(true))}>{sure ? "Yes, disconnect it" : "Disconnect"}</button></div>
     </Dialog>
   );

@@ -13,7 +13,7 @@ import { pretendOpenAi } from "./pretend-openai.ts";
 import { pretendClaude, say, use } from "./pretend.ts";
 
 async function open(t: TestContext, examples = "test/companies", dir = mkdtempSync(join(tmpdir(), "oz-app-")), brain: typeof agent = practice(0)) {
-  const app = createApp({ companies: join(dir, "companies"), examples, screen: dir, envFile: join(dir, ".env"), brain, practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), signIn: join(dir, ".chatgpt.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools }, mail: async () => {} });
+  const app = createApp({ companies: join(dir, "companies"), examples, screen: dir, envFile: join(dir, ".env"), brain, practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), signIn: join(dir, ".chatgpt.json"), tools: { mcp: practiceTools, api: practiceTools, email: practiceTools, open: practiceTools }, mail: async () => {} });
   await new Promise<void>((ok) => app.listen(0, "127.0.0.1", ok));
   t.after(() => { app.closeAllConnections(); app.close(); rmSync(dir, { recursive: true, force: true }); });
   const url = `http://127.0.0.1:${(app.address() as AddressInfo).port}`;

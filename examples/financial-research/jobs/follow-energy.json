@@ -1,0 +1,14 @@
+{
+  "title": "Follow energy stocks",
+  "employee": "emil",
+  "instructions": "Follow the energy sector. Keep a list of eight to twelve listed companies: the ones that matter most, and at least three that few people talk about but whose numbers stand out. The first time, choose them and say why.\n\nEach time, find out what changed: new quarterly numbers, changed forecasts, prices that moved a lot, and events that change what a company can earn. Watch the price of oil, gas and power against what each company needs to earn money, its debt, and what it spends to replace what it sells.\n\nDeliver: what matters most this time, in three sentences. Then the one or two companies that deserve a closer look now, with the numbers and the best argument against each. Then the table of all the companies you follow: sales growth in the newest quarter and the one before, operating margin, free cash flow of sales, what the price assumes, what we think in five words, and what would change that. If nothing important changed, say so in one line and give only the table.",
+  "autonomy": "auto",
+  "maxCostUsd": 0.7,
+  "schedule": {
+    "on": false,
+    "days": [
+      1
+    ],
+    "time": "07:00"
+  }
+}
