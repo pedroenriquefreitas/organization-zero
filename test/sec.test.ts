@@ -1,7 +1,7 @@
 // Official numbers: what companies report, turned into years, quarters and sums.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { investedOf, lastYear, usualMargin, neededGrowth, numbersFrom, partsAbout, pick, tableOf, signsIn, textOf, worth } from "../server/sec.ts";
+import { sums, investedOf, lastYear, usualMargin, neededGrowth, numbersFrom, partsAbout, pick, tableOf, signsIn, textOf, worth } from "../server/sec.ts";
 import { closedPage } from "../server/desk.ts";
 
 const fact = (start: string | undefined, end: string, val: number, form = "10-Q", filed = end) => ({ ...(start ? { start } : {}), end, val, form, filed, accn: "0000000001-26-000001" });
@@ -31,11 +31,24 @@ test("money put into oil wells counts, and the small rest alone never stands for
   const { PaymentsToAcquirePropertyPlantAndEquipment: _, ...rest } = FACTS["us-gaap"];
   const year = (v: number) => usd(fact("2025-01-01", "2025-12-31", v, "10-K"));
   const of = (more: object) => numbersFrom({ "us-gaap": { ...rest, ...more } }).years[0].v.invested;
-  assert.equal(of({ PaymentsToAcquireOtherPropertyPlantAndEquipment: year(9e6) }), undefined);
+  assert.equal(of({ PaymentsToAcquireOtherPropertyPlantAndEquipment: year(90e6), OilAndGasRevenue: year(1) }), undefined);
+  assert.equal(of({ PaymentsToAcquireOtherPropertyPlantAndEquipment: year(90e6) }), 90e6, "without oil, some put everything there");
   assert.equal(of({ PaymentsToAcquireOilAndGasPropertyAndEquipment: year(90e6), PaymentsToAcquireOtherPropertyPlantAndEquipment: year(9e6) }), 99e6);
   assert.equal(of({ PaymentsToAcquireProductiveAssets: year(95e6), PaymentsToAcquireOilAndGasPropertyAndEquipment: year(90e6) }), 95e6, "the total isn't added to its part");
   assert.equal(investedOf(5e6, 90e6), 95e6);
   assert.equal(usualMargin({ currency: "USD", quarters: [], years: [0.25, 0.5, 0.75].map((m) => ({ start: "", end: "", accn: "", v: { sales: 100, fromOperations: m * 100 + 10, invested: 5, paidInShares: 5 } })) }), 0.5);
+});
+test("one price test for everybody: nothing missing passes for zero, and a quarter under another name is found", () => {
+  const { PaymentsToAcquirePropertyPlantAndEquipment: _, ...rest } = FACTS["us-gaap"];
+  const n = numbersFrom({ "us-gaap": { ...rest, PaymentsToAcquireProductiveAssets: usd(fact("2025-01-01", "2025-12-31", 100e6, "10-K")), PaymentsToAcquirePropertyPlantAndEquipment: usd(fact("2025-01-01", "2025-03-31", 20e6), fact("2025-04-01", "2025-06-30", 20e6), fact("2025-07-01", "2025-09-30", 20e6)) } });
+  assert.equal(n.quarters[0].v.invested, 40e6);
+  assert.throws(() => sums(n, 10), /shares_in_millions/);
+  const s = sums(n, 10, { shares: 300e6 });
+  assert.deepEqual([s.value, s.whole, s.all, s.hidden, s.unknownPay], [3000e6, 2920e6, 0.2, false, true]);
+  assert.ok(s.needs(0.11)! > s.needs(0.09)!);
+  const owing = numbersFrom({ "us-gaap": { ...FACTS["us-gaap"], InterestExpense: usd(fact("2025-01-01", "2025-12-31", 90e6, "10-K")) } });
+  assert.equal(sums(owing, 10, { shares: 300e6 }).needs(0.09), undefined, "interest without a debt means that the debt is missing");
+  assert.ok(sums(owing, 10, { shares: 300e6, debt: 1200e6 }).needs(0.09)! > s.needs(0.09)!);
 });
 test("what a price assumes: the sum goes both ways, and says when it can't be done", () => {
   const value = worth(1000, 0.2, 0.25, 0.12, 0.09, 0.03);
@@ -49,7 +62,7 @@ test("companies by ticker or name, and the right part of a long report", () => {
   assert.throws(() => pick(all, "Padaria do Zé"), /isn't in the list/);
   const nameless = all.map((x) => ({ ...x, ticker: "" }));
   assert.equal(pick(nameless, "Microsoft").cik, 1, "without an email address there are only names");
-  assert.throws(() => pick(nameless, "MSFT"), /full name/);
+  assert.throws(() => pick(nameless, "QQQQZ"), /full name/);
   assert.throws(() => pick(nameless, ""), /isn't in the list/);
   const text = textOf(`<html><head><style>x{}</style></head><body><p>Weather &amp; sales were fine.</p>${"<p>Nothing to see here at all in this part.</p>".repeat(60)}<div>One customer accounted for 31% of revenue.</div></body></html>`);
   assert.ok(text.startsWith("Weather & sales were fine."));

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { Lookup } from "../shared/connections.ts";
 import { cut, trouble, type Secret, type ToolSource } from "./connections.ts";
 import { Refused } from "./office.ts";
+import { TICKERS } from "./tickers.ts";
 
 const DAY = 86_400_000;
 const LETTERS = 14_000;
@@ -60,9 +61,9 @@ async function companies(): Promise<Listed[]> {
 }
 const plainName = (s: string) => s.toLowerCase().replace(/[.,']/g, "").replace(/\b(inc|corp|corporation|company|co|plc|ltd|sa|nv|ag|the|holdings?|group)\b/g, "").replace(/\s+/g, " ").trim();
 export function pick(all: Listed[], wanted: unknown): Listed {
-  const w = String(wanted ?? "").trim(), ticker = w.toUpperCase().replace(".", "-");
-  const found = all.find((x) => ticker && x.ticker === ticker) ?? all.find((x) => plainName(x.name) === plainName(w)) ?? (plainName(w).length > 3 ? all.find((x) => plainName(x.name).startsWith(plainName(w))) : undefined);
-  if (!found) throw new Refused(`“${w}” isn't in the list of the SEC. Give the ${all.some((x) => x.ticker) ? "ticker, such as MSFT" : "full name, such as Microsoft Corporation, and not the ticker"}. Companies that aren't listed in the United States aren't here, and neither are most funds.`);
+  const w = String(wanted ?? "").trim(), ticker = w.toUpperCase().replace(".", "-"), cik = TICKERS[ticker];
+  const found = all.find((x) => ticker && x.ticker === ticker) ?? (cik ? all.find((x) => x.cik === cik) ?? { cik, ticker, name: ticker } : undefined) ?? all.find((x) => plainName(x.name) === plainName(w)) ?? (plainName(w).length > 3 ? all.find((x) => plainName(x.name).startsWith(plainName(w))) : undefined);
+  if (!found) throw new Refused(`“${w}” isn't in the list of the SEC. Try ${all.some((x) => x.ticker) ? "the ticker, such as MSFT" : "both the full name, such as Microsoft Corporation, and the ticker, such as MSFT"}. Companies that aren't listed in the United States aren't here, and neither are most funds.`);
   return found;
 }
 const title = (x: Listed) => (x.ticker ? `${x.name} (${x.ticker})` : x.name);
@@ -83,18 +84,22 @@ const MEASURES = {
   invested: { gaap: ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"], ifrs: ["PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"], largest: true },
   // Oil and gas companies report what they spend on wells under names of their own, and the small rest next to it.
   wells: { gaap: ["PaymentsToAcquireOilAndGasPropertyAndEquipment", "PaymentsToExploreAndDevelopOilAndGasProperties"], largest: true },
-  otherInvested: { gaap: ["PaymentsToAcquireOtherPropertyPlantAndEquipment"] },
-  paidInShares: { gaap: ["ShareBasedCompensation"], ifrs: ["AdjustmentsForSharebasedPayments"] },
+  otherInvested: { gaap: ["PaymentsToAcquireOtherPropertyPlantAndEquipment", "PaymentsToAcquireOtherProductiveAssets"], largest: true },
+  paidInShares: { gaap: ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"], ifrs: ["AdjustmentsForSharebasedPayments"] },
   buybacks: { gaap: ["PaymentsForRepurchaseOfCommonStock"], ifrs: ["PaymentsToAcquireOrRedeemEntitysShares"] },
+  interest: { gaap: ["InterestExpense", "InterestExpenseNonoperating", "InterestAndDebtExpense", "InterestExpenseDebt"], ifrs: ["InterestExpense"] },
   shares: { gaap: ["WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfShareOutstandingBasicAndDiluted", "WeightedAverageNumberOfSharesOutstandingBasic"], ifrs: ["AdjustedWeightedAverageShares", "WeightedAverageShares"], unit: "shares" },
   perShare: { gaap: ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"], ifrs: ["DilutedEarningsLossPerShare"], unit: "each" },
   cash: { gaap: ["CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"], ifrs: ["CashAndCashEquivalents"], point: true },
   shortInvestments: { gaap: ["ShortTermInvestments", "MarketableSecuritiesCurrent", "AvailableForSaleSecuritiesDebtSecuritiesCurrent"], point: true },
-  longDebt: { gaap: ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermDebt"], ifrs: ["NoncurrentPortionOfNoncurrentBorrowings", "LongtermBorrowings"], point: true },
+  longDebt: { gaap: ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermDebt", "SeniorLongTermNotes", "LongTermNotesPayable", "ConvertibleLongTermNotesPayable", "ConvertibleNotesPayableNoncurrent"], ifrs: ["NoncurrentPortionOfNoncurrentBorrowings", "LongtermBorrowings"], point: true },
   shortDebt: { gaap: ["DebtCurrent", "LongTermDebtCurrent", "ShortTermBorrowings", "CommercialPaper"], ifrs: ["CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings", "ShorttermBorrowings"], point: true },
   inventory: { gaap: ["InventoryNet"], ifrs: ["Inventories"], point: true },
 } satisfies Record<string, Measure>;
 type Name = keyof typeof MEASURES;
+
+/** What adds up over a year. */
+const ADDS: Name[] = ["sales", "gross", "operating", "profit", "fromOperations", "invested", "paidInShares", "buybacks", "interest"];
 
 export type Period = { start: string; end: string; accn: string; v: Partial<Record<Name, number>> };
 export type Numbers = { currency: string; years: Period[]; quarters: Period[] };
@@ -106,6 +111,7 @@ const near = (a: string, b: string, n = 5) => Math.abs(Date.parse(a) - Date.pars
 export function numbersFrom(facts: any): Numbers {
   const ifrs = !facts?.["us-gaap"]?.Assets && !!facts?.["ifrs-full"];
   const all = facts?.[ifrs ? "ifrs-full" : "us-gaap"] ?? {};
+  const drills = Object.keys(all).some((k) => /OilAndGas|OilGas/.test(k));
   const latest = (list: Fact[] = []) => list.reduce((m, f) => (f.end > m ? f.end : m), "");
   const units = Object.entries(all.Assets?.units ?? all.NetIncomeLoss?.units ?? {}) as [string, Fact[]][];
   const currency = units.sort((a, b) => latest(b[1]).localeCompare(latest(a[1])) || b[1].length - a[1].length)[0]?.[0] ?? "USD";
@@ -136,11 +142,12 @@ export function numbersFrom(facts: any): Numbers {
       if (!p) by.push(p = { start: f.start!, end: f.end, accn: f.accn, v: {} });
       if (p.v[name] === undefined || (largest && f.val > p.v[name]!)) p.v[name] = f.val;
     };
-    for (const name of ["sales", "profit", "gross", "costs", "operating", "fromOperations", "invested", "wells", "otherInvested", "paidInShares", "buybacks", "perShare"] as Name[]) {
+    for (const name of ["sales", "profit", "gross", "costs", "operating", "fromOperations", "invested", "wells", "otherInvested", "paidInShares", "buybacks", "interest", "perShare"] as Name[]) {
       const m: Measure = MEASURES[name];
       for (const list of read(name)) for (const f of single(list)[which]) put(name, f, m.largest);
     }
-    for (const p of by) p.v.invested = investedOf(p.v.invested, p.v.wells, p.v.otherInvested);
+    // Some companies put everything under the "other" name. With an oil company, or when it's tiny, it's only the rest.
+    for (const p of by) p.v.invested = investedOf(p.v.invested, p.v.wells, p.v.otherInvested) ?? (!drills && p.v.otherInvested! > 0.01 * (p.v.sales ?? Infinity) ? p.v.otherInvested : undefined);
     // An average number of shares can't be worked out from the others, so only what was reported counts.
     for (const list of read("shares")) for (const f of once(list.filter((f) => f.start && (which === "years" ? isYear(days(f)) : isQuarter(days(f)))))) put("shares", f);
     for (const p of by) for (const name of ["cash", "shortInvestments", "longDebt", "shortDebt", "inventory"] as Name[]) for (const list of read(name)) {
@@ -150,7 +157,13 @@ export function numbersFrom(facts: any): Numbers {
     for (const p of by) if (p.v.gross === undefined && p.v.sales !== undefined && p.v.costs !== undefined) p.v.gross = p.v.sales - p.v.costs;
     return by.filter((p) => p.v.sales !== undefined || p.v.profit !== undefined).sort((a, b) => b.end.localeCompare(a.end));
   };
-  return { currency, years: periods("years"), quarters: periods("quarters") };
+  const years = periods("years"), quarters = periods("quarters");
+  // Some companies change the name between the quarters and the year. Then the last quarter is what the other three leave of the year.
+  for (const q of quarters) {
+    const y = years.find((y) => near(y.end, q.end)), rest = y ? quarters.filter((x) => x !== q && x.start >= y.start && x.end < q.end) : [];
+    if (y && rest.length === 3) for (const k of ADDS) if (q.v[k] === undefined && y.v[k] !== undefined && rest.every((x) => x.v[k] !== undefined)) q.v[k] = y.v[k]! - rest.reduce((s, x) => s + x.v[k]!, 0);
+  }
+  return { currency, years, quarters };
 }
 /** Everything put into buildings, machines and wells. The "other" part alone would make a company look rich that isn't, so then nothing is known. */
 export const investedOf = (all?: number, wells?: number, other = 0) => (wells === undefined || (all ?? 0) >= wells + other ? all : wells + Math.max(all ?? 0, other));
@@ -175,7 +188,16 @@ export function tableOf(cik: number, n: Numbers, list: Period[], many: number): 
   const line = (r: string[]) => `| ${r.filter((_, i) => keep[i]).join(" | ")} |`;
   return [`In ${n.currency} millions, except profit per share.`, line(head), line(head.map(() => "---")), ...rows.map(line)].join("\n");
 }
-const factsOf = async (x: Listed) => numbersFrom((await json(`https://data.sec.gov/api/xbrl/companyfacts/${padded(x.cik)}.json`)).facts);
+/** Companies that report under a new number since they changed their legal form, with the number they had before. */
+const BEFORE: Record<number, number> = { 2115436: 34088 }; // ExxonMobil, 2026
+/** Two sets of facts as if one company had reported them. */
+export function joined(a: any, b: any) {
+  const out = structuredClone(a);
+  for (const [kind, tags] of Object.entries(b ?? {}) as [string, any][]) for (const [tag, x] of Object.entries(tags) as [string, any][]) for (const [unit, list] of Object.entries(x.units ?? {})) ((((out[kind] ??= {})[tag] ??= { units: {} }).units[unit]) ??= []).push(...list as Fact[]);
+  return out;
+}
+const rawOf = async (cik: number) => (await json(`https://data.sec.gov/api/xbrl/companyfacts/${padded(cik)}.json`)).facts;
+const factsOf = async (x: Listed) => numbersFrom(BEFORE[x.cik] ? joined(await rawOf(x.cik), await rawOf(BEFORE[x.cik])) : await rawOf(x.cik));
 
 /** The last four quarters together. When a quarter is missing, the last full year. */
 export function lastYear(n: Numbers): Period | undefined {
@@ -183,7 +205,7 @@ export function lastYear(n: Numbers): Period | undefined {
   const whole = q.length === 4 && isYear((Date.parse(q[0].end) - Date.parse(q[3].start)) / DAY + 1) && ["sales", "fromOperations"].every((k) => q.every((p) => p.v[k as Name] !== undefined));
   if (!whole || (y && y.end >= q[0].end)) return y && (!q[0]?.v.shares || y.end >= q[0].end ? y : { ...y, v: { ...y.v, shares: q[0].v.shares } });
   const v = { ...q[0].v };
-  for (const k of ["sales", "gross", "operating", "profit", "fromOperations", "invested", "paidInShares", "buybacks"] as Name[]) v[k] = q.every((p) => p.v[k] !== undefined) ? q.reduce((s, p) => s + p.v[k]!, 0) : undefined;
+  for (const k of ADDS) v[k] = q.every((p) => p.v[k] !== undefined) ? q.reduce((s, p) => s + p.v[k]!, 0) : undefined;
   v.perShare = undefined;
   return { start: q[3].start, end: q[0].end, accn: q[0].accn, v };
 }
@@ -237,28 +259,59 @@ export function usualMargin(n: Numbers): number | undefined {
   return all.length < 3 ? undefined : all.reduce((a, b) => a + b, 0) / 3;
 }
 
-async function priceText(x: Listed, price: number, marginThen: number | undefined): Promise<string> {
-  const n = await factsOf(x), t = lastYear(n);
+/** What the person asking knows better than the app. */
+type Own = { shares?: number; debt?: number; margin?: number };
+/** Everything a price test needs, worked out in one way for every company: pay in shares is a cost, debt belongs to the price, and what stays of sales moves from now to the average of three years, or to what the person assumes. */
+export function sums(n: Numbers, price: number, more: Own = {}) {
+  const t = lastYear(n), shares = more.shares ?? t?.v.shares;
   if (!(price > 0)) throw new Refused("Give today's price of one share, in the currency of the reports.");
-  if (!t?.v.shares || !t.v.sales) throw new Refused("The SEC doesn't have enough numbers of this company for this sum.");
-  const value = price * t.v.shares, whole = value + (debt(t) ?? 0) - (money(t) ?? 0), cash = free(t);
-  const margin = share(cash, t.v.sales), end = marginThen === undefined ? margin : marginThen / 100;
+  if (t && Date.now() - Date.parse(t.end) > 460 * DAY) throw new Refused(`The newest numbers here are from ${t.end}, too old for today's price. Take newer ones from its website, and say so.`);
+  if (!t?.v.sales) throw new Refused("The SEC doesn't have enough numbers of this company for this sum.");
+  if (!shares) throw new Refused("The number of shares is missing, often because there are several kinds. Find the total of all kinds on the first page of its newest report, and ask again with shares_in_millions.");
+  // Interest gives away a debt that stands under a name the app doesn't know. Without it, a company in debt would look cheap.
+  const owes = more.debt ?? debt(t) ?? 0, interest = t.v.interest ?? n.years[0]?.v.interest ?? 0, hidden = more.debt === undefined && interest > 0.01 * t.v.sales && interest > 0.15 * owes;
+  const value = price * shares, whole = value + owes - (money(t) ?? 0), all = share(free(t), t.v.sales), unknownPay = t.v.paidInShares === undefined;
+  const now = all === undefined ? undefined : all - (t.v.paidInShares ?? 0) / t.v.sales, later = more.margin ?? usualMargin(n) ?? now;
+  const needs = (rate: number) => (now === undefined || later === undefined || hidden ? undefined : neededGrowth(whole, t.v.sales!, now, later, rate));
   const years = n.years, past = (k: number) => yearly(years[0]?.v.sales, yearBefore(years, years[0], k)?.v.sales, k);
+  return { t, shares, hidden, owes, value, whole, all, now, later, unknownPay, needs, past, lately: growth(n.quarters[0]?.v.sales, n.quarters[0] && yearBefore(n.quarters, n.quarters[0])?.v.sales) };
+}
+const HIDDEN = "It pays more interest than the debt the app found explains, so most of its debt is missing here. Find all debt on its newest balance sheet, and ask again with debt_in_millions.";
+const OUTSIDE = "This doesn't fit banks, insurers and real estate companies, because cash flow means something else there. If one paper stands for several shares, or there are several kinds of shares, check the value of all shares against another source.";
+
+async function priceText(x: Listed, price: number, more: Own): Promise<string> {
+  const n = await factsOf(x), s = sums(n, price, more), { t } = s, cash = free(t);
   const row = (name: string, v: string) => `| ${name} | ${v} |`;
-  const needs = (rate: number) => (margin === undefined || end === undefined ? undefined : neededGrowth(whole, t.v.sales!, margin, end, rate));
-  // Pay in shares is a cost for the owners. With the same sum in one place, nobody mixes two ways of measuring.
-  const paid = share(t.v.paidInShares, t.v.sales) ?? 0, own = margin === undefined ? undefined : margin - paid, usual = usualMargin(n);
-  const strict = (rate: number) => (own === undefined || (marginThen === undefined && usual === undefined) ? undefined : neededGrowth(whole, t.v.sales!, own, marginThen === undefined ? usual! : end! - paid, rate));
-  const goal = marginThen === undefined ? usual : end === undefined ? undefined : end - paid;
   return [
     ...(n.currency !== "USD" ? [`Careful: this company reports in ${n.currency}, so the price has to be in ${n.currency} for one ordinary share. A paper sold in New York can stand for several of them.`] : []),
     `${title(x)} at ${price} ${n.currency} a share. Numbers for the twelve months to ${t.end}, from [this filing](${filingUrl(x.cik, t.accn)}) and the ones before it. The app did the sums.`,
-    ["| What | Value |", "| --- | --- |", row(`Value of all shares, ${n.currency} millions`, mio(value)), row("Value with debt and without cash", mio(whole)), row("Price for one of profit (P/E)", t.v.profit && t.v.profit > 0 ? nr(value / t.v.profit, 1) : "no profit"), row("Price for one of free cash flow", cash && cash > 0 ? nr(value / cash, 1) : "no free cash flow"), row("Value for one of sales", nr(whole / t.v.sales, 1)), row("Free cash flow of sales", pct(margin)), row("The same, after pay in shares", pct(share(cash === undefined ? undefined : cash - (t.v.paidInShares ?? 0), t.v.sales))), row("The same on average in the last three full years", pct(usual)), row("Sales growth a year, last 3, 5 and 10 years", [3, 5, 10].map((k) => pct(past(k))).join(", "))].join("\n"),
-    needs(0.09) === undefined ? "There is no honest answer to what growth this price needs: the free cash flow is missing or too small. Ask again with margin_in_ten_years, the part of sales you think can stay as free cash flow, in percent, and say in your work why you think so."
-      : `What the price needs: sales have to grow ${pct(needs(0.09))} a year for ten years, if ${pct(end)} of sales is free cash flow by then, the owner wants 9% a year, and growth after that is 3%. If the owner is happy with 8%, it needs ${pct(needs(0.08))}. If they want 10%, it needs ${pct(needs(0.1))}. Compare this with the growth of the past years. It's a sum with assumptions and not a forecast, so name them.`,
-    strict(0.09) === undefined ? "" : `The number for comparing companies: ${pct(strict(0.09))} a year for an owner who wants 9%, and ${pct(strict(0.11))} for one who wants 11%. Here pay in shares counts as a cost, and what stays of sales moves from ${pct(own)} now to ${pct(goal)}${marginThen === undefined ? ", the average of the last three years, so that one very good or bad year doesn't decide" : ", your assumption"}. Use this one in tables, worked out the same way for every company.`,
-    await signsText(x),
-    "This doesn't fit banks, insurers and real estate companies, because cash flow means something else there. If the company has several kinds of shares or a listing where one paper stands for several shares, check the value of all shares against another source.",
+    ["| What | Value |", "| --- | --- |", row(`Value of all shares, ${n.currency} millions`, mio(s.value)), row("Value with debt and without cash", mio(s.whole)), row("Price for one of profit (P/E)", t.v.profit && t.v.profit > 0 ? nr(s.value / t.v.profit, 1) : "no profit"), row("Price for one of free cash flow", cash === undefined ? "not known" : cash > 0 ? nr(s.value / cash, 1) : "no free cash flow"), row("Value for one of sales", nr(s.whole / t.v.sales!, 1)), row("Free cash flow of sales", pct(s.all)), row(s.unknownPay ? "Pay in shares" : "The same, after pay in shares", s.unknownPay ? "not known" : pct(s.now)), row("The same on average in the last three full years", pct(usualMargin(n))), row("Sales growth a year, last 3, 5 and 10 years", [3, 5, 10].map((k) => pct(s.past(k))).join(", "))].join("\n"),
+    s.hidden ? `${HIDDEN} Without the debt, there is no honest answer to what growth this price needs.` : s.needs(0.09) === undefined ? "There is no honest answer to what growth this price needs: the free cash flow is missing or too small. Look up the cash flow statement, or ask again with margin_in_ten_years, the part of sales you think can stay as free cash flow after pay in shares, in percent, and say in your work why you think so."
+      : `What the price needs: sales have to grow ${pct(s.needs(0.09))} a year for ten years if the owner wants 9% a year, ${pct(s.needs(0.1))} for 10%, and ${pct(s.needs(0.11))} for 11%. Growth after that is 3%. ${s.unknownPay ? "What it pays in shares isn't known here, so it isn't counted" : "Pay in shares counts as a cost"}, and what stays of sales moves from ${pct(s.now)} now to ${pct(s.later)}${more.margin === undefined ? ", the average of the last three years, so that one very good or bad year doesn't decide" : ", your assumption"}. It's a sum with assumptions and not a forecast, so name them. To compare several companies, use compare_prices: it does the same for all of them.`,
+    await signsText(x), OUTSIDE,
+  ].filter(Boolean).join("\n\n");
+}
+
+const own = (w: any): Own => ({ ...(Number(w?.shares_in_millions) > 0 ? { shares: Number(w.shares_in_millions) * 1e6 } : {}), ...(Number(w?.debt_in_millions) >= 0 ? { debt: Number(w.debt_in_millions) * 1e6 } : {}) });
+async function compareText(input: any): Promise<string> {
+  const all = await companies(), asked = [input.companies ?? []].flat().slice(0, 15), missing: string[] = [], notes: string[] = [];
+  if (!asked.length) throw new Refused("Name the companies, each with today's price.");
+  const rows = await Promise.all(asked.map(async (w: any) => {
+    try {
+      const x = pick(all, w?.company), n = await factsOf(x), s = sums(n, Number(w?.price), own(w));
+      if (n.currency !== "USD") notes.push(`${x.name} reports in ${n.currency}, so its price has to be in ${n.currency} for one ordinary share.`);
+      if (s.unknownPay) notes.push(`${x.name}: what it pays in shares isn't known here, so its needed growth is a little too low.`);
+      if (s.now === undefined) notes.push(`${x.name}: what it invests isn't reported under a name the app knows, so there is no free cash flow. Take it from the cash flow statement.`);
+      else if (s.hidden) notes.push(`${x.name}: ${HIDDEN}`);
+      else if (s.needs(0.09) === undefined) notes.push(`${x.name}: too little stays of sales to work out what the price needs.`);
+      return { at: s.needs(0.11) ?? Infinity, line: `| [${title(x)}](${filingUrl(x.cik, s.t.accn)}) | ${s.t.end} | ${mio(s.value)} | ${pct(s.now)} | ${pct(s.later)} | ${pct(s.needs(0.09))} | ${pct(s.needs(0.11))} | ${pct(s.past(5))} | ${pct(s.past(10))} | ${pct(s.lately)} |` };
+    } catch (e) { missing.push(`${w?.company}: ${e instanceof Error ? e.message : "It didn't work."}`); return undefined; }
+  }));
+  const found = rows.filter((r) => r !== undefined).sort((a, b) => a.at - b.at);
+  return [
+    found.length ? ["The app did these sums the same way for every company. Copy the numbers as they are, never work them out by hand, and never mix them with sums made in another way.", ["| Company, newest report | Twelve months to | Value of all shares, millions | Stays of sales now | Stays on average, 3 years | Price needs, for 9% a year | Price needs, for 11% a year | Sales grew a year, 5 years | Sales grew a year, 10 years | Newest quarter, over a year |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |", ...found.map((r) => r.line)].join("\n"),
+      `"Stays of sales" is free cash flow after pay in shares. "Price needs" is how much sales have to grow each year for ten years, and 3% after that, so that somebody who buys today earns 9% or 11% a year. Debt is added to the price and cash taken off, and what stays of sales moves from now to the three-year average. It's a sum with assumptions and not a forecast.`].join("\n\n") : "",
+    notes.join("\n"), missing.length ? `Not in the table:\n${missing.map((m) => `- ${m}`).join("\n")}` : "", OUTSIDE,
   ].filter(Boolean).join("\n\n");
 }
 
@@ -348,26 +401,32 @@ async function filingsText(x: Listed, kind: string): Promise<string> {
 
 const text = { type: "string" }, number = { type: "number" };
 const form = (properties: Record<string, object>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false });
+const KNOWN = { shares_in_millions: { ...number, description: "All kinds of shares together. Only if the app said that the number is missing." }, debt_in_millions: { ...number, description: "All debt. Only if the app said that debt is missing." } };
 const TOOLS: { name: string; about: string; description: string; inputSchema: Record<string, unknown>; run: (input: any) => Promise<string> }[] = [
   { name: "company_numbers", about: "Sales, margins, profit, cash, debt and shares by year and quarter", description: "Official numbers of up to four companies listed in the United States, by year and by quarter, with margins and growth already worked out and a link to each report. Always start here for numbers of a company, instead of the web.",
     inputSchema: form({ companies: { type: "array", items: text, description: "Full names, such as Microsoft Corporation, or tickers." }, years: { ...number, description: "How many years, up to 12. 5 if left out." }, quarters: { ...number, description: "How many quarters, up to 12. 6 if left out." } }, ["companies"]),
     async run({ companies: wanted, years = 5, quarters = 6 }) {
       const all = await companies(), list = [wanted ?? []].flat().slice(0, 4);
       if (!list.length) throw new Refused("Name at least one company.");
+      // A long answer gets cut at the end, and then the last company would be missing. So with several, each gets fewer rows.
+      const fits = (many: number) => Math.min(Number(many) || 0, list.length > 3 ? 4 : list.length > 2 ? 7 : 12);
       const parts = await Promise.all(list.map(async (w: unknown) => {
         try {
           const x = pick(all, w), n = await factsOf(x);
           if (!n.years.length && !n.quarters.length) return `${x.name}: the SEC has no numbers in a form the app can read.`;
           const table = (name: string, l: Period[], many: number) => (l.length && many > 0 ? `${name}\n${tableOf(x.cik, n, l, Math.min(many, 12))}` : "");
           const newest = [n.years[0]?.end ?? "", n.quarters[0]?.end ?? ""].sort().at(-1)!, old = Date.now() - Date.parse(newest) > 200 * DAY;
-          return [`${title(x)}${old ? `. Careful: the newest numbers here are from ${newest}. Find newer ones in its reports or on its own website` : ""}`, table("Years", n.years, years), table("Single quarters", n.quarters, quarters), await signsText(x)].filter(Boolean).join("\n\n");
+          const past = (k: number) => pct(yearly(n.years[0]?.v.sales, yearBefore(n.years, n.years[0], k)?.v.sales, k));
+          return [`${title(x)}${old ? `. Careful: the newest numbers here are from ${newest}. Find newer ones in its reports or on its own website` : ""}`, n.years[0] ? `Sales grew a year, to ${n.years[0].end}: ${[3, 5, 10].map((k) => `${past(k)} over ${k} years`).join(", ")}. Use these, and don't work out growth by hand.` : "", table("Years", n.years, fits(years)), table("Single quarters", n.quarters, fits(quarters)), await signsText(x)].filter(Boolean).join("\n\n");
         } catch (e) { return `${w}: ${e instanceof Error ? e.message : "It didn't work."}`; }
       }));
       return `${parts.join("\n\n---\n\n")}\n\nFree cash flow is cash from operations without spending on buildings and equipment. "–" means the company didn't report it under a name the app knows, and not zero. Numbers of shares from before a split can't be compared with later ones.`;
     } },
   { name: "what_the_price_assumes", about: "What growth today's share price needs to make sense", description: "Tells how expensive a share is, and which yearly growth of sales its price needs over ten years, compared with what the company did in the past. Find today's price on the web first.",
-    inputSchema: form({ company: text, price: { ...number, description: "Price of one share, in the currency of the company's reports." }, margin_in_ten_years: { ...number, description: "The part of sales that you think stays as free cash flow in ten years, in percent. Leave it out to keep today's." } }, ["company", "price"]),
-    run: async ({ company, price, margin_in_ten_years }) => priceText(pick(await companies(), company), Number(price), margin_in_ten_years === undefined ? undefined : Number(margin_in_ten_years)) },
+    inputSchema: form({ company: text, price: { ...number, description: "Price of one share, in the currency of the company's reports." }, margin_in_ten_years: { ...number, description: "The part of sales that you think stays as free cash flow in ten years, after pay in shares, in percent. Leave it out for the average of the last three years." }, ...KNOWN }, ["company", "price"]),
+    run: async ({ company, price, margin_in_ten_years, ...known }) => priceText(pick(await companies(), company), Number(price), { ...(margin_in_ten_years === undefined ? {} : { margin: Number(margin_in_ten_years) / 100 }), ...own(known) }) },
+  { name: "compare_prices", about: "One table that tests the prices of up to 15 companies in the same way", description: "Whenever two or more companies are compared by price, use this and nothing else. It gives a finished table: what stays of sales as cash, the growth each price needs for a return of 9% and 11%, and how fast sales really grew. Find today's prices on the web first, then ask once for all companies.",
+    inputSchema: form({ companies: { type: "array", items: form({ company: text, price: { ...number, description: "Price of one share, in the currency of the company's reports." }, ...KNOWN }, ["company", "price"]) } }, ["companies"]), run: compareText },
   { name: "find_companies", about: "Find companies by growth, margins and field, also the ones nobody talks about", description: "Goes through all companies that report to the SEC and lists those with certain numbers. Good for finding candidates that aren't famous. Limits are in percent, and sales in USD millions. Can take half a minute.",
     inputSchema: form({ field: { ...text, enum: Object.keys(FIELDS) }, min_sales: { ...number, description: "500 if left out." }, max_sales: number, min_growth: number, min_growth_3y: { ...number, description: "Growth a year over three years." }, min_operating_margin: number, min_cash_margin: number, sort: { ...text, enum: SORTS }, limit: number, year: number }), run: findText },
   { name: "list_reports", about: "The latest annual and quarterly reports and announcements, with links", description: "Lists the newest reports of a company with their dates and links. Then use read_report to see what is in one.",
@@ -384,7 +443,7 @@ export const sec: ToolSource = {
   look: async (secret) => { knock(secret); try { await companies(); } catch (e) { throw trouble("The SEC didn't let the app in.", e instanceof Error ? e.message : ""); } return usable().map(({ name, about }): Lookup => ({ name, about, on: true })); },
   open: async (secret, connection) => {
     knock(secret);
-    const tools = usable().filter((t) => connection.tools.some((x) => x.on && x.name === t.name));
+    const tools = usable().filter((t) => connection.tools.find((x) => x.name === t.name)?.on ?? connection.tools.some((x) => x.on)) /* what came with a newer version of the app is on */;
     return {
       id: connection.id, name: connection.name, open: true, tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
       async call(name, input) {
