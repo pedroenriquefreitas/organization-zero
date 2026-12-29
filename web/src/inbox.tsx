@@ -11,7 +11,7 @@ import { Answer, Checked, waitingFor } from "./run.tsx";
 type Handled = { id: string; did: string; what: string; run?: Run };
 
 export function Inbox({ id }: { id?: string }) {
-  const { c, open, act, live } = useOffice();
+  const { c, open, act } = useOffice();
   // What was just answered stays on the screen, so the next item never takes its place by itself.
   const [handled, setHandled] = useState<Handled>();
   const waiting = inbox(c);
@@ -25,7 +25,7 @@ export function Inbox({ id }: { id?: string }) {
   const go = (to: string) => {
     setHandled(undefined);
     open(`inbox/${to}`);
-    if (live && c.runs.find((r) => r.id === to)?.unread) act({ type: "read", run: to });
+    if (c.runs.find((r) => r.id === to)?.unread) act({ type: "read", run: to });
   };
   const next = waiting.find((i) => i.id !== done?.id);
   return (
@@ -39,7 +39,7 @@ export function Inbox({ id }: { id?: string }) {
           </button>
         ))}
         {!waiting.length && <p className="soft">Nothing waits for your answer.</p>}
-        {reports.length > 0 && <h3>To read {unread > 0 && <span>{unread} new</span>}{live && unread > 1 && <button className="link" onClick={() => act({ type: "read", run: "all" })}>Mark all as read</button>}</h3>}
+        {reports.length > 0 && <h3>To read {unread > 0 && <span>{unread} new</span>}{unread > 1 && <button className="link" onClick={() => act({ type: "read", run: "all" })}>Mark all as read</button>}</h3>}
         {reports.map((r) => (
           <button key={r.id} className={r.unread ? "new" : "old"} aria-current={r.id === shown} onClick={() => go(r.id)}>
             <Who c={c} id={r.employee} size={34} />
@@ -134,7 +134,7 @@ function NeedsYou({ run, onDone }: { run: Run; onDone: (did: string) => void }) 
 }
 
 function Report({ run }: { run: Run }) {
-  const { c, act, live, open } = useOffice();
+  const { c, act, open } = useOffice();
   const failed = partsOf(c, run).filter((r) => r.status === "failed" && r.id !== run.id);
   const others = run.status === "failed" ? partsOf(c, run).filter((r) => r.status === "done" && r.result) : [];
   return (
@@ -144,14 +144,14 @@ function Report({ run }: { run: Run }) {
         {others.length > 0 && <p>What was done until then: {others.map((r) => <button key={r.id} className="link" onClick={() => open(`work/${r.id}`)}>{headline(r)}</button>)}</p>}</div>}
       {run.status === "done" && failed.map((r) => <p key={r.id} className="soft">{nameOf(c, r.employee)} couldn’t finish “{r.title}”, so that part is missing. <button className="link" onClick={() => open(`work/${r.id}`)}>See why</button></p>)}
       <Checked run={run} />
-      <div className="row"><Take run={run} />{live && run.unread && <button className="btn" onClick={() => act({ type: "read", run: run.id })}>Mark as read</button>}</div>
+      <div className="row"><Take run={run} />{run.unread && <button className="btn" onClick={() => act({ type: "read", run: run.id })}>Mark as read</button>}</div>
       <Paper run={run} />
     </>
   );
 }
 
 function Proposal({ rule, onDone }: { rule: Rule; onDone: (did: string) => void }) {
-  const { c, act, open, live } = useOffice();
+  const { c, act, open } = useOffice();
   const [r, set] = useState({ text: rule.text, appliesTo: rule.appliesTo });
   const [editing, setEditing] = useState(false);
   const post = c.posts.find((p) => p.id === rule.post);
@@ -162,7 +162,7 @@ function Proposal({ rule, onDone }: { rule: Rule; onDone: (did: string) => void 
       <div className="bigrule"><b>{rule.number}</b><div><p>{r.text}</p><small>For {team(c, r.appliesTo).toLowerCase() === "everyone" ? "everyone" : team(c, r.appliesTo)}</small></div></div>
       {post && <button className="link" onClick={() => open(`forum/${post.id}`)}>See the message it came from</button>}
       {editing && <RuleEditor rule={{ ...rule, ...r }} employees={c.employees} onClose={() => setEditing(false)} onSave={(v) => { set(v); setEditing(false); }} />}
-      {live && !editing && <div className="row answer"><button className="btn main" onClick={() => decide("active")}>Approve this rule</button><button className="btn" onClick={() => setEditing(true)}>Edit it first</button><button className="btn quiet" onClick={() => decide("declined")}>No, thanks</button></div>}
+      {!editing && <div className="row answer"><button className="btn main" onClick={() => decide("active")}>Approve this rule</button><button className="btn" onClick={() => setEditing(true)}>Edit it first</button><button className="btn quiet" onClick={() => decide("declined")}>No, thanks</button></div>}
     </>
   );
 }

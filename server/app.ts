@@ -250,7 +250,7 @@ export function createApp(o: Options) {
           const { folder } = office(id);
           const version = folder.version();
           if (url.searchParams.get("v") === version) return send(200, { same: true });
-          return send(200, { version, files: folder.read(), recording: folder.recording, recorded: folder.recorded });
+          return send(200, { version, files: folder.read() });
         }
         return send(404, { error: "Not found." });
       }

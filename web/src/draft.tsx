@@ -1,6 +1,6 @@
 // A team that isn't saved yet: for a new company, or a proposal for one that exists. Everything on it can be changed.
 import { useState } from "react";
-import { bosses, handOver, leaders, moveUnder, planOf, reports, settle, slug, titleFrom, type Company, type Employee, type Group, type Job } from "../../shared/model.ts";
+import { bosses, leaders, moveUnder, planOf, reports, settle, slug, titleFrom, type Company, type Employee, type Group, type Job } from "../../shared/model.ts";
 import { missing, toolName } from "../../shared/connections.ts";
 import { equal, type TeamDraft } from "./apply.ts";
 import { OrgChart } from "./chart.tsx";

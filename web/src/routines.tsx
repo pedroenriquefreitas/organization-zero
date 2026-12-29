@@ -45,7 +45,7 @@ export function RoutinesOf({ id }: { id: string }) {
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 export function Routines() {
-  const { c, act, live, open, now } = useOffice();
+  const { c, act, open, now } = useOffice();
   const [form, setForm] = useState<{ job?: Job }>();
   const [removing, setRemoving] = useState<Job>();
   const [picked, pick] = useState<Turn>();
@@ -55,13 +55,13 @@ export function Routines() {
   const nextOf = (j: Job) => coming.find((t) => t.job.id === j.id);
   // The closest first. What waits for a connection goes last.
   const rows = routinesOf(c).sort((a, b) => +(nextOf(a)?.at ?? 9e15) - +(nextOf(b)?.at ?? 9e15));
-  const old = live ? c.oldRoutines.filter((x) => +now - +new Date(x.at) < KEEP_ROUTINES * 86_400_000) : [];
+  const old = c.oldRoutines.filter((x) => +now - +new Date(x.at) < KEEP_ROUTINES * 86_400_000);
   const skip = (t: Turn, on: boolean) => act({ type: "skipRoutine", job: t.job.id, slot: t.slot, on });
   const who = (j: Job) => c.employees.find((e) => e.id === j.employee);
   const tools = (j: Job) => list(missing(c, j).map((id) => toolName(c, id)));
   /** With a mouse, the words appear before the click. A finger gets a question first. */
   const press = (t: Turn) => (t.run ? open(`work/${t.run.id}`) : t.state === "missed" || matchMedia("(hover: none)").matches ? pick(t) : skip(t, t.state !== "skipped"));
-  const newOne = live && <button className="btn main" onClick={() => setForm({})}>New routine</button>;
+  const newOne = <button className="btn main" onClick={() => setForm({})}>New routine</button>;
   return (
     <div className="page routines">
       <header><h2>Routines</h2>{rows.length > 0 && newOne}</header>
@@ -72,7 +72,7 @@ export function Routines() {
         <Face e={who(first.job)} size={44} />
         <div><b>{first.job.title}</b><p>{nameOf(c, first.job.employee)}, {dayText(days, first.day)} at {first.job.schedule!.time}</p></div>
         <strong>Starts {left(+first.at - +now).replace("starting now", "now")}</strong>
-        {live && <button className="btn" onClick={() => skip(first, true)}>Skip this run</button>}
+        <button className="btn" onClick={() => skip(first, true)}>Skip this run</button>
       </section>}
 
       {rows.length > 0 && <div className="plan" role="table" aria-label="The next seven days">
@@ -86,16 +86,15 @@ export function Routines() {
               const state = t.run ? ({ done: "done", failed: "failed", stopped: "stopped", waiting: "asks" } as Record<string, string>)[t.run.status] ?? "working" : t.state;
               const word = { done: "Done", failed: "Failed", stopped: "Stopped", asks: "Needs you", working: "Working", missed: "Missed", skipped: "Skipped" }[state];
               const does = t.run ? "Open" : state === "missed" ? "Start now" : +t.at <= +now ? "" : state === "skipped" ? "Bring back" : state === "next" ? "Skip" : "";
-              const can = does && (live || t.run);
               return (
                 <span role="cell" key={d} className={n ? "" : "today"}>
-                  <button className={`run ${state} ${nextOf(j) === t ? "soon" : ""}`} disabled={!can} onClick={() => press(t)} aria-label={`${j.title}, ${dayText(days, d)} at ${time}${word ? `. ${word}` : ""}${can ? `. ${does}` : ""}`}>
-                    <span><time>{time}</time>{word && <small>{word}</small>}</span>{can && <em>{does}</em>}
+                  <button className={`run ${state} ${nextOf(j) === t ? "soon" : ""}`} disabled={!does} onClick={() => press(t)} aria-label={`${j.title}, ${dayText(days, d)} at ${time}${word ? `. ${word}` : ""}${does ? `. ${does}` : ""}`}>
+                    <span><time>{time}</time>{word && <small>{word}</small>}</span>{does && <em>{does}</em>}
                   </button>
                 </span>
               );
             })}
-            <span role="cell" className="tools">{live && <><button className="icon plain" aria-label={`Change the routine of ${j.title}`} title="Change days or time" onClick={() => setForm({ job: j })}><Icon name="pencil" size={16} /></button><button className="icon plain" aria-label={`Delete the routine of ${j.title}`} title="Delete the routine. The job stays" onClick={() => setRemoving(j)}><Icon name="trash" size={16} /></button></>}</span>
+            <span role="cell" className="tools"><><button className="icon plain" aria-label={`Change the routine of ${j.title}`} title="Change days or time" onClick={() => setForm({ job: j })}><Icon name="pencil" size={16} /></button><button className="icon plain" aria-label={`Delete the routine of ${j.title}`} title="Delete the routine. The job stays" onClick={() => setRemoving(j)}><Icon name="trash" size={16} /></button></></span>
           </div>
         ))}
       </div>}

@@ -1,5 +1,5 @@
 // The screens of a company.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { atWork, costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, toRead, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
 import { useAbout, call, useOffice } from "./api.ts";
 import { Kind, OrgChart, STRUCTURES } from "./chart.tsx";
@@ -19,12 +19,11 @@ import { startedBy, statusOf, waitingFor } from "./run.tsx";
 
 /** Starts a job, and first asks for what it needs. */
 export function StartButton({ job, small }: { job: Job; small?: boolean }) {
-  const { c, act, live, open } = useOffice();
+  const { c, act, open } = useOffice();
   const [asking, setAsking] = useState(false);
   const [text, setText] = useState("");
   const [sent, setSent] = useState(false);
   useEffect(() => { if (sent) { const t = setTimeout(() => setSent(false), 2500); return () => clearTimeout(t); } }, [sent]);
-  if (!live) return null;
   // A leader starts with a plan, and nobody works before the person said yes to it.
   if (leaders(c).includes(job.employee) && planOf(c, job.employee)?.id === job.id) {
     if (c.plans.some((p) => p.status === "working" || p.status === "ready")) return <button className="btn main" onClick={() => open("board")}>See the plan</button>;
@@ -49,7 +48,7 @@ export function StartButton({ job, small }: { job: Job; small?: boolean }) {
 
 /** A manager has no jobs. The person asks them for anything, and they plan and give out the work. */
 function Manages({ e, onPlan }: { e: Employee; onPlan: (job: Job) => void }) {
-  const { c, act, live } = useOffice();
+  const { c, act } = useOffice();
   const [text, setText] = useState("");
   const [sent, setSent] = useState(false);
   const plan = planOf(c, e.id);
@@ -60,20 +59,20 @@ function Manages({ e, onPlan }: { e: Employee; onPlan: (job: Job) => void }) {
       <h3>Manages</h3>
       <p>{people.length ? new Intl.ListFormat("en").format(people) : "Nobody yet"}</p>
       <p className="soft">Managers don’t have jobs. {e.name} plans, gives work to the team and checks it.</p>
-      {live && <form className="composer askbox" onSubmit={async (x) => { x.preventDefault(); if (await act({ type: "run", job: plan.id, request: text.trim() })) { setText(""); setSent(true); } }}>
+      <form className="composer askbox" onSubmit={async (x) => { x.preventDefault(); if (await act({ type: "run", job: plan.id, request: text.trim() })) { setText(""); setSent(true); } }}>
         <Write required rows={3} value={text} aria-label={`Ask ${e.name} for something`} placeholder={`Ask ${e.name} for something. For example: prepare next week’s posts.`} onText={(t) => { setText(t); setSent(false); }} />
         <div className="tools"><button className="btn main">Ask {e.name}</button>{sent && <small role="status">Sent. You can follow it on the board.</small>}</div>
-      </form>}
+      </form>
       <div className="job">
         <div><b>Plan the work</b><small>Nobody starts before your yes</small></div>
-        <div className="row">{live && <button className="link" onClick={() => onPlan(plan)}>Edit</button>}<StartButton job={plan} /></div>
+        <div className="row"><button className="link" onClick={() => onPlan(plan)}>Edit</button><StartButton job={plan} /></div>
       </div>
     </>
   );
 }
 
 export function Team({ arrived = [] }: { /** Work that landed in the inbox a moment ago. */ arrived?: Run[] }) {
-  const { c, act, live, open, now, connected = false } = useOffice();
+  const { c, act, open, now, connected = false } = useOffice();
   const about = useAbout();
   const [chosen, choose] = useState(links(c)[0]?.[1]);
   const [edit, setEdit] = useState<{ employee?: Employee; job?: Job; structure?: boolean; build?: boolean }>({});
@@ -103,30 +102,30 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
   return (
     <div className="teamview">
       <section className="stage" aria-label="Org chart">
-        {live && <div className="stagebar">
+        <div className="stagebar">
           <button className="icon plain" title={`How the team works together: ${STRUCTURES.find(([s]) => s === c.structure)?.[1]}`} aria-label="Change how the team works together" onClick={() => setEdit({ structure: true })}><Icon name="chart" /></button>
           <button className="btn small" onClick={() => setEdit({ build: true })}><Icon name="person" /> Grow the team</button>
-        </div>}
-        <OrgChart team={c} chosen={e?.id} onChoose={choose} onMove={live ? move : undefined} onYou={() => open("inbox")} needsYou={waiting} news={toRead(c).length} working={working} moving={moving} ready={ready} arriving={arrived.map((r) => [r.id, r.employee])} />
-        {live && c.employees.length > 1 && <p className="soft tip">Drag someone onto a colleague to change who they report to.</p>}
-        {live && stuck.length > 0 && <div className="first"><span><b>{waitingJobs === 1 ? "One job waits" : `${waitingJobs} jobs wait`} for a connection.</b> {new Intl.ListFormat("en").format(stuck.map((w) => toolName(c, w.id)))}.</span><button className="btn main" onClick={() => open("connections")}>Connect</button></div>}
-        {live && !c.runs.length && first && !stuck.length && <div className="first"><span><b>Your team is ready.</b> {leaders(c).includes(first.employee) ? `${nameOf(c, first.employee)} can plan the first week with you.` : `Start with ${nameOf(c, first.employee)}: ${first.title.toLowerCase()}.`}</span><StartButton job={first} /></div>}
+        </div>
+        <OrgChart team={c} chosen={e?.id} onChoose={choose} onMove={move} onYou={() => open("inbox")} needsYou={waiting} news={toRead(c).length} working={working} moving={moving} ready={ready} arriving={arrived.map((r) => [r.id, r.employee])} />
+        {c.employees.length > 1 && <p className="soft tip">Drag someone onto a colleague to change who they report to.</p>}
+        {stuck.length > 0 && <div className="first"><span><b>{waitingJobs === 1 ? "One job waits" : `${waitingJobs} jobs wait`} for a connection.</b> {new Intl.ListFormat("en").format(stuck.map((w) => toolName(c, w.id)))}.</span><button className="btn main" onClick={() => open("connections")}>Connect</button></div>}
+        {!c.runs.length && first && !stuck.length && <div className="first"><span><b>Your team is ready.</b> {leaders(c).includes(first.employee) ? `${nameOf(c, first.employee)} can plan the first week with you.` : `Start with ${nameOf(c, first.employee)}: ${first.title.toLowerCase()}.`}</span><StartButton job={first} /></div>}
       </section>
       {e && <aside aria-label={e.name}>
         <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2><Kind key={e.id} team={c} id={e.id} size={20} />{e.name}</h2><p className="soft">{e.role}{e.leads && !/manager/i.test(e.role) ? ", manager" : ""}</p></div>
-          {live && <button className="link" onClick={() => setEdit({ employee: e })}>Edit</button>}</div>
+          <button className="link" onClick={() => setEdit({ employee: e })}>Edit</button></div>
         <p className="bio">{e.instructions}</p>
-        {live && <p className="soft note">Knows everything in <AboutButton about={about}>About {c.name}</AboutButton>{e.offline && ". Can’t use the internet"}</p>}
+        <p className="soft note">Knows everything in <AboutButton about={about}>About {c.name}</AboutButton>{e.offline && ". Can’t use the internet"}</p>
         {leading && <Manages key={e.id} e={e} onPlan={(job) => setEdit({ job })} />}
         {(!leading || jobs.length > 0) && <h3>{leading ? "Jobs to give away" : "Jobs"}</h3>}
         {leading && jobs.length > 0 && <p className="soft">These are from before. Choose “Edit” and give each one to an employee. Until then they still work.</p>}
         {jobs.map((j) => (
           <div className="job" key={j.id}>
-            <div><b>{j.title}</b><small>{live && needsText(c, j) ? <em className="lacks">{needsText(c, j)}</em> : <>{LEVELS[j.autonomy][0]}{readsText(c, j) && `. ${readsText(c, j)}`}</>}{usualCost(c, j) !== undefined && `. Usually ${usd(usualCost(c, j)!)}`}</small></div>
-            <div className="row">{live && <button className="link" onClick={() => setEdit({ job: j })}>Edit</button>}<StartButton job={j} /></div>
+            <div><b>{j.title}</b><small>{needsText(c, j) ? <em className="lacks">{needsText(c, j)}</em> : <>{LEVELS[j.autonomy][0]}{readsText(c, j) && `. ${readsText(c, j)}`}</>}{usualCost(c, j) !== undefined && `. Usually ${usd(usualCost(c, j)!)}`}</small></div>
+            <div className="row"><button className="link" onClick={() => setEdit({ job: j })}>Edit</button><StartButton job={j} /></div>
           </div>
         ))}
-        {live && !leading && <button className="btn" onClick={() => setEdit({ job: newJob(e.id) })}>Add a job</button>}
+        {!leading && <button className="btn" onClick={() => setEdit({ job: newJob(e.id) })}>Add a job</button>}
         <RoutinesOf id={e.id} />
         <h3>Latest work</h3>
         {past.length ? <div className="past">{past.slice(0, all ? 100 : 5).map((r) => (
@@ -145,7 +144,7 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
         onRemove={edit.job.id && planOf(c, edit.job.employee)?.id !== edit.job.id || edit.job.id && !lead.includes(edit.job.employee) ? async () => { if (await act({ type: "removeJob", id: edit.job!.id })) setEdit({}); } : undefined} />}
       {put && <NewManager before={c} after={moveUnder(c, put.id, put.boss)} who={[put.boss]} onClose={() => setPut(undefined)}
         onConfirm={async (takes) => { const r = await act({ type: "move", ...put, takes }); if (r) { setPut(undefined); choose(put.boss); } }} />}
-      {live && <NobodyToManage team={c} onEmployee={(id) => act({ type: "saveEmployee", employee: { ...c.employees.find((x) => x.id === id)!, leads: false } })} />}
+      <NobodyToManage team={c} onEmployee={(id) => act({ type: "saveEmployee", employee: { ...c.employees.find((x) => x.id === id)!, leads: false } })} />
       {edit.build && <BuildTeam connected={connected} onClose={() => setEdit({})} onManual={() => setEdit({ employee: newEmployee(c.employees.length) })} />}
       {edit.structure && <StructureDialog onClose={() => setEdit({})} />}
     </div>
@@ -226,7 +225,7 @@ export function Board({ item }: { item?: string }) {
 }
 
 export function Rules({ number }: { number?: number }) {
-  const { c, act, live, open } = useOffice();
+  const { c, act, open } = useOffice();
   const [editing, setEditing] = useState<number>(); // 0 is a new rule.
   const [removed, setRemoved] = useState<number[]>([]); // Just deleted, so they can still be brought back in place.
   const [old, setOld] = useState(false);
@@ -240,7 +239,7 @@ export function Rules({ number }: { number?: number }) {
   return (
     <div className="page">
       <div className="title"><div><h2>Rulebook</h2><p className="soft">Employees read their rules before every job. When a rule decides something, you see its number.</p></div>
-        {live && <button className="btn main" onClick={() => setEditing(0)}>Write a rule</button>}</div>
+        <button className="btn main" onClick={() => setEditing(0)}>Write a rule</button></div>
       <ol className="rules">
         {editing === 0 && <li className="editing"><b><Icon name="plus" size={28} /></b><RuleEditor employees={c.employees} onClose={() => setEditing(undefined)} onSave={async (v) => { if (await act({ type: "saveRule", ...v })) setEditing(undefined); }} /></li>}
         {show.map((r) => {
@@ -255,14 +254,14 @@ export function Rules({ number }: { number?: number }) {
           );
           const text = <><span className="ruletext">{r.text}</span><small>{team(c, r.appliesTo)}. {r.by === "you" ? "Written by you" : `Proposed by ${nameOf(c, r.by)}`}{r.status === "retired" ? ". Deleted" : r.status === "declined" ? ". You declined it" : ""}</small></>;
           return (
-            <li key={r.number} id={`rule-${r.number}`} className={`${r.number === number ? "on" : ""} ${r.status !== "active" ? "off" : live ? "editable" : ""}`}>
+            <li key={r.number} id={`rule-${r.number}`} className={`${r.number === number ? "on" : ""} ${r.status !== "active" ? "off" : "editable"}`}>
               <b>{r.number}</b>
               <div>
-                {live && r.status === "active" ? <button className="open" onClick={() => setEditing(r.number)} aria-label={`Edit rule ${r.number}: ${r.text}`}>{text}</button> : <div className="open">{text}</div>}
+                {r.status === "active" ? <button className="open" onClick={() => setEditing(r.number)} aria-label={`Edit rule ${r.number}: ${r.text}`}>{text}</button> : <div className="open">{text}</div>}
                 {used.length > 0 && <details><summary>Decided something in {used.length} {used.length === 1 ? "job" : "jobs"}</summary>{used.slice(0, 8).map((u) => <button key={u.id} className="link" onClick={() => open(`work/${u.id}`)}>{u.title}, {when(c, u.createdAt)}</button>)}</details>}
                 {r.history.length > 0 && <details><summary>Earlier versions</summary>{r.history.map((h, i) => <p key={i} className="soft">Until {when(c, h.until)}: {h.text}</p>)}</details>}
               </div>
-              {live && (r.status === "active" ? <div className="actions">
+              {(r.status === "active" ? <div className="actions">
                 <span className="hint" aria-hidden="true"><Icon name="pencil" /></span>
                 <button className="icon" title="Delete this rule" aria-label={`Delete rule ${r.number}`} onClick={async () => { if (await set(r, "retired")) setRemoved([...removed, r.number]); }}><Icon name="trash" /></button>
               </div> : <button className="btn" onClick={() => set(r, "active")}>Use it again</button>)}
@@ -277,16 +276,16 @@ export function Rules({ number }: { number?: number }) {
 }
 
 export function Forum({ id }: { id?: string }) {
-  const { c, act, live, open } = useOffice();
+  const { c, act, open } = useOffice();
   const [text, setText] = useState("");
   useEffect(() => { if (id) document.getElementById(`message-${id}`)?.scrollIntoView({ block: "center" }); }, [id]);
   return (
     <div className="page narrow">
       <div><h2>Forum</h2><p className="soft">Every employee reads the latest {FORUM_READ} messages before working.</p></div>
-      {live && <form className="say" onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "post", text })) setText(""); }}>
+      <form className="say" onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "post", text })) setText(""); }}>
         <Write rows={2} required value={text} onText={(text) => setText(text)} aria-label="Your message" placeholder="Tell everyone something" />
         <button className="btn main">Post</button>
-      </form>}
+      </form>
       <div className="messages">
         {c.posts.map((p) => {
           const made = c.rules.find((r) => r.post === p.id && r.status === "active");
@@ -297,7 +296,7 @@ export function Forum({ id }: { id?: string }) {
                 <p className="from"><b>{nameOf(c, p.by)}</b> <small>{when(c, p.at)}</small></p>
                 <Text>{p.text}</Text>
                 {made ? <button className="torule made" onClick={() => open(`rules/${made.number}`)}><span>{made.text !== p.text && made.text}</span><b>Rule {made.number}</b></button>
-                  : live && <div className="torule"><span>{p.rule && rule.text}{!rule.everyone && <small> Only for {nameOf(c, p.by)}</small>}</span>
+                  : <div className="torule"><span>{p.rule && rule.text}{!rule.everyone && <small> Only for {nameOf(c, p.by)}</small>}</span>
                     <button className="btn" onClick={() => act({ type: "makeRule", post: p.id })}>Make this a rule</button></div>}
               </div>
             </article>
@@ -315,6 +314,8 @@ function DangerZone({ id }: { id: string }) {
   const [asking, setAsking] = useState(false);
   const [typed, setTyped] = useState("");
   const [state, setState] = useState<{ busy?: boolean; error?: string }>({});
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (asking) box.current?.focus(); }, [asking]); // An open window takes the focus first, so this comes after.
   const right = typed.trim() === c.name.trim();
   const jobs = c.runs.filter((r) => r.status === "working").length;
   const close = () => { setAsking(false); setTyped(""); setState({}); };
@@ -327,9 +328,9 @@ function DangerZone({ id }: { id: string }) {
           e.preventDefault(); setState({ busy: true });
           try { await call(`companies/${id}/delete`, { name: typed }); localStorage.removeItem(`forum-${id}`); location.hash = ""; } catch (x) { setState({ error: (x as Error).message }); }
         }}>
-          <p>This deletes the {c.employees.length === 1 ? "employee" : `${c.employees.length} employees`}, all jobs, routines, rules, plans, reports, forum messages and recordings. The app also forgets the keys of the tools you connected here.{jobs > 0 && <b> {jobs === 1 ? "One piece of work is" : `${jobs} pieces of work are`} running now and will stop.</b>}</p>
+          <p>This deletes the {c.employees.length === 1 ? "employee" : `${c.employees.length} employees`}, all jobs, routines, rules, plans, reports and forum messages. The app also forgets the keys of the tools you connected here.{jobs > 0 && <b> {jobs === 1 ? "One piece of work is" : `${jobs} pieces of work are`} running now and will stop.</b>}</p>
           <p><b>There is no copy, so you can’t get it back.</b> Your other companies and the data inside your tools stay as they are.</p>
-          <Field label={`Type “${c.name}” to confirm`}><input autoFocus autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>
+          <Field label={`Type “${c.name}” to confirm`}><input ref={box} autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} /></Field>
           {state.error && <p role="alert">{state.error}</p>}
           <div className="row"><button className="btn red" disabled={!right || state.busy}>Delete this company for good</button><button type="button" className="btn" onClick={close}>Keep it</button></div>
         </form>
@@ -339,7 +340,7 @@ function DangerZone({ id }: { id: string }) {
 }
 
 export function Settings({ id, practice, onKey }: { id: string; practice: boolean; onKey: () => void }) {
-  const { c, act, open, recording, recorded } = useOffice();
+  const { c, act, open } = useOffice();
   const about = useAbout();
   const [s, set] = useState({ name: c.name, language: c.language, dailyLimitUsd: c.dailyLimitUsd, approveRules: c.approveRules, ai: c.ai, leadAi: c.leadAi });
   const lead = leaders(c);
@@ -365,10 +366,6 @@ export function Settings({ id, practice, onKey }: { id: string; practice: boolea
       {!practice && <><h3>Keys</h3><p className="soft">They’re kept in a file on this computer and never shown here.</p><KeyForm onSaved={onKey} />
         <KeyForm ai="deepseek" onSaved={onKey} /><p className="soft">Without a DeepSeek key, everyone uses Claude Sonnet. Create one on the <a href="https://platform.deepseek.com" target="_blank" rel="noreferrer">DeepSeek platform</a> and add a small credit there.</p></>}
       <h3>Connections</h3><p className="soft">PostHog, Gmail, a database and other tools have their own page now.</p><div className="row"><button className="btn" onClick={() => open("connections")}>Open Connections</button></div>
-      <h3>Record a day</h3>
-      <p className="soft">Records everything your team does, so other people can replay it on a web page without spending anything. The page would show your company’s description, rules and work.{(c.database || c.connections.length > 0) && " That includes reports about your connected tools."}</p>
-      <div className="row"><button className="btn" onClick={() => act({ type: "record", on: !recording })}>{recording ? "Stop recording" : recorded ? "Record a new day" : "Start recording"}</button>
-        {recording ? <span>Recording now</span> : recorded && <span className="soft">You have a recording. Starting again replaces it.</span>}</div>
       <DangerZone id={id} />
     </div>
   );

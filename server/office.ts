@@ -745,7 +745,6 @@ export class Office {
         this.arrange(c, { ...c, structure: settings.structure, coordinator: settings.coordinator, director: settings.director }, a.takes);
         return this.tick();
       }
-      case "record": return this.folder.record(!!a.on);
       default: throw new Refused("The app doesn't know this action.");
     }
   }

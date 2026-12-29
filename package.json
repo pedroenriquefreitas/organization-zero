@@ -30,7 +30,6 @@
   "scripts": {
     "start": "node bin/organization-zero.js",
     "practice": "node bin/organization-zero.js --practice",
-    "demo": "tsx server/demo.ts",
     "test": "tsx --test test/*.test.ts",
     "check": "tsc --noEmit",
     "prepack": "vite build web --logLevel error"

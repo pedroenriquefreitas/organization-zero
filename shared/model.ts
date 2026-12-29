@@ -1,5 +1,5 @@
 // What a company is made of. A company is a set of text files, and this file turns them into data.
-// The server reads the files from disk. The screen gets the same files, live or from a recorded day.
+// The server reads the files from disk. The screen gets the same files.
 
 import { isPrivate, missing, type Connection, type Guide } from "./connections.ts";
 

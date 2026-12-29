@@ -1,4 +1,4 @@
-// What happened in the company, as short lines in order. The terminal shows them, live or from a recorded day.
+// What happened in the company, as short lines in order. The terminal shows them.
 import { askedFor, outcome, type Company, type Run } from "./model.ts";
 
 export type Line = { at: string; who: string; text: string; open: string; tone?: "step" | "good" | "bad" | "you" };

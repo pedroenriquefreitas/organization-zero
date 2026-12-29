@@ -240,7 +240,7 @@ test("a request in plain words becomes a team that waits only for what is missin
   assert.match(promptForOwnAi(now, { name: "S", about: "", language: "English", wants: "x" }), /Connected now: Our CRM\./);
 });
 
-test("connecting in the app: the key goes to a private file, and never to the screen or a recording", { timeout: 20000 }, async (t) => {
+test("connecting in the app: the key goes to a private file, and never to the screen", { timeout: 20000 }, async (t) => {
   const { url: tool } = await pretendTool(t);
   const dir = mkdtempSync(join(tmpdir(), "oz-app-"));
   const app = createApp({ companies: join(dir, "companies"), examples: "test/companies", screen: dir, envFile: join(dir, ".env"), brain: practice(0), practice: true, addresses: join(dir, ".databases.json"), data: practiceData, secrets: join(dir, ".connections.json"), tools: { mcp, api, email }, mail: async () => {} });
@@ -250,7 +250,6 @@ test("connecting in the app: the key goes to a private file, and never to the sc
   const post = async (path: string, data: object) => { const r = await fetch(url + path, { method: "POST", headers: { origin: new URL(url).origin }, body: JSON.stringify(data) }); return { status: r.status, body: await r.text() }; };
   const company = async () => { const text = await (await fetch(url)).text(); assert.doesNotMatch(text, /very-secret/); return readCompany(JSON.parse(text).files); };
   const file = () => readFileSync(join(dir, ".connections.json"), "utf8");
-  await post("/do", { type: "record", on: true });
   const wrong = await post("/connection", { type: "connect", name: "Our numbers", url: tool, key: "wrong" });
   assert.match(wrong.body, /"trouble":\{"said":"no","tried":\[\],"fixes":\[\{/);
   assert.deepEqual([wrong.status, existsSync(join(dir, ".connections.json")), (await company()).connections], [200, false, []]);
@@ -260,7 +259,6 @@ test("connecting in the app: the key goes to a private file, and never to the sc
   await post("/connection", { type: "tools", id: "our-numbers", on: ["lookup", "delete-player"] });
   await post("/connection", { type: "refresh", id: "our-numbers" });
   assert.deepEqual((await company()).connections[0].tools.filter((x) => x.on).map((x) => x.name), ["lookup"], "choices stay after looking again");
-  assert.doesNotMatch(readFileSync(join(dir, "companies/stoccer/recording.jsonl"), "utf8"), /our-numbers|very-secret/);
   await post("/connection", { type: "disconnect", id: "our-numbers" });
   assert.deepEqual([(await company()).connections, /secret/.test(file())], [[], false]);
 });

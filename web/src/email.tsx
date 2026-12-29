@@ -22,10 +22,10 @@ function openApp(to: string, run: Run, c: Company) {
 }
 
 export function EmailMe({ run }: { run: Run }) {
-  const { c, live } = useOffice();
+  const { c } = useOffice();
   const [setup, setSetup] = useState(false);
   const [state, setState] = useState<{ busy?: boolean; done?: string; error?: string }>({});
-  if (!live || !(run.result ?? run.draft)) return null;
+  if (!(run.result ?? run.draft)) return null;
   const send = async (me: Company["me"]) => {
     if (me!.from === "app") { openApp(me!.email, run, c); return setState({ done: "Your email app has it. Press send there." }); }
     setState({ busy: true });

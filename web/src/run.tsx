@@ -17,7 +17,7 @@ export function startedBy(c: ReturnType<typeof useOffice>["c"], run: Run) {
 }
 
 export function Why({ run }: { run: Run }) {
-  const { c, open, live } = useOffice();
+  const { c, open } = useOffice();
   const [shown, show] = useState<number>();
   if (!run.decisions.length) return <p className="soft">{nameOf(c, run.employee)} didn’t report any decision for this work.</p>;
   return (
@@ -37,7 +37,7 @@ export function Why({ run }: { run: Run }) {
             return (
               <blockquote key={n}><p>{then}</p>
                 {changed && <p className="soft">{today.status === "active" ? `The rule changed since then. It now says: “${today.text}”` : "This rule is no longer in use."}</p>}
-                <button className="link" onClick={() => open(`rules/${n}`)}>{live ? "Open or change this rule" : "See it in the rulebook"}</button>
+                <button className="link" onClick={() => open(`rules/${n}`)}>Open or change this rule</button>
               </blockquote>
             );
           })}
@@ -48,7 +48,7 @@ export function Why({ run }: { run: Run }) {
 }
 
 export function Answer({ run, onDone }: { run: Run; onDone?: (did: string) => void }) {
-  const { c, act, live } = useOffice();
+  const { c, act } = useOffice();
   const [text, setText] = useState("");
   const [work, setWork] = useState<string>();
   const [changing, setChanging] = useState(false);
@@ -56,7 +56,7 @@ export function Answer({ run, onDone }: { run: Run; onDone?: (did: string) => vo
   const [sending, setSending] = useState(false);
   const w = run.waiting;
   useEffect(() => { setText(""); setWork(undefined); setChanging(false); setRule(false); }, [run.id, w?.at]);
-  if (!w || !live) return null;
+  if (!w) return null;
   const name = nameOf(c, run.employee);
   const send = async (more: { answer?: string; [k: string]: unknown }) => {
     setSending(true);
@@ -161,7 +161,7 @@ export function Checked({ run }: { run: Run }) {
 
 /** The result on one side, and everything that led to it on the other. */
 export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => void }) {
-  const { c, act, live } = useOffice();
+  const { c, act } = useOffice();
   const e = c.employees.find((x) => x.id === run.employee);
   const work = workOf(run).text;
   const from = c.runs.find((r) => r.id === run.trigger.run);
@@ -188,11 +188,11 @@ export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => voi
         <Paper run={run} />
         {run.resultBy === "you" && <p className="soft">You wrote the final version.</p>}
         {run.status === "waiting" && !["question", "human"].includes(run.waiting!.kind) && <Answer run={run} />}
-        {live && <div className="row">
+        <div className="row">
           {["done", "waiting"].includes(run.status) && <Take run={run} />}
           {run.kind === "job" && ["done", "failed", "stopped"].includes(run.status) && c.jobs.some((j) => j.id === run.job) && <button className="btn" onClick={again}>Run it again</button>}
           {["working", "next"].includes(run.status) && <button className="btn iconed" onClick={() => act({ type: "stop", run: run.id })}><Icon name="stop" size={15} /> Stop</button>}
-        </div>}
+        </div>
       </div>
 
       <div className="audit">

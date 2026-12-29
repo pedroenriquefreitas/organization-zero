@@ -2,8 +2,6 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { readCompany, type Company, type Files } from "../../shared/model.ts";
 
 export type Home = { companies: { id: string; name: string; team: { color: string; shape: string }[] }[]; /** Has a key for Claude, and for DeepSeek. */ connected: boolean; deepseek: boolean; practice: boolean };
-/** One saved change to a file. A recorded day is a list of them. */
-export type Change = { at: string; path: string; text: string | null };
 
 export async function call<T = any>(path: string, data?: object): Promise<T> {
   let res: Response;
@@ -33,7 +31,7 @@ export async function* stream<T = any>(path: string, data: object, signal: Abort
 }
 
 export type Office = {
-  c: Company; now: Date; live: boolean; /** Has a key for Claude. */ connected?: boolean; recording: boolean; recorded: boolean;
+  c: Company; now: Date; /** Has a key for Claude. */ connected?: boolean;
   /** Sends an action to the app. Errors appear at the top of the screen. Returns undefined when it fails. */
   act: (action: { type: string; [k: string]: unknown }) => Promise<{ result: any } | undefined>;
   open: (view: string) => void;
@@ -49,7 +47,7 @@ export function useAbout() {
 
 /** Follows a company's files. */
 export function useCompany(id: string | undefined) {
-  const [state, set] = useState<{ id: string; files: Files; recording: boolean; recorded: boolean }>();
+  const [state, set] = useState<{ id: string; files: Files }>();
   const [error, setError] = useState("");
   const version = useRef("");
   const load = useCallback(async () => {
@@ -66,7 +64,7 @@ export function useCompany(id: string | undefined) {
     if (!current) return {};
     try { return { company: readCompany(current.files) }; } catch (e) { return { broken: (e as Error).message }; }
   }, [current]);
-  return { ...parsed, recording: !!current?.recording, recorded: !!current?.recorded, error: error || parsed.broken || "", load };
+  return { ...parsed, error: error || parsed.broken || "", load };
 }
 
 export function useNow(every = 5000) {

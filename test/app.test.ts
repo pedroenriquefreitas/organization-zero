@@ -210,7 +210,6 @@ test("deleting a company takes its name, and leaves nothing of it behind", { tim
     await post(`/api/companies/${id}/database`, { type: "save", database: map });
   }
   writeFileSync(join(dir, ".connections.json"), JSON.stringify({ stoccer: { x: { url: "https://a.com", headers: { a: "tool-key-1" } } }, [other]: { x: { url: "https://a.com", headers: { a: "tool-key-2" } } } }));
-  await post(`${at}/do`, { type: "record", on: true });
   await post(`${at}/do`, { type: "run", job: "daily-matches" });
   await post(`${at}/do`, { type: "plan" });
   while (started < 2) await new Promise((ok) => setTimeout(ok, 5));

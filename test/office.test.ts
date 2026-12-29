@@ -511,19 +511,6 @@ test("a routine starts once at its time, in the company's time zone", async (t) 
   assert.deepEqual(o.company().runs.map((r) => r.trigger.slot), ["2026-12-28 08:00"]);
 });
 
-test("a recording can rebuild the day", async (t) => {
-  const { o, dir } = office(t);
-  o.do({ type: "record", on: true });
-  o.do({ type: "run", job: "daily-matches" });
-  await o.quiet();
-  const files: Record<string, string> = {};
-  for (const line of readFileSync(join(dir, "recording.jsonl"), "utf8").trim().split("\n")) {
-    const { path, text } = JSON.parse(line);
-    if (text === null) delete files[path]; else files[path] = text;
-  }
-  assert.deepEqual(files, o.folder.read());
-});
-
 test("people can change the team, but not break it", (t) => {
   const { o } = office(t);
   assert.throws(() => o.do({ type: "removeEmployee", id: "ernesto" }), /leads the team/);
@@ -550,7 +537,6 @@ test("a job that reads the database gets only what is open, and never the web", 
   const job = o.do({ type: "saveJob", job: { title: "Engagement", employee: "nina", instructions: "How many came back?", autonomy: "auto", data: true } });
   assert.throws(() => o.do({ type: "run", job }), /needs your database/);
   const f = (path: string, open: boolean) => ({ path, type: "string", open });
-  o.do({ type: "record", on: true });
   o.folder.write("database.json", { name: "game", collections: [{ name: "users", count: 5, open: true, fields: [f("createdAt", true), f("email", false)] }, { name: "chats", count: 5, open: false, fields: [f("text", true)] }] });
   assert.deepEqual([o.company().ai, o.company().leadAi], ["deepseek", "claude"], "what a company starts with");
   const before = process.env.DEEPSEEK_API_KEY;
@@ -564,7 +550,6 @@ test("a job that reads the database gets only what is open, and never the web", 
   assert.equal(asked!.web, undefined);
   assert.match(asked!.prompt, /- users \(about 5 documents\): createdAt string\n/);
   assert.doesNotMatch(asked!.prompt, /email|chats/);
-  assert.doesNotMatch(readFileSync(join(dir, "recording.jsonl"), "utf8"), /"path":"database.json"/);
   o.do({ type: "run", job: "daily-matches" });
   await o.quiet();
   assert.equal(asked!.ai, "deepseek");

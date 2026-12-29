@@ -22,7 +22,7 @@ Every part of Organization Zero in detail, and the limits that protect you. For 
 - **Database.** Connect a MongoDB database under Connections, and choose which collections and fields employees can see. A job that reads it answers with your own numbers, and the audit keeps every question it asked.
 - **Routines.** A job can start by itself on the days and time you choose, while the app is open. The Routines page shows the next seven days and what comes next. Skip a single time, or delete the routine: the job stays, and the routine can come back for 20 days. If the app was closed or the computer asleep, a routine still starts within 10 minutes of its time. After that it counts as missed.
 - **Stop.** While anything runs, a Stop button sits at the bottom right, for one piece of work or all of it. The AI ends at once, what it found stays, and the cost so far is an estimate.
-- **Delete a company.** At the end of Settings, in the danger zone. You type the company's name, its running work stops, and its folder, recordings, keys and database address are deleted, without a copy. Pages you made with `npm run demo` and your own backups are outside of it.
+- **Delete a company.** At the end of Settings, in the danger zone. You type the company's name, its running work stops, and its folder, keys and database address are deleted, without a copy. Only your own backups can still have it.
 - **Email me this.** Every report can go to your own address, from an inbox you connected or through your own email app. Only you can press the button, and it can't go to anyone else.
 
 ## A company is a folder
@@ -36,7 +36,7 @@ There's no database. Everything is a text file in `companies/<name>`, and the ap
 | `employees/*.md` | Who each employee is |
 | `jobs/*.json` | What to do, who does it, level, routine and cost limit |
 | `database.json` | Which collections and fields employees can see, without the address |
-| `you.json`, `routines.json` | Your address for reports, and routines you deleted lately. Never part of a recording |
+| `you.json`, `routines.json` | Your address for reports, and routines you deleted lately |
 | `connections.json`, `guides.json` | Which tools are connected and what employees can look up in them, without the keys, and saved steps |
 | `rules/*.json` | One numbered rule per file |
 | `runs/`, `forum/` | The work done and the messages |
@@ -58,9 +58,3 @@ The folder `examples` holds two companies to look around in: a financial researc
 - Each job stops around its cost limit, and no job starts if it could pass the daily limit. Costs are estimates, so also set a limit in the Claude Console, and add only a little credit at DeepSeek.
 - Agents can pass work along at most four times in a row before it stops.
 - The app only answers on your own computer. Your key stays in the `.env` file there.
-
-## Show a day to other people
-
-In Settings, press **Start recording**, let your team work, then stop. `npm run demo` with the name of the company's folder, such as `npm run demo marketing-agency`, turns the recording into a web page in the `demo` folder. Visitors can replay the day, and it costs nothing. Read it before you publish it: it shows the company's description, rules and work.
-
-If the day has work that read your database or a connected tool, the command stops, so you don't publish your numbers by accident.

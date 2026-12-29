@@ -6,7 +6,7 @@ import { Face, Icon, nameOf } from "./parts.tsx";
 import { waitingFor } from "./run.tsx";
 
 const landed = (c: Company) => [...toRead(c), ...inbox(c).flatMap((i) => (i.run ? [i.run] : []))];
-/** The work that arrived in the last seconds. What was already there when the page opened doesn't count, and neither does a jump in a recording. */
+/** The work that arrived in the last seconds. What was already there when the page opened doesn't count. */
 export function useArrivals(c: Company): Run[] {
   const seen = useRef<Set<string>>(undefined);
   const [fresh, setFresh] = useState<Run[]>([]);
@@ -22,10 +22,10 @@ export function useArrivals(c: Company): Run[] {
 }
 
 export function Arrivals({ runs }: { runs: Run[] }) {
-  const { c, open, act, live } = useOffice();
+  const { c, open, act } = useOffice();
   return (
     <div className="landed" role="status">{runs.map((r) => (
-      <button key={r.id} onClick={() => { open(`inbox/${r.id}`); if (live && r.unread) act({ type: "read", run: r.id }); }}>
+      <button key={r.id} onClick={() => { open(`inbox/${r.id}`); if (r.unread) act({ type: "read", run: r.id }); }}>
         <span className="pic"><Face e={c.employees.find((e) => e.id === r.employee)} size={40} /><i className={r.status === "done" ? "ok" : ""}><Icon name={r.status === "done" ? "check" : "mail"} size={13} /></i></span>
         <span><b>{r.status === "done" ? `${nameOf(c, r.employee)} finished` : r.status === "failed" ? `${nameOf(c, r.employee)} couldn’t finish` : waitingFor(c, r)}</b><small>{headline(r)}</small></span>
         <em>{r.status === "done" ? "Read it" : r.status === "failed" ? "See why" : "Open"}</em>

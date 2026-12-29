@@ -6,7 +6,6 @@ import { call, OfficeContext, useAbout, useCompany, useNow, type Home, type Offi
 import { AboutButton } from "./editors.tsx";
 import { Picker } from "./picker.tsx";
 import { Dialog, usd } from "./parts.tsx";
-import { Replay } from "./replay.tsx";
 import { RunView } from "./run.tsx";
 import { Inbox } from "./inbox.tsx";
 import { Board, Forum, Rules, Settings, Team } from "./views.tsx";
@@ -26,8 +25,8 @@ function useAddress() {
 }
 const VIEWS = [["team", "Team"], ["board", "Board"], ["inbox", "Inbox"], ["routines", "Routines"], ["rules", "Rules"], ["forum", "Forum"], ["connections", "Connections"]];
 
-/** The screens, for a live company or a recorded one. */
-export function Shell({ office, view, item, left, right, practice = false, unread = 0, id = "", onKey = () => {} }: { office: Office; id?: string; view: string; item?: string; left: React.ReactNode; right?: React.ReactNode; practice?: boolean; unread?: number; onKey?: () => void }) {
+/** The screens of a company. */
+function Shell({ office, view, item, left, right, practice = false, unread = 0, id = "", onKey = () => {} }: { office: Office; id?: string; view: string; item?: string; left: React.ReactNode; right?: React.ReactNode; practice?: boolean; unread?: number; onKey?: () => void }) {
   const { c, open, now } = office;
   // Opening a piece of work keeps the screen behind it.
   const [behind, setBehind] = useState(view === "work" ? "board" : view);
@@ -40,12 +39,12 @@ export function Shell({ office, view, item, left, right, practice = false, unrea
     <OfficeContext.Provider value={office}>
       <header className="top">
         {left}
-        <nav aria-label="Screens">{VIEWS.filter(([id]) => office.live || id !== "connections").map(([id, name]) => <button key={id} aria-current={shown === id ? "page" : undefined} className={id === "inbox" && arrived.length ? "lit" : ""} onClick={() => open(id)}>{name}{id === "inbox" && waiting > 0 && <em aria-label={`${waiting} waiting`}>{waiting}</em>}{id === "inbox" && !waiting && toRead(c).length > 0 && <em className="new" aria-label={`${toRead(c).length} to read`}>{toRead(c).length}</em>}{id === "forum" && unread > 0 && <em className="new" aria-label={`${unread} new`}>{unread}</em>}</button>)}</nav>
+        <nav aria-label="Screens">{VIEWS.map(([id, name]) => <button key={id} aria-current={shown === id ? "page" : undefined} className={id === "inbox" && arrived.length ? "lit" : ""} onClick={() => open(id)}>{name}{id === "inbox" && waiting > 0 && <em aria-label={`${waiting} waiting`}>{waiting}</em>}{id === "inbox" && !waiting && toRead(c).length > 0 && <em className="new" aria-label={`${toRead(c).length} to read`}>{toRead(c).length}</em>}{id === "forum" && unread > 0 && <em className="new" aria-label={`${unread} new`}>{unread}</em>}</button>)}</nav>
         <div className="row"><span className="soft money">Today {usd(spentToday(c, now, false))} of {usd(c.dailyLimitUsd)}</span>{right}</div>
       </header>
       <main className={`view on-${shown}`}>
         {shown === "board" ? <Board item={view === "board" ? item : undefined} /> : shown === "inbox" ? <Inbox id={view === "inbox" ? item : undefined} /> : shown === "rules" ? <Rules number={view === "rules" && item ? +item : undefined} />
-          : shown === "routines" ? <Routines /> : shown === "forum" ? <Forum id={view === "forum" ? item : undefined} /> : shown === "connections" && office.live ? <Connections id={id} item={view === "connections" ? item : undefined} /> : shown === "settings" && office.live ? <Settings id={id} practice={practice} onKey={onKey} /> : <Team arrived={arrived} />}
+          : shown === "routines" ? <Routines /> : shown === "forum" ? <Forum id={view === "forum" ? item : undefined} /> : shown === "connections" ? <Connections id={id} item={view === "connections" ? item : undefined} /> : shown === "settings" ? <Settings id={id} practice={practice} onKey={onKey} /> : <Team arrived={arrived} />}
       </main>
       <Arrivals runs={arrived} />
       <Terminal />
@@ -55,7 +54,7 @@ export function Shell({ office, view, item, left, right, practice = false, unrea
 }
 
 function Live({ home, id, view, item, reload }: { home: Home; id: string; view: string; item?: string; reload: () => void }) {
-  const { company, recording, recorded, error, load } = useCompany(id);
+  const { company, error, load } = useCompany(id);
   const now = useNow();
   const [problem, setProblem] = useState("");
   const open = useCallback((v: string) => { location.hash = `${id}/${v}`; }, [id]);
@@ -63,7 +62,7 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
     try { const r = await call(`companies/${id}/do`, action); setProblem(""); await load(); return r; } catch (e) { setProblem((e as Error).message); }
   }, [id, load]);
   useEffect(() => { if (company) document.title = `${inbox(company).length ? `(${inbox(company).length}) ` : ""}${company.name}`; }, [company]);
-  const office = useMemo(() => company && ({ c: company, now, live: true, connected: home.connected, recording, recorded, act, open }), [company, now, home.connected, recording, recorded, act, open]);
+  const office = useMemo(() => company && ({ c: company, now, connected: home.connected, act, open }), [company, now, home.connected, act, open]);
   // New forum messages are counted until you open the forum on this computer.
   const latest = company?.posts.filter((x) => x.by !== "you").map((x) => x.at).sort() ?? [];
   const [seen, setSeen] = useState(() => localStorage.getItem(`forum-${id}`) ?? "");
@@ -105,6 +104,5 @@ function App() {
   return <Welcome home={home} onOpen={async (x) => { await load(); location.hash = x; }} onKey={load} />;
 }
 
-const demo = document.getElementById("recording");
-createRoot(document.getElementById("root")!).render(demo ? <Replay data={JSON.parse(demo.textContent!)} practice={demo.dataset.practice === "yes"} /> : <App />);
+createRoot(document.getElementById("root")!).render(<App />);
 export type { Company };

@@ -5,7 +5,6 @@ web/dist
 .connections.json
 /companies
 /practice
-/demo
 .DS_Store
 *.log
 .env.*

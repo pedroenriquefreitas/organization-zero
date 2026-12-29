@@ -12,7 +12,7 @@ const dayAfter = (day: string, n: number) => new Date(Date.parse(`${day}T12:00:0
 
 /** The place for plans: the one to decide about, the one that runs, and a box for the next one. */
 export function Plans({ by }: { /** Who the person wants a plan from. */ by?: string }) {
-  const { c, live, open } = useOffice();
+  const { c, open } = useOffice();
   const lead = leaders(c);
   const open_ = c.plans.find((p) => p.status === "working" || p.status === "ready");
   const running = c.plans.find((p) => p.status === "approved" && !p.endedAt);
@@ -20,14 +20,14 @@ export function Plans({ by }: { /** Who the person wants a plan from. */ by?: st
   const [asking, setAsking] = useState(false);
   const [past, setPast] = useState<Plan>();
   const [closed, setClosed] = useState(false);
-  if (!lead.length || (!live && !c.plans.length)) return null;
+  if (!lead.length) return null;
   const starts = asking || !!by || !running;
   return (
     <section className="planspace" aria-label="Plan">
-      {open_ ? <PlanView plan={open_} /> : live && starts && <NewPlan key={by} by={by && lead.includes(by) ? by : coordinatorOf(c) ?? lead[0]} replaces={running} onClose={running ? () => { setAsking(false); if (by) open("board"); } : undefined} />}
+      {open_ ? <PlanView plan={open_} /> : starts && <NewPlan key={by} by={by && lead.includes(by) ? by : coordinatorOf(c) ?? lead[0]} replaces={running} onClose={running ? () => { setAsking(false); if (by) open("board"); } : undefined} />}
       {running && <PlanView plan={running} closed={closed || !!open_} onClose={open_ ? undefined : () => setClosed(!closed)} />}
-      {(older.length > 0 || (live && running && !open_ && !starts)) && <div className="row">
-        {live && running && !open_ && !starts && <button className="btn" onClick={() => setAsking(true)}>Make the next plan</button>}
+      {(older.length > 0 || (running && !open_ && !starts)) && <div className="row">
+        {running && !open_ && !starts && <button className="btn" onClick={() => setAsking(true)}>Make the next plan</button>}
         {older.length > 0 && <details className="older"><summary>Earlier plans ({older.length})</summary>{older.slice(0, 20).map((p) => <button key={p.id} className="link" onClick={() => setPast(p)}>{p.goal}, {when(c, p.at)}</button>)}</details>}
       </div>}
       {past && <Dialog title="Earlier plan" wide="full" onClose={() => setPast(undefined)}><PlanView plan={past} /></Dialog>}
@@ -56,7 +56,7 @@ function NewPlan({ by, replaces, onClose }: { by: string; replaces?: Plan; onClo
 const STATE = { routine: "Repeats", off: "Routine deleted", next: "In line", working: "Working", asks: "Needs you", done: "Done", failed: "Couldn’t finish", stopped: "Stopped", problem: "Couldn’t start", ended: "Not started", blocked: "On hold", later: "" };
 
 export function PlanView({ plan, closed, onClose }: { plan: Plan; closed?: boolean; onClose?: () => void }) {
-  const { c, act, live, open, now } = useOffice();
+  const { c, act, open, now } = useOffice();
   const [edit, setEdit] = useState<PlanLine>();
   const name = nameOf(c, plan.by);
   const lines = linesOf(plan), gone = plan.lines.filter((l) => l.removed);
@@ -70,7 +70,7 @@ export function PlanView({ plan, closed, onClose }: { plan: Plan; closed?: boole
 
   if (plan.status === "working") return (
     <div className="writing" role="status"><Face e={faceOf(c, plan.by)} size={56} working /><div><h2>{plan.lines.length ? `${name} is changing the plan` : `${name} is writing the plan`}</h2><p className="soft">{plan.goal}</p></div>
-      {live && <button className="btn" onClick={() => act({ type: "planStop", plan: plan.id })}>Cancel</button>}</div>
+      <button className="btn" onClick={() => act({ type: "planStop", plan: plan.id })}>Cancel</button></div>
   );
   return (
     <div className={`theplan ${ready ? "asks" : ""}`}>
@@ -79,7 +79,7 @@ export function PlanView({ plan, closed, onClose }: { plan: Plan; closed?: boole
         {approved && <div className="far">{p.all > 0 && <><b>{p.done} of {p.all} done</b><span className="gauge" aria-hidden="true"><i style={{ width: `${(p.done / p.all) * 100}%` }} /></span></>}{p.routines > 0 && <small>{p.routines} {p.routines === 1 ? "repeats" : "repeat"}</small>}</div>}
         {onClose && <button className="link" aria-expanded={!closed} onClick={onClose}>{closed ? "Show" : "Hide"}</button>}
       </header>
-      {plan.error && <p className="banner" role="alert">{plan.error} {live && ready && <button className="link" onClick={() => act({ type: "planAgain", plan: plan.id })}>Try again</button>}</p>}
+      {plan.error && <p className="banner" role="alert">{plan.error} {ready && <button className="link" onClick={() => act({ type: "planAgain", plan: plan.id })}>Try again</button>}</p>}
       {!closed && <>
         {plan.summary && <p className="summary">{plan.summary}</p>}
         {lines.length > 0 && <div className="planlines" role="table" aria-label="What is in the plan">
@@ -89,7 +89,7 @@ export function PlanView({ plan, closed, onClose }: { plan: Plan; closed?: boole
             const after = lines.find((x) => x.id === l.after);
             const cost = lineCost(c, l);
             const routine = l.repeats ? c.jobs.find((j) => j.id === l.job)?.schedule : undefined;
-            const again = live && s && !plan.endedAt && ["later", "blocked", "problem", "failed", "stopped"].includes(s.is);
+            const again = s && !plan.endedAt && ["later", "blocked", "problem", "failed", "stopped"].includes(s.is);
             return (
               <div role="row" key={l.id} className={s?.is}>
                 <span role="cell" className="what"><b>{l.title}</b><small>{l.why}</small>{l.problem && s?.is === "problem" && <small className="bad">{l.problem}</small>}
@@ -101,21 +101,21 @@ export function PlanView({ plan, closed, onClose }: { plan: Plan; closed?: boole
                       : <span className={`state ${s.is}`}>{s.is === "later" ? (s.after ? "Waits" : dayText(l.day) === "Today" ? `At ${l.time}` : dayText(l.day)) : STATE[s.is]}</span>
                   : <span title={cost.guess ? "A guess, because nobody did this before" : "What it cost the last times"}>{usd(cost.usd)}{l.repeats && l.days.length > 1 ? <small>{l.days.length} times a week</small> : null}</span>}
                   {s?.is === "blocked" && <small>“{s.after!.title}” didn’t work out</small>}</span>
-                <span role="cell" className="tools">{live && ready && <><button className="icon plain" title="Change" aria-label={`Change “${l.title}”`} onClick={() => setEdit(l)}><Icon name="pencil" size={16} /></button><button className="icon plain" title="Remove" aria-label={`Remove “${l.title}”`} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id })}><Icon name="trash" size={16} /></button></>}
+                <span role="cell" className="tools">{ready && <><button className="icon plain" title="Change" aria-label={`Change “${l.title}”`} onClick={() => setEdit(l)}><Icon name="pencil" size={16} /></button><button className="icon plain" title="Remove" aria-label={`Remove “${l.title}”`} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id })}><Icon name="trash" size={16} /></button></>}
                   {again && <button className="link" onClick={() => act({ type: "planStart", plan: plan.id, line: l.id })}>{s!.is === "failed" || s!.is === "stopped" ? "Try again" : "Start now"}</button>}
-                  {live && s && !plan.endedAt && ["later", "blocked", "problem"].includes(s.is) && <button className="icon plain" title="Remove" aria-label={`Remove “${l.title}”`} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id })}><Icon name="trash" size={16} /></button>}</span>
+                  {s && !plan.endedAt && ["later", "blocked", "problem"].includes(s.is) && <button className="icon plain" title="Remove" aria-label={`Remove “${l.title}”`} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id })}><Icon name="trash" size={16} /></button>}</span>
               </div>
             );
           })}
         </div>}
-        {live && ready && gone.length > 0 && <p className="soft">You removed {gone.map((l, i) => <span key={l.id}>{i > 0 && ", "}“{l.title}” <button className="link" onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id, back: true })}>Bring back</button></span>)}</p>}
-        {ready && live && <>
+        {ready && gone.length > 0 && <p className="soft">You removed {gone.map((l, i) => <span key={l.id}>{i > 0 && ", "}“{l.title}” <button className="link" onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id, back: true })}>Bring back</button></span>)}</p>}
+        {ready && <>
           {lines.length > 0 && <div className="decide"><button className="btn main big" disabled={fails} onClick={() => act({ type: "planApprove", plan: plan.id })}>Approve the plan</button>
             <p>{[lines.some((l) => !l.repeats) && "What happens once starts on its day.", lines.some((l) => l.repeats) && "What repeats becomes a routine."].filter(Boolean).join(" ")} About {usd(planCost(c, plan))} in the next seven days.{lost > 0 && ` It replaces the current plan, so ${lost === 1 ? "one thing there that hasn’t started won’t start" : `${lost} things there that haven’t started won’t start`}.`}{fails && " Someone in it left the team, so change that line first."}</p></div>}
           <Talk plan={plan} />
         </>}
         {approved && plan.talk.length > 0 && <details className="older"><summary>What you and {name} said</summary><Said plan={plan} /></details>}
-        {approved && live && !plan.endedAt && p.left > 0 && <button className="link end" onClick={() => act({ type: "planEnd", plan: plan.id })}>End this plan, so the rest won’t start</button>}
+        {approved && !plan.endedAt && p.left > 0 && <button className="link end" onClick={() => act({ type: "planEnd", plan: plan.id })}>End this plan, so the rest won’t start</button>}
       </>}
       {edit && <LineForm plan={plan} line={edit} onClose={() => setEdit(undefined)} />}
     </div>

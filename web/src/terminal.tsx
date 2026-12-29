@@ -7,7 +7,7 @@ import { colorOf, Face, Icon, nameOf } from "./parts.tsx";
 
 /** Stops one piece of work or all of it. With only one there is nothing to choose. */
 function Stop() {
-  const { c, act, live, now } = useOffice();
+  const { c, act, now } = useOffice();
   const [shown, show] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const runs = [...c.runs.filter((r) => r.status === "working"), ...c.runs.filter((r) => r.status === "next")];
@@ -20,7 +20,7 @@ function Stop() {
     addEventListener("pointerdown", out); addEventListener("keydown", key);
     return () => { removeEventListener("pointerdown", out); removeEventListener("keydown", key); };
   }, [shown]);
-  if (!live || (!runs.length && !planning)) return null;
+  if (!runs.length && !planning) return null;
   const minutes = (iso: string) => Math.max(1, Math.round((+now - +new Date(iso)) / 60_000));
   return (
     <div className="stopper" ref={box}>
