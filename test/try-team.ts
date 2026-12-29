@@ -39,6 +39,8 @@ async function team() {
   const c = readCompany(folder.read()), p = c.plans[0];
   save("plan.md", [`# ${p.goal}`, `Aim: ${p.aim}`, ...(p.good ?? []).map((g) => `- ${g}`), p.summary, ...p.lines.map((l) => `## ${l.id}. ${l.title}\n${l.employee}, after ${l.after ?? "nobody"}, ${lineState(c, p, l).is}\n\n${l.brief}`)].join("\n\n"));
   save("runs.md", c.runs.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((r) => [`# ${r.employee}: ${r.title}`, `${r.id}\n${r.kind}, ${r.status}${r.error ? `, ${r.error}` : ""}, US$${r.costs.reduce((s, x) => s + x.usd, 0).toFixed(3)}, ${r.createdAt} to ${r.finishedAt}`, r.activity.map((a) => `- ${JSON.stringify(a).slice(0, 300)}`).join("\n"), r.result ?? ""].join("\n\n")).join("\n\n---\n\n"));
+  const waits = c.runs.filter((r) => r.status === "next");
+  if (waits.length) console.log(`NOT FINISHED, still waits for money: ${waits.map((r) => `${r.employee}, ${r.title}`).join("; ")}`);
   const last = p.lines.filter((l) => !p.lines.some((x) => [x.after ?? []].flat().includes(l.id))).map((l) => lineState(c, p, l).run);
   save(again ? "again.md" : "team.md", last.map((r) => r?.result ?? (r?.draft || "Nothing.")).join("\n\n---\n\n"));
   for (const v of c.runs.flatMap((r) => r.visuals ?? [])) {

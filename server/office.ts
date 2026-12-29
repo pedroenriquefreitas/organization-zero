@@ -35,6 +35,8 @@ const GIVEN = 80_000;
 const FINAL_COST = 1;
 /** The check of that text reads everything again, and can write it anew. */
 const CHECK_COST = 0.6;
+/** What a usual last text and its check really cost, in US$. Kept back when money gets short. */
+const LAST_TEXT = 0.4;
 /** The pages behind a result that its text doesn't link. */
 const sourcesOf = (run: Run) => { const { sources } = workOf(run); return sources.length ? `\nSources: ${sources.map((s) => `${s.title} ${s.url}`).join(" | ")}` : ""; };
 const now = () => new Date().toISOString();
@@ -149,7 +151,16 @@ export class Office {
       c = this.company();
       if (c.runs.some((r) => r.employee === e.id && r.status === "working")) continue;
       const next = c.runs.filter((r) => r.employee === e.id && r.status === "next").at(-1);
-      if (!next || overLimit(c, next, date)) continue;
+      if (!next) continue;
+      if (overLimit(c, next, date)) {
+        // Work that others already wait for doesn't stand still because its limit is a little higher than what the day has left.
+        // Then it gets what is left, without the money for the text at the end.
+        const part = next.trigger.reportBack || next.trigger.wrapUp || next.trigger.plan;
+        const room = Math.floor((c.dailyLimitUsd - spentToday(c, date) - (next.closes ? 0 : LAST_TEXT)) * 100 + 1e-6) / 100;
+        if (!part || room < 0.2 || c.runs.some((r) => r.status === "working")) continue;
+        next.activity.push({ at: now(), kind: "app", text: `Works with at most US$${room.toFixed(2)}, because today’s money doesn’t allow more` });
+        next.maxCostUsd = room;
+      }
       next.status = "working";
       next.startedAt ??= now();
       this.save(next);

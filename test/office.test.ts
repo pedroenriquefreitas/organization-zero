@@ -476,6 +476,20 @@ test("the daily limit keeps work in line until there is money", async (t) => {
   assert.equal(run(b).status, "done");
 });
 
+test("work a colleague waits for goes on with what is left of the day, and keeps money for the text at the end", async (t) => {
+  const { o, asks, run } = office(t, (_, n) => (n === 1 ? plan() : {}));
+  const job = o.company().jobs.find((j) => j.id === "daily-matches")!;
+  o.do({ type: "saveJob", job: { ...job, maxCostUsd: 1.5 } });
+  o.do({ type: "saveCompany", changes: { dailyLimitUsd: 1.2 } });
+  const id = o.do({ type: "run", job: o.company().jobs.find((j) => j.title === "Plan the day")!.id });
+  await o.quiet();
+  const helper = o.company().runs.find((r) => r.job === "daily-matches")!;
+  assert.equal(run(id).status, "done");
+  assert.deepEqual([helper.status, helper.maxCostUsd], ["done", 0.7], "1.20, less the 0.10 spent and 0.40 for the end");
+  assert.ok(helper.activity.some((a) => /at most US\$0\.70/.test(a.text)));
+  assert.equal(asks.length, 3);
+});
+
 test("one job at a time for each employee, and stopping one frees them", async (t) => {
   let release = () => {};
   const { o, run } = office(t, (_, n) => (n === 1 ? new Promise((ok) => (release = () => ok({}))) : {}));
