@@ -73,7 +73,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
       <h1>Run your own company of AI agents</h1>
       <p>You choose who works there, what they do and which rules they follow. They do the work, and you see everything.</p>
       <div className="row"><button className="btn main big" onClick={() => go(0)}>Create my company</button>
-        {home.companies.map((x) => <button key={x.id} className="btn big" onClick={() => onOpen(x.id)}>{x.id === "stoccer" ? `Look around ${x.name}` : `Open ${x.name}`}</button>)}</div>
+        {home.companies.map((x) => <button key={x.id} className="btn big" onClick={() => onOpen(x.id)}>{x.name.endsWith(" (example)") ? `Example: ${x.name.replace(" (example)", "")}` : `Open ${x.name}`}</button>)}</div>
     </main>
   );
 

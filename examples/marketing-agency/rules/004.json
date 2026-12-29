@@ -1,0 +1,13 @@
+{
+  "number": 4,
+  "text": "Everything we publish is said the way people talk in the shop.",
+  "appliesTo": [
+    "clara",
+    "ivo",
+    "zoe"
+  ],
+  "by": "you",
+  "status": "active",
+  "at": "2026-12-29T00:00:00.000Z",
+  "history": []
+}

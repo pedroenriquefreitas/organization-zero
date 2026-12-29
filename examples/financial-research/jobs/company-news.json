@@ -1,0 +1,7 @@
+{
+  "title": "Collect the news",
+  "employee": "omar",
+  "instructions": "Find the most important news about the company from the last 30 days. At most five, each with its date and one sentence on why it matters.",
+  "autonomy": "auto",
+  "maxCostUsd": 0.4
+}

@@ -1,0 +1,9 @@
+{
+  "name": "Financial research (example)",
+  "timezone": "UTC",
+  "language": "English",
+  "structure": "coordinator",
+  "approveRules": true,
+  "coordinator": "helena",
+  "dailyLimitUsd": 6
+}

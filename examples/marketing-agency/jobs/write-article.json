@@ -1,0 +1,7 @@
+{
+  "title": "Write an article",
+  "employee": "zoe",
+  "instructions": "Write 500 to 700 words that answer one question customers ask. Add a title and a short description for search results.",
+  "autonomy": "always",
+  "maxCostUsd": 0.6
+}

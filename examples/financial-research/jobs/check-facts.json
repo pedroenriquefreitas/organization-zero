@@ -1,0 +1,7 @@
+{
+  "title": "Check the facts",
+  "employee": "felix",
+  "instructions": "Take the five claims the conclusion depends on most. Look for a second, independent source for each one. Mark it as confirmed, wrong or not confirmed.",
+  "autonomy": "auto",
+  "maxCostUsd": 0.4
+}

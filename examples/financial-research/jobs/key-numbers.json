@@ -1,0 +1,7 @@
+{
+  "title": "Work out the key numbers",
+  "employee": "tom",
+  "instructions": "Find sales, profit, debt and cash for the last three periods you can confirm. Work out growth and margins. Put them in one table and explain in three sentences what they say.",
+  "autonomy": "auto",
+  "maxCostUsd": 0.5
+}

@@ -1,0 +1,13 @@
+{
+  "number": 3,
+  "text": "Don't copy a sentence from a competitor.",
+  "appliesTo": [
+    "ben",
+    "ivo",
+    "zoe"
+  ],
+  "by": "you",
+  "status": "active",
+  "at": "2026-12-29T00:00:00.000Z",
+  "history": []
+}

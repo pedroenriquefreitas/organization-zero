@@ -1,0 +1,14 @@
+{
+  "title": "Watch the companies we follow",
+  "employee": "omar",
+  "instructions": "Look for news from the last seven days about the companies named in the text about the company. Report only what could change our opinion. If nothing did, say that in one line.",
+  "autonomy": "auto",
+  "maxCostUsd": 0.5,
+  "schedule": {
+    "on": false,
+    "days": [
+      1
+    ],
+    "time": "08:00"
+  }
+}

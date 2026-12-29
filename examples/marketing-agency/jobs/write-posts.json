@@ -1,0 +1,14 @@
+{
+  "title": "Write three posts",
+  "employee": "ivo",
+  "instructions": "Write three posts of at most 60 words, each with a different idea. Suggest a photo the client can take with a phone for each one.",
+  "autonomy": "always",
+  "maxCostUsd": 0.3,
+  "schedule": {
+    "on": false,
+    "days": [
+      2
+    ],
+    "time": "09:00"
+  }
+}

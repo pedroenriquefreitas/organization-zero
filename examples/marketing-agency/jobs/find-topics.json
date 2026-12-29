@@ -1,0 +1,7 @@
+{
+  "title": "Find what people search for",
+  "employee": "amy",
+  "instructions": "Find five things people search for about the client's subject. For each one, say what they really want to know and why it's worth a text.",
+  "autonomy": "auto",
+  "maxCostUsd": 0.4
+}
