@@ -1,6 +1,6 @@
 // The first steps: from an empty page to a team that is ready to work.
 import { useState } from "react";
-import { COLORS, handOver, moveUnder, settle, SHAPES, slug, type Draft, type Employee, type Group, type Job } from "../../shared/model.ts";
+import { COLORS, coordinatorOf, handOver, moveUnder, settle, SHAPES, slug, type Draft, type Employee, type Group, type Job } from "../../shared/model.ts";
 import { call, type Home } from "./api.ts";
 import { AiChoice, ConnectAi, isConnected, startingAi } from "./ai.tsx";
 import { OrgChart } from "./chart.tsx";
@@ -43,11 +43,12 @@ const KITS: [string, string, () => Kit][] = [
   ["Start from zero", "One employee, and you build the rest", () => ({ ...kit([["Sam", "Assistant", "You are Sam, a helpful assistant. You are clear and brief.", [["Help with a task", "review", "Understand the task. Do it, and say what you weren't sure about.", "What do you need?"]]]], []), structure: "direct", coordinator: undefined })],
 ];
 
-const STEPS = ["Company", "Team", "Structure", "Rules"];
+// The last two are there for who wants them. The team can start without.
+const STEPS = ["Your goal", "Team", "Structure", "Rules and limits"];
 const languages = ["English", "Brazilian Portuguese", "Spanish", "French", "German", "Italian"];
 const guess = () => ({ pt: "Brazilian Portuguese", es: "Spanish", fr: "French", de: "German", it: "Italian" })[navigator.language.slice(0, 2)] ?? "English";
 
-export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: string) => void; onKey: () => void }) {
+export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: string, view?: string) => void; onKey: () => void }) {
   // What was typed before the person left to sign in with ChatGPT.
   const [left] = useState<{ name: string; language: string; wants: string } | undefined>(() => { const x = sessionStorage.getItem("setup"); sessionStorage.removeItem("setup"); return x ? JSON.parse(x) : undefined; });
   const [step, setStep] = useState(left ? 0 : -1);
@@ -64,16 +65,27 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
   const [wish, setWish] = useState("");
   const [why, setWhy] = useState("");
   const [own, setOwn] = useState(false);
+  const [first, setFirst] = useState("");
   const got = (t: Proposal) => {
-    const { about, why, ...team } = t;
+    const { about, why, first, ...team } = t;
     // The AI makes a short text about the company out of everything that was said. Every employee reads it, so long texts cost money each time.
-    change({ ...team, about: about || (d.employees.length ? d.about : wants) }); setWhy((old) => why || old); setWish(""); go(1);
+    change({ ...team, about: about || (d.employees.length ? d.about : wants) }); setWhy((old) => why || old); setFirst((old) => old || first || ""); setWish(""); go(1);
   };
+  /** Somebody leads this team, so it can start with a plan. */
+  const plans = connected && !!coordinatorOf(d) && d.employees.length > 1;
   const setting = { name: d.name, about: d.employees.length ? d.about : "", language: d.language, team: { structure: d.structure, coordinator: d.coordinator, director: d.director, employees: d.employees, jobs: d.jobs, rules: d.rules } };
   const { ask, busy: proposing, error: problem } = useProposal(setting, got);
   const attempt = async (what: () => Promise<void>) => { setBusy(true); setError(""); try { await what(); } catch (e) { setError((e as Error).message); } setBusy(false); };
 
   const [next, setNext] = useState<{ after: Group; who: string[] }>();
+  // Opens the company, and whoever leads the team already writes the plan for the first goal.
+  const start = () => attempt(async () => {
+    const { id } = await call("companies", { ...d, ...using, rules: d.rules.filter((r) => r.text.trim()) });
+    if (!plans) return onOpen(id);
+    // Without a plan the company still opens, and its board has the box to ask for one.
+    await call(`companies/${id}/do`, { type: "plan", goal: first.trim() }).catch(() => {});
+    onOpen(id, "board");
+  });
   if (step < 0) return (
     <main className="hello">
       <Crowd />
@@ -89,7 +101,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
   const propose = (after: Group) => { const who = handOver(d, after).map((x) => x.id); if (who.length) setNext({ after, who }); else arrange(after); };
   return (
     <main className="setup">
-      <ol className="progress" aria-label="Steps">{STEPS.map((s, i) => <li key={s} aria-current={i === step ? "step" : undefined} className={i <= step ? "on" : ""}><button disabled={i >= step} onClick={() => go(i)}>{s}</button></li>)}</ol>
+      <ol className="progress" aria-label="Steps">{STEPS.slice(0, step > 1 ? 4 : 2).map((s, i) => <li key={s} aria-current={i === step ? "step" : undefined} className={i <= step ? "on" : ""}><button disabled={i >= step} onClick={() => go(i)}>{s}</button></li>)}</ol>
       {(error || problem) && <p className="banner" role="alert">{error || problem}</p>}
 
       {step < 2 && proposing}
@@ -99,7 +111,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
           <Field label="Language the team writes in"><select value={d.language} onChange={(e) => change({ language: e.target.value })}>{languages.map((l) => <option key={l}>{l}</option>)}</select></Field></div>
         <Wants value={wants} onText={setWants} connected={connected} onAsk={() => ask(wants)} onOwn={() => setOwn(true)} label="What does the company do, and what results do you want?"
           placeholder="For example: We sell handmade lamps online to people in small apartments. I want an article every week that brings people from Google, quick and kind answers for customers, and someone telling me what our competitors do." />
-        <div className="row"><button type="button" className="btn big" onClick={(e) => { if (e.currentTarget.form!.reportValidity()) { change({ about: wants, employees: [], jobs: [], rules: [], structure: "direct", coordinator: undefined, director: undefined }); go(1); } }}>Pick a ready-made team</button><button type="button" className="btn big" onClick={() => go(-1)}>Back</button></div>
+        <div className="row"><button type="button" className="btn big" onClick={(e) => { if (e.currentTarget.form!.reportValidity()) { setFirst(wants); change({ about: wants, employees: [], jobs: [], rules: [], structure: "direct", coordinator: undefined, director: undefined }); go(1); } }}>Pick a ready-made team</button><button type="button" className="btn big" onClick={() => go(-1)}>Back</button></div>
       </form>}
       {step === 0 && !proposing && !connected && <div className="keybox"><h3>To get a proposal here, connect Claude or ChatGPT</h3><p className="soft">One is enough. It stays on this computer.</p><ConnectAi home={home} onChange={onKey} onLeave={() => sessionStorage.setItem("setup", JSON.stringify({ name: d.name, language: d.language, wants }))} mix={false} /></div>}
       {own && <OwnAi setting={setting} wants={wants} onTeam={got} onClose={() => setOwn(false)} />}
@@ -115,11 +127,15 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
       {step === 1 && !proposing && d.employees.length > 0 && <>
         <h1>Meet your team</h1>
         <p className="lead">{why || "Change anything you like. You can also do it later."}</p>
+        {plans && <form id="begin" className="begin" onSubmit={(e) => { e.preventDefault(); start(); }}>
+          <Field label="What they do first" hint={`${d.employees.find((e) => e.id === coordinatorOf(d))?.name} makes a plan for this. You read it, and nobody starts before your yes.`}>
+            <Write rows={4} maxLength={4000} value={first} placeholder="Say what you want to have at the end, and what you’ll use it for. Leave it empty and they decide what matters most." onText={setFirst} /></Field></form>}
+        <p className="soft">They spend at most US${d.dailyLimitUsd} a day{d.rules.length > 0 && `, and follow ${d.rules.length === 1 ? "one rule" : `${d.rules.length} rules`}`}. <button className="link" onClick={() => go(2)}>See or change how they work</button></p>
+        <div className="row">{plans ? <button className="btn main big" form="begin" disabled={busy}>Make the plan</button> : <button className="btn main big" disabled={busy} onClick={start}>Open {d.name}</button>}<button className="btn big" onClick={() => { setFirst(""); change({ employees: [], jobs: [], rules: [], structure: "direct", coordinator: undefined, director: undefined }); go(0); }}>Start over</button></div>
         <Crew d={d} about={{ name: d.name, text: d.about, onSave: (about) => { change({ about }); return Promise.resolve(true); } }} onChange={change} />
         {connected && <form className="wish" onSubmit={(e) => { e.preventDefault(); ask(wish.trim()); }}>
           <Write single required minLength={10} aria-label="What should be different?" placeholder="Want something different? For example, add someone for Instagram" maxLength={2000} value={wish} onText={setWish} />
           <button className="btn">Change the team</button></form>}
-        <div className="row"><button className="btn main big" onClick={() => go(2)}>Next</button><button className="btn big" onClick={() => { change({ employees: [], jobs: [], rules: [], structure: "direct", coordinator: undefined, director: undefined }); go(0); }}>Start over</button></div>
       </>}
 
       {step === 2 && <>
@@ -130,7 +146,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
         <div className="row"><button className="btn main big" onClick={() => go(3)}>Next</button><button className="btn big" onClick={() => go(1)}>Back</button></div>
       </>}
 
-      {step === 3 && <form onSubmit={(e) => { e.preventDefault(); attempt(async () => onOpen((await call("companies", { ...d, ...using, rules: d.rules.filter((r) => r.text.trim()) })).id)); }}>
+      {step === 3 && <form onSubmit={(e) => { e.preventDefault(); start(); }}>
         <h1>What must they never forget?</h1>
         <p className="lead">Rules are numbered. When you ask why an employee did something, it points to the rule behind it.</p>
         <ol className="rules edit">{d.rules.map((r, i) => (
@@ -140,7 +156,7 @@ export function Welcome({ home, onOpen, onKey }: { home: Home; onOpen: (id: stri
         <Choice label="When an employee learns something that could be a rule" value={d.approveRules ? "ask" : "auto"} onChange={(v) => change({ approveRules: v === "ask" })} options={[["ask", "I decide", "You turn their message into a rule with one click. Recommended."], ["auto", "Use it right away", "Faster, but a bad rule can spread before you see it."]]} />
         {[home.claude, home.chatgpt, home.deepseek].filter(Boolean).length > 1 && <AiChoice value={using} leads={d.structure === "coordinator" || d.structure === "director"} onChange={setAis} />}
         <Field label="Most to spend in a day (US$)" hint="No work starts if it could pass this limit."><input type="number" min={0.1} max={100} step={0.1} required value={d.dailyLimitUsd} onChange={(e) => change({ dailyLimitUsd: +e.target.value })} /></Field>
-        <div className="row"><button className="btn main big" disabled={busy}>Open {d.name}</button><button type="button" className="btn big" onClick={() => go(2)}>Back</button></div>
+        <div className="row"><button className="btn main big" disabled={busy}>{plans ? "Make the plan" : `Open ${d.name}`}</button><button type="button" className="btn big" onClick={() => go(2)}>Back</button></div>
       </form>}
 
       {next && <NewManager before={d} after={next.after} who={next.who} onClose={() => setNext(undefined)} onConfirm={(takes) => arrange(next.after, takes)} />}

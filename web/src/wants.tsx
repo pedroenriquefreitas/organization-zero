@@ -10,7 +10,7 @@ import { Dialog, Field } from "./parts.tsx";
 import { Proposing, type SoFar } from "./proposing.tsx";
 import { Write } from "./voice.tsx";
 
-export type Proposal = TeamDraft & { about: string; why: string };
+export type Proposal = TeamDraft & { about: string; why: string; /** What a new team does first. */ first?: string };
 type Setting = { name: string; about: string; language: string; /** The AI that leads the team. */ ai?: Ai; /** The team so far. */ team: TeamDraft & { database?: boolean; connections?: { id: string; name: string }[] } };
 
 /** Asks the app's AI for a team, and shows it while it's being written. */

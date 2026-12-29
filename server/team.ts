@@ -11,7 +11,7 @@ import { ready, Refused } from "./office.ts";
 /** The team as it is now. It's empty for a new company. */
 export type Now = Group & Pick<Draft, "rules"> & { /** Employees may read a database. */ database?: boolean; /** The tools that are connected. */ connections?: { id: string; name: string }[] };
 /** A proposed team, complete, with what stayed the same. Nothing is saved yet. */
-export type Proposal = Omit<Now, "database" | "connections"> & { /** A summary of the company, for a new one. */ about: string; why: string };
+export type Proposal = Omit<Now, "database" | "connections"> & { /** A summary of the company, for a new one. */ about: string; why: string; /** What the team of a new company does first. */ first: string };
 type Wish = { name: string; about: string; language: string; /** What the person wants, in their own words. */ wants: string; /** The AI that leads the team. */ ai?: Ai };
 
 const MOST = { people: 20, jobs: 60, rules: 40 };
@@ -21,6 +21,7 @@ const list = (items: object, description?: string) => ({ type: "array", items, .
 const schema = object({
   about: { ...text, description: "For a new company: what every employee must know about it, in three to eight sentences. Leave out who works there and what the person said about the team. Empty for a company that already has this text." },
   why: { ...text, description: "One or two plain sentences to the person: how this team brings the results they asked for." },
+  first: { ...text, description: "For a new company: the first goal for the team, written as the person would say it to them. When they asked for one thing, it is that thing, with every detail they gave: amounts, dates, places, who it is for and what they will do with it. When they want several things or something regular, it is the one that helps them most to have first. Add nothing they didn't say. Empty for a company that already has a team." },
   employees: list(object({
     name: text, role: { ...text, description: "One to three words." },
     instructions: { ...text, description: 'Two or three sentences written to them ("You are ..."). Empty for someone who already works there and doesn\'t change.' },
@@ -92,7 +93,7 @@ export const promptForOwnAi = (now: Now, wish: Wish) => [
   `What the fields mean:\n${meaning(schema)}`,
 ].join("\n\n");
 const EXAMPLE = `{
-  "about": "", "why": "",
+  "about": "", "why": "", "first": "",
   "employees": [{ "name": "", "role": "", "instructions": "", "manager": false, "reportsTo": "" }],
   "coordinator": "",
   "jobs": [{ "title": "", "employee": "", "autonomy": "review", "needsFromPerson": "", "instructions": "", "tools": [], "routineDays": [], "routineTime": "" }],
@@ -209,7 +210,7 @@ export function merge(now: Now, v: any): Proposal {
   const after: Group = { ...shape, employees, jobs };
   // A new manager's jobs go to somebody below, when the answer didn't say who takes them.
   const takes = Object.fromEntries(handOver(now, after).map(({ id }) => [id, [...reports(after, id), ...below(after, id), ...employees.map((e) => e.id)].find((x) => !lead.includes(x)) ?? ""]));
-  return { ...settle(now, after, takes), rules, about: str(v.about, 5000), why: str(v.why, 600) };
+  return { ...settle(now, after, takes), rules, about: str(v.about, 5000), why: str(v.why, 600), first: str(v.first, 4000) };
 }
 
 /** Reads the parts that are already complete in an answer that is still being written. */

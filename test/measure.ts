@@ -1,6 +1,6 @@
 // Measures what we want to get better at: how often would the person use the first result as it is?
-// For each person below, it takes the steps a new user takes: say what you want, take the proposed team and the normal settings,
-// give one goal and approve the plan. One strong AI answers the same alone.
+// For each person below, it takes the steps a new user takes: say what you want in the first box, take the team, the first goal
+// and the settings the app proposes, and approve the plan. One strong AI answers the same alone.
 // Then an AI from another maker reads both without knowing which is which, twice in turned order, and checks facts on the web.
 // It costs money: up to US$3 per team, US$1.50 per single AI, and about US$0.30 for judging (OPENROUTER_API_KEY).
 // Run it with: npx tsx test/measure.ts <folder for the results> [people, with commas] [team,alone,judge]
@@ -19,35 +19,29 @@ import { createCompany } from "../server/onboarding.ts";
 import { suggestTeam } from "../server/team.ts";
 
 /** Made-up people with everyday work, on purpose far from each other. Don't write prompts for them: a fix has to help everyone. */
-export const PEOPLE: Record<string, { name: string; about: string; wants: string; asks: string }> = {
+export const PEOPLE: Record<string, { name: string; about: string; asks: string }> = {
   offsite: {
     name: "Tidemark", about: "Tidemark is a software company with 22 people who all work from home, in Portugal, Germany and Poland. I run the office and the people side. We have no travel agency.",
-    wants: "I want a team that plans our company meetings and trips, finds places and prices, and keeps the budget.",
     asks: "Plan our two-day company offsite in May 2027 for 22 people, near Lisbon. The budget is €14,000 for everything except flights. I want to send the plan to my boss tomorrow and start booking.",
   },
   software: {
     name: "Little Harbour Vets", about: "A vet practice in Bristol, UK, with 3 vets, 4 nurses and 2 people at the front desk. We use paper and an old program on one computer. I'm the practice manager and not technical.",
-    wants: "I want a team that helps me choose and introduce the tools we work with, and that watches what they cost.",
     asks: "Which practice management software should we move to? I have to tell the owners next week which one, what it costs in the first year, and how we switch without closing.",
   },
   hiring: {
     name: "Norte Coffee", about: "Norte Coffee roasts coffee in Porto, Portugal, and sells to cafés. We are 9 people. I'm the founder and I have never hired a manager before.",
-    wants: "I want a team that helps me find and hire good people, from the job ad to the first weeks.",
     asks: "I need to hire our first production manager for the roastery. Give me everything I need to start on Monday: the job ad, what to pay, where to post it, the interview questions and how I compare the people.",
   },
   rules: {
     name: "Fern & Clay", about: "Fern & Clay is me and one helper in Leeds, UK. We make scented candles and sell them on our own website, until now only inside the UK.",
-    wants: "I want a team that handles the paperwork and rules of my small business, in words I understand.",
     asks: "I want to start selling my scented candles to customers in Germany and France. What exactly do I have to do before I send the first parcel, in which order, and what will it cost me?",
   },
   course: {
     name: "Open Door Library", about: "A public library in Ohio, USA. We run free evening courses for adults. I organise them, and volunteers teach them. The volunteers aren't teachers.",
-    wants: "I want a team that prepares courses for adults, so that a volunteer can simply teach them.",
     asks: "Prepare a course of four evenings, 90 minutes each, that teaches older adults to recognise and avoid online scams. A volunteer has to be able to teach it from your material without preparing anything else.",
   },
   customers: {
     name: "Greenplate", about: "Greenplate cooks vegetarian office lunches in Utrecht, the Netherlands, for 15 to 120 people, delivered by bike. We have 6 regular customers. I do the sales myself, one afternoon a week.",
-    wants: "I want a team that finds new customers for me and prepares what I send them.",
     asks: "Find me ten companies in or near Utrecht that could become regular customers, tell me why each one fits and who to contact, and write the first message for each so that I can send it this week.",
   },
 };
@@ -66,12 +60,12 @@ async function team(dir: string, p: (typeof PEOPLE)[string]) {
   const from = Date.now(), root = join(dir, "companies");
   mkdirSync(root, { recursive: true });
   let setup = 0;
-  // The first screen has one box for both: what the company does, and what the person wants.
-  const said = `${p.about} ${p.wants}`;
+  // The first screen has one box for both: who the person is, and what they want.
+  const said = `${p.about} ${p.asks}`;
   const proposal = await suggestTeam(async (ask) => { const r = await agent(ask); setup += r.costUsd; return r; }, { structure: "direct", employees: [], jobs: [], rules: [] }, { name: p.name, about: "", language: "English", wants: said });
   const id = createCompany(root, { ...proposal, name: p.name, about: proposal.about || said, language: "English", timezone: "Europe/London", dailyLimitUsd: LIMIT, approveRules: true });
   const folder = new Folder(join(root, id)), o = new Office(join(root, id), agent), plan = () => o.company().plans[0];
-  o.do({ type: "plan", goal: p.asks });
+  o.do({ type: "plan", goal: proposal.first });
   await o.quiet();
   let questions = 0;
   if (plan().status === "ready" && !plan().lines.length) { questions++; o.do({ type: "planTalk", plan: plan().id, text: HELP }); await o.quiet(); }

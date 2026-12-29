@@ -57,7 +57,7 @@ const list = (names: string[]) => new Intl.ListFormat("en").format([...new Set(n
 
 /** The leader says in a few words how it will work. The full list is one click away, and the conversation is below. */
 export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
-  const { c, act, onPlan } = useOffice();
+  const { c, act, open, onPlan } = useOffice();
   const free = onPlan && plan.lines.every((l) => l.removed || aiFor(c, l.employee, { closes: closes(plan, l) }) === "chatgpt");
   const name = nameOf(c, plan.by);
   const lines = linesOf(plan), gone = plan.lines.filter((l) => l.removed);
@@ -66,6 +66,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
   const running = ready ? c.plans.find((x) => x.status === "approved" && !x.endedAt) : undefined;
   const lost = running ? progress(c, running).left : 0;
   const people = [...new Set(lines.map((l) => l.employee))];
+  const results = approved ? lines.filter((l) => !l.repeats && !lines.some((x) => needs(x).includes(l.id))).map((l) => ({ l, s: lineState(c, plan, l) })).filter(({ s }) => s.run && (s.is === "done" || s.is === "asks")) : [];
   const left = lines.some((l) => !c.employees.some((e) => e.id === l.employee));
   // The list opens by itself only when something in it needs the person.
   const trouble = left || (approved && !plan.endedAt && lines.some((l) => ["blocked", "problem", "failed"].includes(lineState(c, plan, l).is)));
@@ -85,6 +86,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
       {!closed && <>
         {plan.summary && lines.length > 0 && <p className="tweet">{plan.summary}</p>}
         <p className="asked" title={plan.goal}>{plan.goal === ANY_GOAL ? `You left the choice to ${name}` : `You asked for: ${plan.goal}`}</p>
+        {results.map(({ l, s }) => <div key={l.id} className="first"><span><b>{s.is === "asks" ? "Your result needs you." : "Your result is ready."}</b> {s.run!.title}</span><button className="btn main" onClick={() => open(`inbox/${s.run!.id}`)}>{s.is === "asks" ? "Open it" : "Read it"}</button></div>)}
         {plan.error && <p className="banner" role="alert">{plan.error} {ready && <button className="link" onClick={() => act({ type: "planAgain", plan: plan.id })}>Try again</button>}</p>}
         {lines.length > 0 && <details className="parts" open={shown} onToggle={(e) => setShown(e.currentTarget.open)}>
           <summary><b>What each person does</b><span className="faces" aria-hidden="true">{people.slice(0, 6).map((id) => <Face key={id} e={faceOf(c, id)} size={24} />)}</span><small>{lines.length} {lines.length === 1 ? "part" : "parts"}, {people.length} {people.length === 1 ? "person" : "people"}</small></summary>

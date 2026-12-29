@@ -25,12 +25,13 @@ function stoccer(t: TestContext) {
 test("a whole team from the results somebody wants", async () => {
   let asked = "";
   const team = await suggestTeam(async ({ prompt }) => { asked = prompt; return { costUsd: 0, value: {
-    about: "Lume sells lamps.", why: "They bring readers.", coordinator: "Ana",
+    about: "Lume sells lamps.", why: "They bring readers.", first: "Get 100 readers from Google by May", coordinator: "Ana",
     employees: [person("Ana", { manager: true }), person("Bo", { reportsTo: "ana" }), person("Cy", { manager: true, reportsTo: "Ana" }), person("Di", { reportsTo: "Cy" }), person("Ed", { reportsTo: "Cy" })],
     jobs: [job("Write an article", "Di", { routineDays: ["Mon", "Mon", "Fri"], routineTime: "08:00" }), job("Answer", "Bo", { needsFromPerson: "The message", routineDays: ["Mon"], routineTime: "08:00" }), job("Numbers", "Ed", { tools: ["database"] }), job("Boss work", "Cy"), job("Ghost", "Nobody")],
     rules: [{ text: "Be kind", employees: ["Bo", "Ghost"] }, { text: "Be true", employees: [] }], leaving: [], endingJobs: [] } }; },
   empty, { name: "Lume", about: "", language: "English", wants: "I want people to find us on Google" });
   assert.match(asked, /in their own words[\s\S]*find us on Google/);
+  assert.equal(team.first, "Get 100 readers from Google by May", "the team starts with what was asked");
   assert.deepEqual([team.structure, team.coordinator, leaders(team), bosses(team)], ["coordinator", "ana", ["ana", "cy"], { ana: "you", bo: "ana", cy: "ana", di: "cy", ed: "cy" }]);
   const by = (title: string) => team.jobs.find((j) => j.title === title)!;
   assert.deepEqual(by("Write an article").schedule, { on: true, days: [1, 5], time: "08:00" });

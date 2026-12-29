@@ -116,7 +116,7 @@ function App() {
   useEffect(() => { load(); }, [load, id]);
   if (!home) return <main className="empty"><p>{error}</p></main>;
   if (home.companies.some((x) => x.id === id)) return <><PlanHello home={home} /><Live key={id} home={home} id={id} view={view} item={rest.join("/") || undefined} reload={load} /></>;
-  return <><PlanHello home={home} /><Welcome home={home} onOpen={async (x) => { await load(); location.hash = x; }} onKey={load} /></>;
+  return <><PlanHello home={home} /><Welcome home={home} onOpen={async (x, view) => { await load(); location.hash = view ? `${x}/${view}` : x; }} onKey={load} /></>;
 }
 
 createRoot(document.getElementById("root")!).render(<App />);

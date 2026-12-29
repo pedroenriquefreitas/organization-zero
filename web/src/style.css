@@ -62,6 +62,7 @@ em { font-style: normal; }
 .stage { overflow-x: auto; position: relative; display: flex; flex-direction: column; padding: 16px var(--side) var(--side); }
 .stagebar { position: absolute; top: 14px; right: 16px; z-index: 2; display: flex; gap: 2px; }
 .icon.plain:hover { background: var(--hi); color: var(--ink); }
+.begin { display: grid; margin-top: 8px; } .theplan .first { justify-self: start; margin: 0; }
 .first { align-self: center; display: flex; gap: 8px 20px; align-items: center; background: var(--hi); border-radius: 18px; padding: 12px 14px 12px 20px; margin-bottom: 18px; max-width: 100%; }
 .org { --below: 72px; position: relative; flex: 1; min-height: 400px; max-width: max(980px, var(--row, 1) * 138px); min-width: calc(var(--row, 1) * 88px); width: 100%; margin: 0 auto var(--below); }
 .org.small { min-height: 400px; --below: 64px; }

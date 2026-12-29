@@ -1,6 +1,6 @@
 // The screens of a company.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { askerOf, atWork, costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, toRead, type Employee, type Job, type Rule, type Run, type Structure, usualCost, wayDown } from "../../shared/model.ts";
+import { askerOf, atWork, below, costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, toRead, type Employee, type Job, type Rule, type Run, type Structure, usualCost, wayDown } from "../../shared/model.ts";
 import { Pictures } from "./pictures.tsx";
 import { useAbout, call, useOffice, type Home } from "./api.ts";
 import { Kind, OrgChart, STRUCTURES } from "./chart.tsx";
@@ -50,10 +50,10 @@ export function StartButton({ job, small }: { job: Job; small?: boolean }) {
 
 /** A manager has no jobs. The person asks them for anything, and they plan and give out the work. */
 function Manages({ e, onPlan }: { e: Employee; onPlan: (job: Job) => void }) {
-  const { c, act } = useOffice();
+  const { c, act, open } = useOffice();
   const [text, setText] = useState("");
-  const [sent, setSent] = useState(false);
   const plan = planOf(c, e.id);
+  const alone = !below(c, e.id).length, deciding = c.plans.some((p) => p.status === "working" || p.status === "ready");
   const people = reports(c, e.id).map((id) => nameOf(c, id));
   if (!plan) return null;
   return (
@@ -61,9 +61,9 @@ function Manages({ e, onPlan }: { e: Employee; onPlan: (job: Job) => void }) {
       <h3>Manages</h3>
       <p>{people.length ? new Intl.ListFormat("en").format(people) : "Nobody yet"}</p>
       <p className="soft">Managers don’t have jobs. {e.name} plans, gives work to the team and checks it.</p>
-      <form className="composer askbox" onSubmit={async (x) => { x.preventDefault(); if (await act({ type: "run", job: plan.id, request: text.trim() })) { setText(""); setSent(true); } }}>
-        <Write required rows={3} value={text} aria-label={`Ask ${e.name} for something`} placeholder={`Ask ${e.name} for something. For example: prepare next week’s posts.`} onText={(t) => { setText(t); setSent(false); }} />
-        <div className="tools"><button className="btn main">Ask {e.name}</button>{sent && <small role="status">Sent. You can follow it on the board.</small>}</div>
+      <form className="composer askbox" onSubmit={async (x) => { x.preventDefault(); if (await act(alone ? { type: "run", job: plan.id, request: text.trim() } : { type: "plan", by: e.id, goal: text.trim() })) { setText(""); open("board"); } }}>
+        <Write required rows={3} value={text} aria-label={`Ask ${e.name} for something`} placeholder={`Ask ${e.name} for something. For example: prepare next week’s posts.`} onText={setText} />
+        <div className="tools"><button className="btn main" disabled={deciding && !alone}>Ask {e.name}</button><small>{deciding && !alone ? "First decide about the plan on the board." : alone ? "" : "You get a plan first."}</small></div>
       </form>
       <div className="job">
         <div><b>Plan the work</b><small>Nobody starts before your yes</small></div>

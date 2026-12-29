@@ -66,7 +66,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
       ],
       rules: [{ text: "Never copy a sentence from a competitor.", employees: ["Ivo", "Zoe"] }], leaving: [], endingJobs: [],
     } : {
-      about: "", why: "Rosa turns what you want into work for Leo and Mia, and brings you the result. (Practice example)",
+      about: "", first: "Find out why some new customers leave, and write what to tell them in their first week. (Practice example)", why: "Rosa turns what you want into work for Leo and Mia, and brings you the result. (Practice example)",
       employees: [
         { name: "Rosa", role: "Coordinator", instructions: "You are Rosa. You plan the work and keep it moving. (Practice example)" },
         { name: "Leo", role: "Researcher", instructions: "You are Leo. You find facts and always say where they came from. (Practice example)" },
