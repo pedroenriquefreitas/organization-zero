@@ -49,7 +49,7 @@ function asText(c: Now) {
   const lead = leaders(c);
   return JSON.stringify({
     coordinator: c.structure === "coordinator" || c.structure === "director" ? nameOf(c, c.coordinator) : "",
-    employees: c.employees.map((e) => ({ name: e.name, role: e.role, manager: !!e.leads, reportsTo: nameOf(c, e.manager), instructions: e.instructions })),
+    employees: c.employees.map((e) => ({ name: e.name, role: e.role, manager: !!e.leads, reportsTo: nameOf(c, e.manager), ...(e.offline ? { internet: false } : {}), instructions: e.instructions })),
     jobs: c.jobs.filter((j) => !(lead.includes(j.employee) && planOf(c, j.employee)?.id === j.id)).map((j) => ({ title: j.title, employee: nameOf(c, j.employee), instructions: j.instructions, tools: [...(j.data ? ["Database"] : []), ...(j.uses ?? []).map((id) => toolName(c, id))] })),
     rules: c.rules.map((r) => r.text),
   });

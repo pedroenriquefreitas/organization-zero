@@ -84,6 +84,8 @@ export function EmployeeForm({ value, about, chart, onSave, onClose, onRemove }:
         <Field label="Name"><input required maxLength={60} value={e.name} onChange={(x) => set({ ...e, name: x.target.value })} /></Field>
         <Field label="Role"><input required maxLength={80} value={e.role} placeholder="Writer" onChange={(x) => set({ ...e, role: x.target.value })} /></Field>
         <PlaceInTeam e={e} chart={chart} team={team} onChange={(x) => set({ ...e, ...x })} onTeam={setTeam} />
+        <label className="switch"><span><b>Can use the internet</b><small>{e.offline ? "Works only with what you and their colleagues give them." : "Never in a job that reads your private tools, so that data stays in."}</small></span>
+          <input type="checkbox" role="switch" checked={!e.offline} onChange={(x) => set({ ...e, offline: !x.target.checked || undefined })} /></label>
         <div className="field"><div className="labels"><span id="only">Only about {e.name || "this employee"}</span><small>Already knows <AboutButton about={about}>about {about.name}</AboutButton></small></div>
           <Write rows={6} aria-labelledby="only" value={e.instructions} placeholder={"How they work and talk, and what only they need to know.\n\nFor example: You are careful and friendly. You explain things with everyday examples."} onText={(text) => set({ ...e, instructions: text })} /></div>
         <div className="row"><button className="btn main">Save</button>
@@ -123,7 +125,7 @@ export function JobForm({ value, employees, plans, tools, onSave, onClose, onRem
           {DAYS.map((d, n) => <button type="button" key={d} className="chip" aria-pressed={s.days.includes(n)} onClick={() => routine({ days: s.days.includes(n) ? s.days.filter((x) => x !== n) : [...s.days, n].sort() })}>{d}</button>)}
           <input type="time" required aria-label="Time" value={s.time} onChange={(e) => routine({ time: e.target.value })} />
         </div></fieldset>}
-        {uses.length ? <p className="soft">{name} reads {new Intl.ListFormat("en").format(uses.map((id) => (id === "database" ? "your database" : called(id))))} for this job, and doesn’t open the web. Nothing there can be changed.</p> : <p className="soft">{name} plans first and decides how deep to go. You can also say it, like “go deep on this one” or “show me the outline before you go on”.</p>}
+        {!plans && !uses.length && employees.find((e) => e.id === j.employee)?.offline ? <p className="soft">{name} can’t use the internet, so give them the facts they need. You can switch it on when you edit {name}.</p> : uses.length ? <p className="soft">{name} reads {new Intl.ListFormat("en").format(uses.map((id) => (id === "database" ? "your database" : called(id))))} for this job, and doesn’t open the web. Nothing there can be changed.</p> : <p className="soft">{name} plans first and decides how deep to go. You can also say it, like “go deep on this one” or “show me the outline before you go on”.</p>}
         <details className="more"><summary>More settings</summary><div>
           <div className="two">
             <Field label={plans ? "Name" : "Name of the job"}><input maxLength={120} value={j.title} placeholder="Chosen for you" onChange={(e) => set({ ...j, title: e.target.value })} /></Field>

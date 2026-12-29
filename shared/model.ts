@@ -32,6 +32,8 @@ export type Database = { name: string; collections: Collection[] };
 export type Employee = { id: string; name: string; role: string; color: string; shape: string; instructions: string;
   /** A manager: gives work to the people below, and checks it. */
   leads?: boolean;
+  /** Can't use the internet. Everyone else can. */
+  offline?: boolean;
   /** The manager they report to. Without one, they report to the coordinator, or to the person. */
   manager?: string };
 export type Schedule = { on: boolean; days: number[]; time: string;
@@ -89,6 +91,8 @@ export type Run = {
   unread?: boolean;
   /** How deep the employee chose to go. */
   went?: Depth;
+  /** The employee couldn't use the internet when this work was done. */
+  offline?: boolean;
   ai?: Ai;
   data?: boolean; uses?: string[];
   activity: { at: string; kind: "step" | "search" | "read" | "data" | "tool" | "app"; text: string; /** The exact question sent to the database or a tool. */ detail?: string; /** Someone else than the employee, such as the coordinator who checks the work. */ who?: string }[];
@@ -148,7 +152,7 @@ export function parseCard(source: string) {
 }
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 export const writeCard = (e: Omit<Employee, "id">) =>
-  `---\nname: ${oneLine(e.name)}\nrole: ${oneLine(e.role)}\ncolor: ${e.color}\nshape: ${e.shape}${e.leads ? "\nlevel: manager" : ""}${e.manager ? `\nreports to: ${oneLine(e.manager)}` : ""}\n---\n${e.instructions.trim()}\n`;
+  `---\nname: ${oneLine(e.name)}\nrole: ${oneLine(e.role)}\ncolor: ${e.color}\nshape: ${e.shape}${e.leads ? "\nlevel: manager" : ""}${e.offline ? "\ninternet: off" : ""}${e.manager ? `\nreports to: ${oneLine(e.manager)}` : ""}\n---\n${e.instructions.trim()}\n`;
 
 /** Version 0.2 kept a job as a list of steps. This reads those files as plain instructions. */
 function fromSteps(x: any) {
@@ -194,7 +198,7 @@ export function readCompany(files: Files): Company {
     guides: files["guides.json"] ? read("guides.json", (t) => JSON.parse(t) as Guide[]) : [],
     employees: all("employees", ".md", (t, id) => {
       const { fields: f, body } = parseCard(t);
-      return { id, name: f.name || id, role: f.role ?? "", color: f.color || "blue", shape: f.shape || "box", instructions: body, ...(f.level === "manager" ? { leads: true } : {}), ...(f["reports to"] ? { manager: f["reports to"] } : {}) };
+      return { id, name: f.name || id, role: f.role ?? "", color: f.color || "blue", shape: f.shape || "box", instructions: body, ...(f.level === "manager" ? { leads: true } : {}), ...(/^(off|no|false)$/i.test(f.internet ?? "") ? { offline: true } : {}), ...(f["reports to"] ? { manager: f["reports to"] } : {}) };
     }),
     jobs: all("jobs", ".json", (t, id) => ({ autonomy: "review" as const, maxCostUsd: 0.75, ...fromSteps(JSON.parse(t)), id } as Job)),
     rules: all("rules", ".json", (t) => JSON.parse(t) as Rule).sort((a, b) => a.number - b.number),

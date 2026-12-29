@@ -311,6 +311,8 @@ export class Office {
     // Keep the rules exactly as the employee saw them, so "why" stays true after a rule changes.
     const given = rulesFor(c, run.employee).map(({ number, text }) => ({ number, text }));
     run.rules = given;
+    // Read each time it works, so switching the internet off counts from the next piece of work on.
+    run.offline = c.employees.find((e) => e.id === run.employee)!.offline;
     run.knew = coveredFor(c, run);
     run.ai = ready(aiFor(c, run.employee, run));
     this.save(run);
@@ -332,7 +334,7 @@ export class Office {
       if (signal.aborted) throw new Error("Stopped.");
       const { value, costUsd, searches } = await this.brain({
         ai: run.ai, effort: "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
-        ...(run.data ? { data: { ...webFor(c, run), ask } } : {}), ...(kits.length ? { kits: { ...webFor(c, run), list: kits } } : {}), ...(isPrivate(run) ? {} : { web: webFor(c, run) }), maxCostUsd: run.maxCostUsd, signal,
+        ...(run.data ? { data: { ...webFor(c, run), ask } } : {}), ...(kits.length ? { kits: { ...webFor(c, run), list: kits } } : {}), ...(isPrivate(run) ? {} : run.offline ? { offline: true } : { web: webFor(c, run) }), maxCostUsd: run.maxCostUsd, signal,
         onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); },
         colleagues: () => coveredNow(this.company(), run),
         onDepth: (depth) => { run.went = depth; },
@@ -452,7 +454,7 @@ export class Office {
     const ids = all.map((e) => e.id);
     const changed = some(a.employees).map((e): Employee => {
       need(typeof e?.id === "string" && slug(e.id) === e.id, "This employee's file name isn't valid.");
-      return { id: e.id, name: need(str(e.name, 60), "Every employee needs a name."), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), ...(e.leads ? { leads: true } : {}), ...(ids.includes(e.manager) && e.manager !== e.id ? { manager: e.manager } : {}) };
+      return { id: e.id, name: need(str(e.name, 60), "Every employee needs a name."), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), ...(e.leads ? { leads: true } : {}), ...(e.offline ? { offline: true } : {}), ...(ids.includes(e.manager) && e.manager !== e.id ? { manager: e.manager } : {}) };
     });
     const employees = put(c.employees, changed, some(a.leaving));
     need(employees.length, "A company needs at least one employee.");
@@ -662,7 +664,7 @@ export class Office {
         need(str(e?.name), "Give the employee a name.");
         const id = c.employees.some((x) => x.id === e.id) ? e.id : slug(e.name, c.employees.map((x) => x.id));
         const manager = e.manager && c.employees.some((x) => x.id === e.manager && x.id !== id) ? e.manager : undefined;
-        const saved: Employee = { id, name: str(e.name, 60), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), ...(e.leads ? { leads: true } : {}), manager };
+        const saved: Employee = { id, name: str(e.name, 60), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), ...(e.leads ? { leads: true } : {}), ...(e.offline ? { offline: true } : {}), manager };
         // The people chosen for a manager's team report to them from now on. The ones taken out go back to the usual place.
         const team: string[] = !e.leads ? [] : Array.isArray(a.team) ? a.team : c.employees.filter((x) => x.manager === id).map((x) => x.id);
         const others = c.employees.map((x) => (x.id === id || (x.manager === id) === team.includes(x.id) ? x : { ...x, manager: team.includes(x.id) ? id : undefined }));
