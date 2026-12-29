@@ -198,7 +198,13 @@ export function signsIn(recent: any, since: string): { date: string; what: strin
 async function signsText(x: Listed): Promise<string> {
   try {
     const found = signsIn((await json(`https://data.sec.gov/submissions/${padded(x.cik)}.json`, 2)).filings?.recent, new Date(Date.now() - 400 * DAY).toISOString().slice(0, 10));
-    return found.length ? `Signs to look into before you trust the numbers, from its own papers of the last 13 months:\n${found.slice(0, 8).map((s) => `- ${s.date}: it ${s.what} ([paper](${filingUrl(x.cik, s.accn)}))`).join("\n")}\nFind out why, and pass it on, even if the answer is harmless.` : "";
+    // Most companies get a new director now and then. So that is only a hint, and never hides or outweighs a real sign.
+    const people = found.filter((s) => /top managers/.test(s.what)), serious = found.filter((s) => !people.includes(s));
+    const paper = (s: { date: string; accn: string }) => `[${s.date}](${filingUrl(x.cik, s.accn)})`;
+    return [
+      serious.length ? `Signs to look into before you trust the numbers, from its own papers of the last 13 months:\n${serious.slice(0, 8).map((s) => `- ${paper(s)}: it ${s.what}`).join("\n")}\nFind out why, and pass it on, even if the answer is harmless.` : "",
+      people.length ? `It also reported ${people.length === 1 ? "a change" : `${people.length} changes`} among its directors or top managers in the last months: ${people.slice(0, 5).map(paper).join(", ")}. Mostly that is routine, such as a new director, and then it isn't worth a word. ${serious.length || people.length > 2 ? "Here it comes together with other signs or several times, so find out who left and why." : "Only look into it if you hear that the head of the company or of its finances left."}` : "",
+    ].filter(Boolean).join("\n\n");
   } catch { return ""; }
 }
 
