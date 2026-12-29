@@ -7,7 +7,7 @@ import { createSdkMcpServer, query, tool, type McpServerConfig } from "@anthropi
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { AIS, below, bosses, canTalk, clock, DEPTHS, FORUM_READ, leaders, reports, rulesFor, type Ai, type Company, type Decision, type Depth, type Handoff, type Run, type SendBack, type Source } from "../shared/model.ts";
+import { AIS, askerOf, below, bosses, canTalk, clock, DEPTHS, FORUM_READ, leaders, reports, rulesFor, type Ai, type Company, type Decision, type Depth, type Handoff, type Run, type SendBack, type Source } from "../shared/model.ts";
 import { isPrivate, missing, toolName, toolsOf } from "../shared/connections.ts";
 import type { Kit } from "./connections.ts";
 
@@ -146,7 +146,7 @@ export function promptFor(c: Company, run: Run, now = new Date()) {
   const parts = [`It is ${day}, ${time} (${c.timezone}).`];
   parts.push(`Your job: ${run.title}`, `What the person wrote about this job:\n${run.instructions || run.title}`);
   if (run.request) {
-    parts.push(`${run.trigger.by === "employee" ? `${name(run.trigger.employee)} asked you` : "The person asked you"}:\n${run.request}`);
+    parts.push(`${run.trigger.plan && askerOf(c, run) !== "you" ? `${name(askerOf(c, run))} asked you, as part of a plan the person said yes to` : run.trigger.by === "employee" ? `${name(run.trigger.employee)} asked you` : "The person asked you"}:\n${run.request}`);
   }
   if (leaders(c).includes(run.employee)) {
     // Who coordinates sees everything. A manager sees their own team.

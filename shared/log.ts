@@ -1,5 +1,5 @@
 // What happened in the company, as short lines in order. The terminal shows them.
-import { askedFor, outcome, type Company, type Run } from "./model.ts";
+import { askedFor, askerOf, wayDown, outcome, type Company, type Run } from "./model.ts";
 
 export type Line = { at: string; who: string; text: string; open: string; tone?: "step" | "good" | "bad" | "you" };
 
@@ -19,7 +19,10 @@ export function logOf(c: Company, max = 200): Line[] {
   for (const r of c.runs) {
     const add = (at: string | undefined, text: string, tone?: Line["tone"], who = r.employee) => at && lines.push({ at, who, text: brief(text), tone, open: `work/${r.id}` });
     if (r.kind === "job") {
-      if (r.trigger.plan && !r.trigger.run) add(r.createdAt, `From the plan: ${r.title}`);
+      if (r.trigger.plan && !r.trigger.run) {
+        const by = askerOf(c, r), boss = by === "you" ? undefined : wayDown(c, by, r.employee).at(-1)![0];
+        add(r.createdAt, `Asked ${name(r.employee)}${boss && boss !== by ? `, on ${name(boss)}'s team` : ""}: ${r.title}`, undefined, by);
+      }
       else if (r.trigger.by === "you") add(r.createdAt, `Asked ${name(r.employee)}: ${r.title}`, "you", "you");
       if (r.trigger.wrapUp) add(r.createdAt, "Checking everyone's results");
       else if (r.trigger.back) add(r.createdAt, `Sent it back to ${name(r.employee)}: ${r.request.split("this is missing: ").at(-1)}`, undefined, r.trigger.employee);

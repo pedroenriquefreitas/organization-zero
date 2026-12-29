@@ -1,6 +1,6 @@
 // One piece of work: the result, why it is the way it is, and the buttons that send it back to the team.
 import { useEffect, useState } from "react";
-import { AIS, costOf, costOfAll, rootOf, workOf, type Run } from "../../shared/model.ts";
+import { AIS, askerOf, costOf, costOfAll, rootOf, workOf, type Run } from "../../shared/model.ts";
 import { useOffice } from "./api.ts";
 import { activityText } from "../../shared/log.ts";
 import { Face, Icon, LEVELS, Link, nameOf, Text, usd, when } from "./parts.tsx";
@@ -10,7 +10,7 @@ import { Write } from "./voice.tsx";
 export function startedBy(c: ReturnType<typeof useOffice>["c"], run: Run) {
   if (run.kind === "discuss") return "From the forum";
   if (run.trigger.by === "schedule") return "Routine";
-  if (run.trigger.plan) return "From the plan";
+  if (run.trigger.plan) return `Asked by ${nameOf(c, askerOf(c, run))}, from the plan`;
   if (run.trigger.wrapUp) return "Checking the team’s results";
   if (run.trigger.back) return `Sent back by ${nameOf(c, run.trigger.employee)}`;
   return run.trigger.by === "you" ? "Asked by you" : `Asked by ${nameOf(c, run.trigger.employee)}`;

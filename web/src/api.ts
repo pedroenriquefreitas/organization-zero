@@ -9,7 +9,7 @@ export async function call<T = any>(path: string, data?: object): Promise<T> {
     res = await fetch(`/api/${path}`, data ? { method: "POST", body: JSON.stringify(data) } : undefined);
   } catch { throw new Error("The app isn't answering. Check that its window is still open."); }
   const body = await res.json();
-  if (!res.ok || body.error) throw Object.assign(new Error(body.error), { trouble: body.trouble });
+  if (!res.ok || body.error) throw Object.assign(new Error(body.error), { trouble: body.trouble, stops: body.stops });
   return body;
 }
 

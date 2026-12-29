@@ -3,7 +3,7 @@ import { isPrivate, missing, toolName, type Connection, type Trouble } from "../
 import type { Kit } from "./connections.ts";
 import type { Desk } from "./database.ts";
 import {
-  aiFor, AIS, askedFor, below, canMove, coordinatorOf, canTalk, clock, forColleague, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, needs, outcome, overLimit, PLAN_COST, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, tidy, titleFrom, writeCard,
+  aiFor, AIS, askedFor, below, canMove, coordinatorOf, canTalk, clock, forColleague, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, needs, outcome, overLimit, PLAN_COST, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, stopsWith, tidy, titleFrom, writeCard,
   type Ai, type Company, type Database, type Employee, type Group, type Job, type OldRoutine, type Plan, type PlanLine, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { AgentError, answerSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type LastLook } from "./agent.ts";
@@ -18,6 +18,8 @@ export class Refused extends Error {
   trouble?: Trouble;
   /** The tool answered, but didn't let the app in: because of the key, what the key is allowed to do, or what the account includes. */
   denied?: "key" | "access" | "plan";
+  /** The work that would stop. The person has to say yes to that first. */
+  stops?: string[];
 }
 
 /** Work passed from agent to agent stops here, so it can't go around forever. Each level of managers needs two steps more: down and back up. */
@@ -436,6 +438,24 @@ export class Office {
     ].join("\n\n"), asked.depth + 2);
   }
 
+  /** Changes the team. If someone it touches is working, the person first says yes to stopping exactly that work. */
+  private change(c: Company, after: Group, agreed: unknown, save: () => void) {
+    const { people, runs, plans } = stopsWith(c, after);
+    const stops = [...runs, ...plans].map((x) => x.id);
+    if (stops.some((id) => !Array.isArray(agreed) || !agreed.includes(id))) throw Object.assign(new Refused("Someone in this change is working. Say first if their work should stop."), { stops });
+    this.together(() => {
+      for (const p of plans) this.stopPlan(p);
+      for (const r of runs) this.end(r);
+      save();
+      // Whoever asked for it, and isn't part of the change, goes on with what is there.
+      for (const r of runs) {
+        const asked = c.runs.find((x) => x.id === askedFor(c, r).trigger.run);
+        if (asked && !people.includes(asked.employee)) this.wrapUp(r);
+      }
+    });
+    this.tick();
+  }
+
   /** Saves who changed place in the team, and gives the jobs of new managers to somebody else. */
   private arrange(before: Company, after: Group, takes?: Record<string, string>) {
     const { employees, jobs } = settle(before, after, takes ?? {});
@@ -466,14 +486,12 @@ export class Office {
     const jobs = put(c.jobs, ready, some(a.endingJobs)).filter((j) => employees.some((e) => e.id === j.employee));
     const rules = some(a.rules).map((r) => ({ text: str(r?.text, 1000), appliesTo: r?.appliesTo === "everyone" ? "everyone" as const : some(r?.appliesTo).filter((i) => employees.some((e) => e.id === i)) })).filter((r) => r.text && r.appliesTo.length);
     // Everything was checked. From here on it's saved.
-    this.folder.write("company.json", settings);
-    this.arrange(c, { ...settings, employees, jobs });
-    for (const e of c.employees) if (!employees.some((x) => x.id === e.id)) {
-      c.runs.filter((r) => r.employee === e.id).forEach((r) => this.stop(r.id));
-      this.folder.remove(`employees/${e.id}.md`);
-    }
-    for (const r of rules) this.addRule({ ...r, by: "you", status: "active" });
-    this.tick();
+    this.change(c, { ...settings, employees, jobs }, a.stop, () => {
+      this.folder.write("company.json", settings);
+      this.arrange(c, { ...settings, employees, jobs });
+      for (const e of c.employees) if (!employees.some((x) => x.id === e.id)) this.folder.remove(`employees/${e.id}.md`);
+      for (const r of rules) this.addRule({ ...r, by: "you", status: "active" });
+    });
   }
 
   // ---- The person's answers
@@ -682,13 +700,15 @@ export class Office {
         // The people chosen for a manager's team report to them from now on. The ones taken out go back to the usual place.
         const team: string[] = !e.leads ? [] : Array.isArray(a.team) ? a.team : c.employees.filter((x) => x.manager === id).map((x) => x.id);
         const others = c.employees.map((x) => (x.id === id || (x.manager === id) === team.includes(x.id) ? x : { ...x, manager: team.includes(x.id) ? id : undefined }));
-        this.arrange(c, { ...c, employees: others.some((x) => x.id === id) ? others.map((x) => (x.id === id ? saved : x)) : [...others, saved] }, a.takes);
+        const after = { ...c, employees: others.some((x) => x.id === id) ? others.map((x) => (x.id === id ? saved : x)) : [...others, saved] };
+        this.change(c, after, a.stop, () => this.arrange(c, after, a.takes));
         return id;
       }
       case "move": {
         need(c.employees.some((x) => x.id === a.id) && (a.boss === "you" || c.employees.some((x) => x.id === a.boss)), "This employee doesn't exist.");
         need(canMove(c, a.id, a.boss), "They can't report to this person.");
-        return this.arrange(c, moveUnder(c, a.id, a.boss), a.takes);
+        const after = moveUnder(c, a.id, a.boss);
+        return this.change(c, after, a.stop, () => this.arrange(c, after, a.takes));
       }
       case "applyTeam": return this.applyTeam(a);
       case "removeEmployee": {
@@ -698,10 +718,12 @@ export class Office {
           throw new Refused(`${e.name} leads the team. Change the structure first.`);
         }
         // Their people move up to whoever they reported to.
-        for (const x of c.employees.filter((x) => x.manager === e.id)) this.folder.write(`employees/${x.id}.md`, writeCard({ ...x, manager: e.manager }));
-        c.runs.filter((r) => r.employee === e.id).forEach((r) => this.stop(r.id));
-        c.jobs.filter((j) => j.employee === e.id).forEach((j) => this.folder.remove(`jobs/${j.id}.json`));
-        return this.folder.remove(`employees/${e.id}.md`);
+        const employees = c.employees.filter((x) => x !== e).map((x) => (x.manager === e.id ? { ...x, manager: e.manager } : x));
+        return this.change(c, { ...c, employees }, a.stop, () => {
+          for (const x of employees) if (!c.employees.includes(x)) this.folder.write(`employees/${x.id}.md`, writeCard(x));
+          c.jobs.filter((j) => j.employee === e.id).forEach((j) => this.folder.remove(`jobs/${j.id}.json`));
+          this.folder.remove(`employees/${e.id}.md`);
+        });
       }
       case "saveJob": {
         const job = dated(cleanJob(a.job, c.employees), c.jobs.find((j) => j.id === a.job.id));
@@ -742,11 +764,13 @@ export class Office {
       case "removeJob": return this.folder.remove(`jobs/${need(c.jobs.find((j) => j.id === a.id), "This job doesn't exist.").id}.json`);
       case "saveCompany": {
         const { about, ...changes } = a.changes ?? {};
-        if (about !== undefined) this.folder.write("about.md", str(about) + "\n");
         const settings = cleanSettings({ ...c, ...changes }, c.employees);
-        this.folder.write("company.json", settings);
-        this.arrange(c, { ...c, structure: settings.structure, coordinator: settings.coordinator, director: settings.director }, a.takes);
-        return this.tick();
+        const after = { ...c, structure: settings.structure, coordinator: settings.coordinator, director: settings.director };
+        return this.change(c, after, a.stop, () => {
+          if (about !== undefined) this.folder.write("about.md", str(about) + "\n");
+          this.folder.write("company.json", settings);
+          this.arrange(c, after, a.takes);
+        });
       }
       default: throw new Refused("The app doesn't know this action.");
     }

@@ -523,6 +523,54 @@ test("people can change the team, but not break it", (t) => {
   assert.throws(() => o.do({ type: "saveCompany", changes: { structure: "director" } }), /director/);
 });
 
+test("a change to the team never stops anyone's work without a yes, and then stops only what it touches", async (t) => {
+  const hang = ({ signal }: Ask) => new Promise<object>((_, no) => signal!.addEventListener("abort", () => no(new Error("Stopped"))));
+  let free = () => {};
+  const bia = new Promise<void>((yes) => { free = yes; });
+  const { o, run, asks } = office(t, async (ask) => {
+    if (/Your name is Bia/.test(ask.system)) { await bia; return { work: "Post" }; }
+    if (/Your name is Ernesto/.test(ask.system)) return /Everyone you asked has finished/.test(ask.prompt) ? { work: "All of it" } : { work: "Split", handoffs: [{ job: "daily-matches", request: "Find" }, { job: "write-post", request: "Write" }] };
+    return hang(ask);
+  });
+  const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(ok()); };
+  const top = o.do({ type: "run", job: "plan-the-day" });
+  const teo = o.do({ type: "run", job: "answer-player", request: "Hi" });
+  const of = (e: string) => o.company().runs.find((r) => r.employee === e)!;
+  await until(() => of("nina")?.status === "working" && of("bia")?.status === "working");
+  // Other words for how somebody works count from their next job on, and stop nothing.
+  o.do({ type: "saveEmployee", employee: { ...o.company().employees.find((e) => e.id === "nina")!, role: "Scout" } });
+  assert.equal(of("nina").status, "working");
+  const refused = (go: () => unknown) => { try { go(); } catch (e) { return (e as { stops?: string[] }).stops?.sort(); } assert.fail("it didn't ask"); };
+  assert.deepEqual(refused(() => o.do({ type: "saveCompany", changes: { structure: "direct" } })), [of("nina").id, of("bia").id, teo].sort());
+  assert.equal(o.company().structure, "coordinator", "nothing changes before the yes");
+  const stops = refused(() => o.do({ type: "removeEmployee", id: "nina" }));
+  assert.deepEqual(stops, [of("nina").id]);
+  assert.deepEqual(refused(() => o.do({ type: "removeEmployee", id: "nina", stop: ["something else"] })), stops, "a yes counts only for the work the person saw");
+  o.do({ type: "removeEmployee", id: "nina", stop: stops });
+  assert.deepEqual([of("nina").status, of("bia").status, run(teo).status, o.company().employees.some((e) => e.id === "nina")], ["stopped", "working", "working", false]);
+  // The coordinator still puts together what the others bring.
+  free();
+  await until(() => o.company().runs.some((r) => r.trigger.wrapUp && r.draft === "All of it" && r.status !== "working"));
+  assert.match(asks.at(-1)!.prompt, /Post/);
+  assert.equal(o.company().runs.find((r) => r.trigger.wrapUp)!.trigger.run, top);
+  o.do({ type: "stop", run: teo });
+  await o.quiet();
+});
+
+test("when a manager leaves, nobody goes on working for them", async (t) => {
+  const { o } = office(t, async (ask) => (/Your name is Bia/.test(ask.system) ? { work: "Split", handoffs: [{ job: "daily-matches", request: "Find" }] } : new Promise<object>((_, no) => ask.signal!.addEventListener("abort", () => no(new Error("Stopped"))))));
+  o.do({ type: "move", id: "nina", boss: "bia", takes: { bia: "teo" } });
+  o.do({ type: "run", job: planOf(o.company(), "bia")!.id, request: "Something" });
+  const nina = () => o.company().runs.find((r) => r.employee === "nina");
+  for (let i = 0; i < 400 && nina()?.status !== "working"; i++) await new Promise((r) => setTimeout(r, 5));
+  assert.throws(() => o.do({ type: "removeEmployee", id: "bia" }), /is working/);
+  o.do({ type: "removeEmployee", id: "bia", stop: [nina()!.id] });
+  await o.quiet();
+  assert.equal(nina()!.status, "stopped");
+  assert.equal(bosses(o.company()).nina, "ernesto");
+  assert.ok(!o.company().runs.some((r) => ["next", "working"].includes(r.status)));
+});
+
 test("a job that reads the database gets only what is open, and never the web", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
   cpSync("test/companies/stoccer", dir, { recursive: true });

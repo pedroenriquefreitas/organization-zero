@@ -1,7 +1,7 @@
 // What happens when somebody becomes a manager, or stops being one.
 import { useEffect, useRef, useState } from "react";
-import { handOver, leaders, reports, type Group } from "../../shared/model.ts";
-import { Dialog, Field } from "./parts.tsx";
+import { atWork, handOver, leaders, reports, type Company, type Group } from "../../shared/model.ts";
+import { Dialog, Face, Field, nameOf } from "./parts.tsx";
 
 /** Who takes the jobs of each new manager. */
 export type Takes = Record<string, string>;
@@ -48,6 +48,27 @@ export function NobodyToManage({ team, onEmployee }: { team: Group; onEmployee: 
     <Dialog title={`${e.name} has nobody to manage`} onClose={close}>
       <p>The last person on {e.name}’s team is gone. Do you want to make {e.name} an employee again? Then you can give {e.name} jobs.</p>
       <div className="row"><button className="btn main" onClick={() => { close(); onEmployee(e.id); }}>Make {e.name} an employee</button><button className="btn" onClick={close}>Keep as a manager</button></div>
+    </Dialog>
+  );
+}
+
+/** Before a change that would stop somebody's work: who that is, and what stops. */
+export function StopFirst({ c, now, stops, onAnswer }: { c: Company; now: Date; stops: string[]; onAnswer: (yes: boolean) => void }) {
+  // What gets finished while the person reads this goes off the list.
+  const runs = c.runs.filter((r) => stops.includes(r.id) && ["next", "working", "waiting"].includes(r.status));
+  const plan = c.plans.find((p) => stops.includes(p.id) && p.status === "working");
+  const people = [...new Set([...(plan ? [plan.by] : []), ...runs.map(atWork)])];
+  const minutes = (iso: string) => Math.max(1, Math.round((+now - +new Date(iso)) / 60_000));
+  const names = new Intl.ListFormat("en").format(people.map((id) => nameOf(c, id)));
+  const row = (key: string, id: string, title: string, text: string) => <li key={key}><Face e={c.employees.find((e) => e.id === id)} size={32} /><span><b>{title}</b><small>{nameOf(c, id)}, {text}</small></span></li>;
+  return (
+    <Dialog title={!people.length ? "Everyone is done now" : `Stop the work of ${people.length > 3 ? `${people.length} people` : names}?`} onClose={() => onAnswer(false)}>
+      {people.length ? <>
+        <p>This change to the team touches work that isn’t finished. If you go on, this stops:</p>
+        <ul className="stops">{plan && row(plan.id, plan.by, "Writing the plan", "working now")}{runs.map((r) => row(r.id, atWork(r), r.title, r.status === "working" ? `working for ${minutes(r.startedAt ?? r.createdAt)} min` : r.status === "next" ? "waiting in line" : "waiting for you"))}</ul>
+        <p className="soft">What it cost so far is spent. The steps they took stay on the board.</p>
+      </> : <p>The work finished while you were reading this, so nothing stops anymore.</p>}
+      <div className="row"><button className="btn main" onClick={() => onAnswer(true)}>{people.length ? "Stop it and change the team" : "Change the team"}</button><button className="btn" onClick={() => onAnswer(false)}>{people.length ? "Let them finish" : "Cancel"}</button></div>
     </Dialog>
   );
 }

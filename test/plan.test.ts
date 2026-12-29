@@ -4,7 +4,8 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { inbox, spentToday, toRead } from "../shared/model.ts";
+import { askerOf, inbox, spentToday, toRead, wayDown } from "../shared/model.ts";
+import { logOf } from "../shared/log.ts";
 import { lineState, progress } from "../shared/plan.ts";
 import { AgentError, answerSchema, lastLookSchema, type Ask } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
@@ -141,6 +142,23 @@ test("a plan from before v0.26 still works, with its single line to wait for", a
   assert.equal(states()[1], "later");
   await o.quiet();
   assert.deepEqual(states(), ["done", "done"]);
+});
+
+test("work from a plan comes from whoever wrote it, down the org chart, and not from the person", async (t) => {
+  const { o, plan, jobs } = office(t, () => ({ lines: [line("1")] }));
+  o.do({ type: "move", id: "nina", boss: "bia", takes: { bia: "teo" } });
+  o.do({ type: "plan", goal: "Week" });
+  await o.quiet();
+  o.do({ type: "planApprove", plan: plan().id });
+  await o.quiet();
+  const c = o.company(), run = c.runs.find((r) => r.trigger.line === "1")!;
+  assert.equal(askerOf(c, run), "ernesto");
+  assert.deepEqual(wayDown(c, askerOf(c, run), run.employee), [["ernesto", "bia"], ["bia", "nina"]]);
+  assert.deepEqual(wayDown(c, "teo", "nina"), [["teo", "nina"]]);
+  assert.match(jobs[0].prompt, /Ernesto asked you, as part of a plan the person said yes to:\nBrief 1/);
+  const log = logOf(c);
+  assert.ok(log.some((l) => l.who === "ernesto" && l.text === "Asked Nina, on Bia's team: Line 1"));
+  assert.ok(!log.some((l) => l.who === "you" && /Asked Nina/.test(l.text)));
 });
 
 test("stopping, dropping and running out of money", async (t) => {

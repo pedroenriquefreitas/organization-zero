@@ -1,6 +1,6 @@
 // What waits for the person, and what is there to read. Each piece of work is its own item.
 import { useState } from "react";
-import { askedFor, forColleague, headline, inbox, isResult, partsOf, type Company, type Rule, type Run } from "../../shared/model.ts";
+import { askedFor, askerOf, forColleague, headline, inbox, isResult, needs, partsOf, type Company, type Rule, type Run } from "../../shared/model.ts";
 import { useOffice } from "./api.ts";
 import { RuleEditor } from "./editors.tsx";
 import { Icon, nameOf, team, Text, when, Who } from "./parts.tsx";
@@ -90,12 +90,19 @@ function About({ run }: { run: Run }) {
   return <p className="soft">By {nameOf(c, run.employee)}{others.length > 0 && `, with ${list(others)}`}, {when(c, run.finishedAt ?? run.waiting?.at ?? run.createdAt)}. <button className="link" onClick={() => open(`work/${run.id}`)}>See how it was done</button></p>;
 }
 
+/** Where work goes that isn't for the person: back to who asked, or on to the next part of the plan. */
+function goesTo(c: Company, run: Run) {
+  const { plan, line, employee } = askedFor(c, run).trigger;
+  if (!plan) return `It goes back to ${nameOf(c, employee)}, who finishes the work with it.`;
+  const next = (c.plans.find((p) => p.id === plan)?.lines ?? []).filter((l) => !l.removed && needs(l).includes(line!)).map((l) => nameOf(c, l.employee));
+  return `It goes on to ${new Intl.ListFormat("en").format([...new Set(next)])}, for the next part of the plan.`;
+}
 /** Who wanted this, and in which words. */
 function Asked({ run }: { run: Run }) {
   const { c } = useOffice();
   const mine = askedFor(c, run), { trigger, request, title } = mine;
   const name = nameOf(c, mine.employee);
-  return <div><dt>{trigger.by === "schedule" ? "Why now" : trigger.plan ? "From your plan" : trigger.by === "you" ? `You asked ${name}` : `${nameOf(c, trigger.employee)} asked ${name}`}</dt>
+  return <div><dt>{trigger.by === "schedule" ? "Why now" : trigger.plan ? `${nameOf(c, askerOf(c, mine))} asked ${name}, from the plan` : trigger.by === "you" ? `You asked ${name}` : `${nameOf(c, trigger.employee)} asked ${name}`}</dt>
     <dd>{trigger.by === "schedule" ? `It’s the routine “${title}”.` : request && request !== title ? <Long text={request} /> : title}</dd></div>;
 }
 function Long({ text }: { text: string }) {
@@ -121,7 +128,7 @@ function NeedsYou({ run, onDone }: { run: Run; onDone: (did: string) => void }) 
       <dl className="ask">
         <Asked run={run} />
         {kind === "review" && <><div><dt>What you approve</dt><dd>The text below, {madeBy(c, run)}. <button className="link" onClick={() => open(`work/${run.id}`)}>See how it was done</button></dd></div>
-          <div><dt>After your yes</dt><dd>{forColleague(c, run) ? `It goes back to ${nameOf(c, askedFor(c, run).trigger.employee)}, who finishes the work with it.` : "It’s marked as finished, and you can copy it or email it to yourself."} The app doesn’t post it or send it to anyone.</dd></div></>}
+          <div><dt>After your yes</dt><dd>{forColleague(c, run) ? goesTo(c, run) : "It’s marked as finished, and you can copy it or email it to yourself."} The app doesn’t post it or send it to anyone.</dd></div></>}
         {kind === "check" && <div><dt>After your yes</dt><dd>{name} goes on from here and finishes the work.</dd></div>}
         {(kind === "prepare" || kind === "human") && <div><dt>What to do</dt><dd>You do the final part yourself. Then add your text, or say what you did.</dd></div>}
       </dl>

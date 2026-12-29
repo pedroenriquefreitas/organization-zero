@@ -262,7 +262,7 @@ export function createApp(o: Options) {
     } catch (e) {
       if (!(e instanceof Refused)) console.error(e);
       // A refusal is a normal answer with one plain sentence. The browser would show any other code to the person as a failure.
-      send(e instanceof Refused ? 200 : 500, { error: e instanceof Error ? e.message : "Something went wrong.", ...(e instanceof Refused && e.trouble ? { trouble: e.trouble } : {}) });
+      send(e instanceof Refused ? 200 : 500, { error: e instanceof Error ? e.message : "Something went wrong.", ...(e instanceof Refused && e.trouble ? { trouble: e.trouble } : {}), ...(e instanceof Refused && e.stops ? { stops: e.stops } : {}) });
     }
   });
   server.on("close", () => clearInterval(timer));

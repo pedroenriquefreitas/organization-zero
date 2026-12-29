@@ -439,6 +439,31 @@ export function rootOf(c: Company, run: Run): Run {
   }
   return top;
 }
+/** Who gave this work: for a part of a plan, whoever wrote the plan. The person only said yes to it. */
+export const askerOf = (c: Pick<Company, "plans">, run: Run): string => (run.trigger.plan && c.plans.find((p) => p.id === run.trigger.plan)?.by) || run.trigger.employee || "you";
+/** The way down the org chart from one person to somebody below them, line by line. */
+export function wayDown(c: Chart, from: string, to: string): [string, string][] {
+  const up = bosses(c), way: [string, string][] = [];
+  for (let id = to; id !== from; id = up[id]) {
+    if (!up[id] || up[id] === "you" && from !== "you" || way.length > 20) return [[from, to]];
+    way.unshift([up[id], id]);
+  }
+  return way;
+}
+/** What can't go on when the team changes like this: the work of everyone who moves, leaves, or starts or stops leading, and what others do for them. */
+export function stopsWith(c: Company, after: Group): { people: string[]; runs: Run[]; plans: Plan[] } {
+  const was = bosses(c), is = bosses(after), led = leaders(c), leads = leaders(after);
+  const ids = c.employees.map((e) => e.id);
+  const left = ids.filter((id) => !after.employees.some((e) => e.id === id));
+  // Results for them would have nowhere to go.
+  const lost = ids.filter((id) => left.includes(id) || (led.includes(id) && !leads.includes(id)));
+  const people = ids.filter((id) => lost.includes(id) || was[id] !== is[id] || led.includes(id) !== leads.includes(id));
+  const askers = (r: Run) => { const all: string[] = []; for (let up: Run | undefined = r, n = 0; up && n < 20; n++) { if (up !== r) all.push(up.employee); up = up.trigger.run ? c.runs.find((x) => x.id === up!.trigger.run) : undefined; } return all; };
+  // What is ready and only waits for the person stays, unless there is nobody left to go on with it.
+  const runs = !people.length ? [] : c.runs.filter((r) => (r.status === "waiting" ? left.includes(r.employee) || askers(r).some((id) => lost.includes(id))
+    : ["next", "working"].includes(r.status) && [r.employee, atWork(r), ...askers(r)].some((id) => people.includes(id))));
+  return { people, runs, plans: c.plans.filter((p) => p.status === "working" && people.includes(p.by)) };
+}
 /** The work someone was asked for, also when this run is about checking what their team brought. */
 export function askedFor(c: Company, run: Run): Run {
   const up = run.trigger.wrapUp && c.runs.find((r) => r.id === run.trigger.run);

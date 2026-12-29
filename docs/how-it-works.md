@@ -22,6 +22,7 @@ Every part of Organization Zero in detail, and the limits that protect you. For 
 - **Database.** Connect a MongoDB database under Connections, and choose which collections and fields employees can see. A job that reads it answers with your own numbers, and the audit keeps every question it asked.
 - **Routines.** A job can start by itself on the days and time you choose, while the app is open. The Routines page shows the next seven days and what comes next. Skip a single time, or delete the routine: the job stays, and the routine can come back for 20 days. If the app was closed or the computer asleep, a routine still starts within 10 minutes of its time. After that it counts as missed.
 - **Stop.** While anything runs, a Stop button sits at the bottom right, for one piece of work or all of it. The AI ends at once, what it found stays, and the cost so far is an estimate.
+- **Changes while people work.** Moving or removing somebody who is working asks you first, and shows exactly what would stop. Other changes, such as a new role or text, count from their next job on.
 - **Delete a company.** At the end of Settings, in the danger zone. You type the company's name, its running work stops, and its folder, keys and database address are deleted, without a copy. Only your own backups can still have it.
 - **Email me this.** Every report can go to your own address, from an inbox you connected or through your own email app. Only you can press the button, and it can't go to anyone else.
 

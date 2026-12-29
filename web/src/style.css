@@ -463,6 +463,8 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .labels { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 16px; } .labels > span { font-weight: 600; } .labels small { color: var(--soft); font-size: 14px; } .labels .link { font-size: inherit; color: inherit; }
 @media (max-width: 760px) { .ask > div { grid-template-columns: minmax(0, 1fr); } }
 
+.stops { list-style: none; max-height: 40vh; overflow-y: auto; border-block: 1px solid var(--line); } .stops li { display: flex; align-items: center; gap: 12px; padding: 11px 0; } .stops li + li { border-top: 1px solid var(--line); } .stops .face { flex: none; } .stops li > span { display: grid; } .stops b { font-weight: 600; } .stops small { color: var(--soft); }
+
 /* the plan */
 .planspace { display: grid; gap: 14px; margin-bottom: 30px; }
 .newplan { display: grid; gap: 14px; max-width: 900px; } .newplan .tools small { flex: 1 1 200px; }

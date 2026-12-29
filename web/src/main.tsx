@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { aiFor, inbox, spentToday, toRead, type Company } from "../../shared/model.ts";
 import { call, OfficeContext, useAbout, useCompany, useNow, type Home, type Office } from "./api.ts";
 import { AboutButton } from "./editors.tsx";
+import { StopFirst } from "./managers.tsx";
 import { Picker } from "./picker.tsx";
 import { Dialog, usd } from "./parts.tsx";
 import { RunView } from "./run.tsx";
@@ -58,8 +59,17 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
   const now = useNow();
   const [problem, setProblem] = useState("");
   const open = useCallback((v: string) => { location.hash = `${id}/${v}`; }, [id]);
+  const [asking, setAsking] = useState<{ stops: string[]; answer: (yes: boolean) => void }>();
   const act: Office["act"] = useCallback(async (action) => {
-    try { const r = await call(`companies/${id}/do`, action); setProblem(""); await load(); return r; } catch (e) { setProblem((e as Error).message); }
+    try { const r = await call(`companies/${id}/do`, action); setProblem(""); await load(); return r; } catch (e) {
+      const { stops, message } = e as Error & { stops?: string[] };
+      if (!stops) return void setProblem(message);
+      // The change would stop someone's work, so the person decides about that first.
+      await load();
+      const yes = await new Promise<boolean>((answer) => setAsking({ stops, answer }));
+      setAsking(undefined);
+      return yes ? act({ ...action, stop: [...(action.stop as string[] ?? []), ...stops] }) : undefined;
+    }
   }, [id, load]);
   useEffect(() => { if (company) document.title = `${inbox(company).length ? `(${inbox(company).length}) ` : ""}${company.name}`; }, [company]);
   const office = useMemo(() => company && ({ c: company, now, connected: home.connected, act, open }), [company, now, home.connected, act, open]);
@@ -82,6 +92,7 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
       <Shell office={office} view={view} item={item} id={id} practice={home.practice} onKey={reload}
         left={<Picker home={home} id={id} name={company!.name} onPick={(x) => { location.hash = x; reload(); }} />} unread={unread}
         right={<><AboutHere /><button className="link" aria-current={view === "settings" ? "page" : undefined} onClick={() => open("settings")}>Settings</button></>} />
+      {asking && <StopFirst key={asking.stops.join()} c={company!} now={now} stops={asking.stops} onAnswer={asking.answer} />}
       <Dock>{alert}</Dock>
     </>
   );

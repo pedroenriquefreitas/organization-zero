@@ -1,6 +1,6 @@
 // The screens of a company.
 import { useEffect, useRef, useState } from "react";
-import { atWork, costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, toRead, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost } from "../../shared/model.ts";
+import { askerOf, atWork, costOf, FORUM_READ, handOver, inbox, leaders, links, moveUnder, overLimit, planOf, reports, ruleFrom, rulesFor, toRead, type Ai, type Employee, type Job, type Rule, type Run, type Structure, usualCost, wayDown } from "../../shared/model.ts";
 import { useAbout, call, useOffice } from "./api.ts";
 import { Kind, OrgChart, STRUCTURES } from "./chart.tsx";
 import { missing, toolName } from "../../shared/connections.ts";
@@ -80,7 +80,9 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
   const ready = [...new Set(toRead(c).map((r) => r.employee))];
   const recent = (iso?: string) => !!iso && +now - +new Date(iso) < 12000 && +now >= +new Date(iso);
   const moving = [
-    ...c.runs.filter((r) => r.kind === "job" && r.trigger.by !== "schedule" && (r.status === "working" || recent(r.createdAt))).map((r): [string, string] => (r.checking ? [r.employee, r.checking] : r.redo && r.review?.asked && r.status === "working" ? [r.review.by, r.employee] : [r.trigger.employee ?? "you", r.employee])),
+    ...c.runs.filter((r) => r.kind === "job" && r.trigger.by !== "schedule" && (r.status === "working" || recent(r.createdAt))).flatMap((r): [string, string][] => (r.checking ? [[r.employee, r.checking]] : r.redo && r.review?.asked && r.status === "working" ? [[r.review.by, r.employee]]
+      // Work from the plan comes from whoever wrote it, down the lines of the chart.
+      : r.trigger.plan ? wayDown(c, askerOf(c, r), r.employee) : [[r.trigger.employee ?? "you", r.employee]])),
     ...c.runs.filter((r) => recent(r.waiting?.at)).map((r): [string, string] => [r.employee, "you"]),
   ].filter(([a, b], i, all) => all.findIndex(([x, y]) => x === a && y === b) === i);
   const e = c.employees.find((x) => x.id === chosen) ?? c.employees[0];
@@ -105,7 +107,7 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
           <button className="icon plain" title={`How the team works together: ${STRUCTURES.find(([s]) => s === c.structure)?.[1]}`} aria-label="Change how the team works together" onClick={() => setEdit({ structure: true })}><Icon name="chart" /></button>
           <button className="btn small" onClick={() => setEdit({ build: true })}><Icon name="person" /> Grow the team</button>
         </div>
-        <OrgChart team={c} chosen={e?.id} onChoose={choose} onMove={move} onYou={() => open("inbox")} needsYou={waiting} news={toRead(c).length} working={working} moving={moving} ready={ready} arriving={arrived.map((r) => [r.id, r.employee])} />
+        <OrgChart team={c} chosen={e?.id} onChoose={choose} onMove={move} onYou={() => open("inbox")} needsYou={waiting} news={toRead(c).length} working={working} moving={moving} ready={ready} arriving={arrived.map((r) => [r.id, r.review?.by ?? r.employee])} />
         {c.employees.length > 1 && <p className="soft tip">Drag someone onto a colleague to change who they report to.</p>}
         {stuck.length > 0 && <div className="first"><span><b>{waitingJobs === 1 ? "One job waits" : `${waitingJobs} jobs wait`} for a connection.</b> {new Intl.ListFormat("en").format(stuck.map((w) => toolName(c, w.id)))}.</span><button className="btn main" onClick={() => open("connections")}>Connect</button></div>}
         {!c.runs.length && first && !stuck.length && <div className="first"><span><b>Your team is ready.</b> {leaders(c).includes(first.employee) ? `${nameOf(c, first.employee)} can plan the first week with you.` : `Start with ${nameOf(c, first.employee)}: ${first.title.toLowerCase()}.`}</span><StartButton job={first} /></div>}
