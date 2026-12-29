@@ -94,6 +94,8 @@ export type Run = {
   checking?: string;
   /** What the coordinator said about work the person asked an employee for directly. */
   review?: { by: string; at: string; /** What it asked the employee for. */ asked?: string; /** The employee delivered a new version. */ answered?: boolean; /** The coordinator improved the text. */ edited?: boolean; /** A word for the person. */ note?: string };
+  /** The facts that matter most in the end of a plan, looked up once more at their source. */
+  facts?: { claim: string; url?: string; is: "right" | "corrected" | "open"; note?: string }[];
   /** Finished without needing a yes, and the person has not opened it yet. */
   unread?: boolean;
   /** How deep the employee chose to go. */
@@ -133,7 +135,7 @@ export type Plan = {
   /** What the whole team works toward, sharper than the goal, and what the result must have to be worth it. Plans from before v0.30 have neither. */
   aim?: string; good?: string[];
   /** What only the person knows, asked before anyone starts. Without an answer, the team goes on with what it assumes. */
-  questions?: { ask: string; assume: string; answer?: string }[];
+  questions?: { ask: string; assume: string; answer?: string }[]; /** What else they said right before their yes. */ extra?: string;
   /** ready: it waits for the person's yes. */
   status: "working" | "ready" | "approved" | "dropped";
   talk: { by: "you" | "employee"; at: string; text: string }[]; costs: { at: string; usd: number }[]; /** Written on the person's ChatGPT plan. */ onPlan?: boolean;

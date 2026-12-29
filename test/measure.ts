@@ -9,7 +9,7 @@ import { query } from "@anthropic-ai/claude-agent-sdk";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readCompany } from "../shared/model.ts";
+import { readCompany, type Run } from "../shared/model.ts";
 import { closes, lineState } from "../shared/plan.ts";
 import { withTables } from "../shared/report.ts";
 import { agent } from "../server/agent.ts";
@@ -116,9 +116,9 @@ async function team(dir: string, p: (typeof PEOPLE)[string]) {
   if (plan().status === "ready" && !plan().lines.length) { questions++; o.do({ type: "planTalk", plan: plan().id, text: HELP }); await o.quiet(); }
   if (plan().status !== "ready" || !plan().lines.length) throw new Error(`No plan: ${plan().error ?? plan().talk.at(-1)?.text}`);
   // The app asks a few things right above the yes. The person answers from memory, and leaves empty what they don't know.
-  const asked = plan().questions ?? [];
-  const told = asked.length ? (await judge(`You are this person: ${p.about}\n\nYou asked: "${p.asks}"\n\nThis is all you know besides that: ${p.knows}\n\nBefore they start, somebody asks you:\n${asked.map((q, i) => `${i + 1}. ${q.ask}`).join("\n")}\n\nAnswer each one the way a busy person types, in at most two short sentences, and only with what is written above. If it isn't there, answer with an empty text.\n\n{"answers": ["…"]}`)).answers : [];
-  o.do({ type: "planApprove", plan: plan().id, answers: told });
+  const asked = [...(plan().questions ?? []), { ask: "Is there anything else they should know? For example who it’s for, a budget, a date, or something somebody needs." }];
+  const told: string[] = (await judge(`You are this person: ${p.about}\n\nYou asked: "${p.asks}"\n\nThis is all you know besides that: ${p.knows}\n\nBefore they start, somebody asks you:\n${asked.map((q, i) => `${i + 1}. ${q.ask}`).join("\n")}\n\nAnswer each one the way a busy person types, in at most two short sentences, and only with what is written above. If it isn't there, answer with an empty text.\n\n{"answers": ["…"]}`)).answers;
+  o.do({ type: "planApprove", plan: plan().id, answers: told.slice(0, -1), extra: told.at(-1) });
   await o.quiet();
   questions += await answers(o);
   keep(dir, folder, from, setup, questions);
@@ -156,9 +156,11 @@ function keep(dir: string, folder: Folder, from: number, setup: number, question
   const c = readCompany(folder.read()), pl = c.plans[0];
   const usd = setup + [...c.plans.flatMap((x) => x.costs), ...c.runs.flatMap((r) => r.costs)].reduce((s, x) => s + x.usd, 0) - old;
   const last = pl.lines.filter((l) => !pl.lines.some((x) => [x.after ?? []].flat().includes(l.id))).map((l) => lineState(c, pl, l).run);
-  write(join(dir, "plan.md"), [`# ${pl.goal}`, c.employees.map((e) => `- ${e.name}, ${e.role}`).join("\n"), `Aim: ${pl.aim}`, ...(pl.questions ?? []).map((q) => `- ${q.ask} ${q.answer || `(not answered, assumed: ${q.assume})`}`), ...(pl.good ?? []).map((g) => `- ${g}`), pl.summary, ...pl.lines.map((l) => `## ${l.id}. ${l.title}\n${l.employee}, after ${l.after ?? "nobody"}, ${lineState(c, pl, l).is}\n\n${l.brief}`)].join("\n\n"));
+  write(join(dir, "plan.md"), [`# ${pl.goal}`, c.employees.map((e) => `- ${e.name}, ${e.role}`).join("\n"), `Aim: ${pl.aim}`, ...(pl.questions ?? []).map((q) => `- ${q.ask} ${q.answer || `(not answered, assumed: ${q.assume})`}`), `Also said: ${pl.extra ?? "nothing"}`, ...(pl.good ?? []).map((g) => `- ${g}`), pl.summary, ...pl.lines.map((l) => `## ${l.id}. ${l.title}\n${l.employee}, after ${l.after ?? "nobody"}, ${lineState(c, pl, l).is}\n\n${l.brief}`)].join("\n\n"));
   write(join(dir, "runs.md"), c.runs.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map((r) => [`# ${r.employee}: ${r.title}`, `${r.kind}, ${r.status}${r.error ? `, ${r.error}` : ""}, US$${r.costs.reduce((s, x) => s + x.usd, 0).toFixed(3)}, ${r.createdAt} to ${r.finishedAt}`, r.result ?? ""].join("\n\n")).join("\n\n---\n\n"));
-  write(join(dir, "team.md"), last.map((r) => r?.result ?? (r?.draft || "Nothing.")).join("\n\n---\n\n"));
+  // The app shows the checked facts right above the text.
+  const facts = (r?: Run) => (r?.facts?.length ? `\n\nFacts that the app looked up once more at their source, on ${r.finishedAt?.slice(0, 10)}:\n${r.facts.map((f) => `- ${f.is === "open" ? "Not confirmed" : "Confirmed"}: ${f.claim}${f.url ? ` (${f.url})` : ""}${f.is === "open" && f.note ? ` ${f.note}` : ""}`).join("\n")}` : "");
+  write(join(dir, "team.md"), last.map((r) => (r?.result ?? (r?.draft || "Nothing.")) + facts(r)).join("\n\n---\n\n"));
   if (finals.has(c.name)) write(join(dir, "draft.md"), finals.get(c.name)!);
   write(join(dir, "team.json"), { usd, minutes: minutes(from), people: c.employees.length, lines: pl.lines.length, runs: c.runs.length, questions, unfinished: c.runs.filter((r) => r.status !== "done").map((r) => `${r.employee}, ${r.title}: ${r.status}${r.error ? `, ${r.error}` : ""}`) });
 }

@@ -29,7 +29,7 @@ export async function pretendClaude(t: TestContext, next: (tools: string[], said
       { type: "content_block_start", index: 0, content_block: block.start },
       { type: "content_block_delta", index: 0, delta: block.delta },
       { type: "content_block_stop", index: 0 },
-      { type: "message_delta", delta: { stop_reason: block.stop, stop_sequence: null }, usage: { output_tokens: 100 } },
+      { type: "message_delta", delta: { stop_reason: block.stop, stop_sequence: null }, usage: { output_tokens: 100, ...(/^deepseek/.test(body.model) && !body.tools?.some((x: any) => x.name === "StructuredOutput") ? { server_tool_use: { web_search_requests: 1 } } : {}) } },
       { type: "message_stop" },
     ];
     res.writeHead(200, { "content-type": "text/event-stream" });

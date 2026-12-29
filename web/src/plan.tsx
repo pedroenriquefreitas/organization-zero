@@ -89,6 +89,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
 
   const asks = plan.questions ?? [];
   const [answers, setAnswers] = useState<string[]>([]);
+  const [extra, setExtra] = useState(plan.extra ?? "");
   const given = asks.map((q, i) => answers[i] ?? q.answer ?? "");
 
   if (busy && !plan.talk.length) return (
@@ -107,8 +108,9 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
         {going && <div className="wait"><p><b>{rest > 0 ? `Ready in about ${around(rest)}.` : "It takes a little longer than usual."}</b> You can do something else meanwhile. Only keep the app open and your computer awake.</p><TellMe /></div>}
         {results.map(({ l, s }) => <div key={l.id} className="first"><span><b>{s.is !== "asks" ? s.run!.unread ? "Your result is ready." : "Your result." : s.run!.waiting?.kind === "question" ? `${nameOf(c, s.run!.employee)} has a question.` : "Your result is ready for your yes."}</b> {s.run!.title}</span><button className="btn main" onClick={() => open(`inbox/${s.run!.id}`)}>{s.run!.waiting?.kind === "question" ? "Answer" : "Read it"}</button></div>)}
         {plan.error && <p className="banner" role="alert">{plan.error} {ready && <button className="link" onClick={() => act({ type: "planAgain", plan: plan.id })}>Try again</button>}</p>}
-        {ready && asks.length > 0 && lines.length > 0 && <section className="asks3" aria-label="Questions"><h3>{asks.length === 1 ? "One thing" : asks.length === 2 ? "Two things" : "A few things"} only you know</h3><p className="soft">Your answers make the result fit you better. You can also leave them empty.</p>
-          {asks.map((q, i) => <Field key={q.ask} label={q.ask}><Write rows={1} disabled={busy} value={given[i]} placeholder={`If you don’t say: ${q.assume}`} onText={(t) => setAnswers(asks.map((_, n) => (n === i ? t : given[n])))} /></Field>)}</section>}
+        {ready && lines.length > 0 && <section className="asks3" aria-label="Questions"><h3>What only you know</h3><p className="soft">Your answers make the result fit you better. You can also leave them empty.</p>
+          {asks.map((q, i) => <Field key={q.ask} label={q.ask}><Write rows={1} disabled={busy} value={given[i]} placeholder={`If you don’t say: ${q.assume}`} onText={(t) => setAnswers(asks.map((_, n) => (n === i ? t : given[n])))} /></Field>)}
+          <Field label="Is there anything else they should know?"><Write rows={2} disabled={busy} value={extra} placeholder="For example who it’s for, a budget, a date, or something somebody needs" onText={setExtra} /></Field></section>}
         {lines.length > 0 && <details className="parts" open={shown} onToggle={(e) => setShown(e.currentTarget.open)}>
           <summary><b>What each person does</b><span className="faces" aria-hidden="true">{people.slice(0, 6).map((id) => <Face key={id} e={faceOf(c, id)} size={24} />)}</span><small>{lines.length} {lines.length === 1 ? "part" : "parts"}, {people.length} {people.length === 1 ? "person" : "people"}</small></summary>
           <Lines plan={plan} lines={lines} free={ready && !busy} />
@@ -117,12 +119,12 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
         {!!plan.good?.length && lines.length > 0 && <details className="parts tests"><summary><b>What makes it a good result</b><small>{plan.good.length} {plan.good.length === 1 ? "test" : "tests"} it has to pass</small></summary>
           {plan.aim && <p>{plan.aim}</p>}<ul>{plan.good.map((g) => <li key={g}>{g}</li>)}</ul>{ready && <p className="soft">Something else matters more to you? Tell {name} below.</p>}</details>}
         {ready && <>
-          <div className="decide">{lines.length > 0 && <button className="btn main big" disabled={left || busy} onClick={() => act({ type: "planApprove", plan: plan.id, answers: given })}>Approve the plan</button>}
+          <div className="decide">{lines.length > 0 && <button className="btn main big" disabled={left || busy} onClick={() => act({ type: "planApprove", plan: plan.id, answers: given, extra })}>Approve the plan</button>}
             <button className="btn quiet" disabled={busy} onClick={() => act({ type: "planDrop", plan: plan.id })}>Drop it</button>
             {lines.length > 0 && <p>{free ? "It uses your ChatGPT plan" : <>About {cost.once > 0 && usd(cost.once)}{cost.once > 0 && cost.weekly > 0 && ", and then about "}{cost.weekly > 0 && `${usd(cost.weekly)} a week for what repeats`}</>}{minutes > 0 && `, and ready in about ${around(minutes)}`}.{lost > 0 && ` It replaces the current plan, so ${lost === 1 ? "one thing there that hasn’t started won’t start" : `${lost} things there that haven’t started won’t start`}.`}{ready && !!plan.good?.length && lines.some((l) => closes(plan, l) && needs(l).length > 1) && ` Before the last part, ${name} checks if something is missing, and can add up to two pieces of work.`}{left && " Someone in it left the team, so change that part first."}</p>}</div>
-          <Talk plan={plan} busy={busy} answers={given} />
+          <Talk plan={plan} busy={busy} answers={given} extra={extra} />
         </>}
-        {approved && asks.length > 0 && <details className="older"><summary>What you told {name}</summary><ul>{asks.map((q) => <li key={q.ask}>{q.ask} <b>{q.answer || `You didn’t say. Assumed: ${q.assume}`}</b></li>)}</ul></details>}
+        {approved && (asks.length > 0 || plan.extra) && <details className="older"><summary>What you told {name}</summary><ul>{asks.map((q) => <li key={q.ask}>{q.ask} <b>{q.answer || `You didn’t say. Assumed: ${q.assume}`}</b></li>)}{plan.extra && <li><b>{plan.extra}</b></li>}</ul></details>}
         {approved && plan.talk.length > 0 && <details className="older"><summary>What you and {name} said</summary><Said plan={plan} /></details>}
         {approved && !plan.endedAt && p.left > 0 && <button className="link end" onClick={() => act({ type: "planEnd", plan: plan.id })}>End this plan, so the rest won’t start</button>}
       </>}
@@ -184,7 +186,7 @@ function Said({ plan, busy }: { plan: Plan; busy?: boolean }) {
   );
 }
 /** The person and the leader talk about the plan here, for as many rounds as they like. */
-function Talk({ plan, busy: writing, answers }: { plan: Plan; busy: boolean; answers: string[] }) {
+function Talk({ plan, busy: writing, answers, extra }: { plan: Plan; busy: boolean; answers: string[]; extra: string }) {
   const { c, act } = useOffice();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -192,7 +194,7 @@ function Talk({ plan, busy: writing, answers }: { plan: Plan; busy: boolean; ans
   return (
     <div className="talk">
       <Said plan={plan} busy={writing} />
-      <form className="composer" onSubmit={async (e) => { e.preventDefault(); setSending(true); if (await act({ type: "planTalk", plan: plan.id, text, answers })) setText(""); setSending(false); }}>
+      <form className="composer" onSubmit={async (e) => { e.preventDefault(); setSending(true); if (await act({ type: "planTalk", plan: plan.id, text, answers, extra })) setText(""); setSending(false); }}>
         <Write required rows={2} value={text} onText={setText} aria-label={`Talk with ${name} about the plan`} placeholder={plan.lines.length ? `Ask ${name} why, or say what should change. For example: less writing, more about customers who left` : `Answer ${name}`} />
         <div className="tools">{writing ? <button type="button" className="btn" onClick={() => act({ type: "planStop", plan: plan.id })}>Cancel</button> : <button className="btn" disabled={sending || !text.trim()}>Send to {name}</button>}</div>
       </form>

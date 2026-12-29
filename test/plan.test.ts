@@ -8,7 +8,7 @@ import { askerOf, inbox, leaders, readCompany, spentToday, toRead, wayDown } fro
 import { logOf } from "../shared/log.ts";
 import { lineState, planMinutes, progress, teamBehind } from "../shared/plan.ts";
 import { chartOf, numberIn, unfounded, withTables } from "../shared/report.ts";
-import { AgentError, answerSchema, lastLookSchema, promptFor, type Ask } from "../server/agent.ts";
+import { AgentError, answerSchema, factsSchema, lastLookSchema, promptFor, type Ask } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
 import { cleanLines, gapsSchema, planPrompt, planSchema } from "../server/plan.ts";
 import { Folder } from "../server/folder.ts";
@@ -16,13 +16,14 @@ import { Folder } from "../server/folder.ts";
 const day = (n = 0) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const line = (id: string, over: object = {}) => ({ id, title: `Line ${id}`, employee: "nina", job: "daily-matches", brief: `Brief ${id}`, why: "Because", repeats: false, days: [], day: "", time: "", after: [], ...over });
 const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(ok()); };
-function office(t: TestContext, plans: (ask: Ask, n: number) => any, work: (ask: Ask) => any = () => ({})) {
+function office(t: TestContext, plans: (ask: Ask, n: number) => any, work: (ask: Ask) => any = () => ({}), onFacts: (ask: Ask) => any = () => ({ facts: [], fixes: [], breaks: "" })) {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
   cpSync("test/companies/stoccer", dir, { recursive: true });
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const rounds: Ask[] = [], jobs: Ask[] = [], looks: Ask[] = [];
   const o = new Office(dir, async (ask) => {
     if (ask.schema === planSchema) { rounds.push(ask); return { value: { reply: "Here it is", summary: "Good", lines: [], ...await plans(ask, rounds.length) }, costUsd: 0.03 }; }
+    if (ask.schema === factsSchema) return { value: onFacts(ask), costUsd: 0 };
     if (ask.schema === lastLookSchema) { looks.push(ask); return { value: { missing: "", work: "", note: "" }, costUsd: 0 }; }
     if (ask.schema !== answerSchema) return { value: { title: "", needs: "" }, costUsd: 0 };
     jobs.push(ask);
@@ -346,7 +347,7 @@ test("a finished result can still be changed, and a plan says how long it takes"
   const { o, plan, states, jobs } = office(t, () => ({ lines: [line("1"), line("2", { employee: "teo", job: "" }), line("3", { employee: "bia", job: "write-post", after: ["1", "2"] })] }), () => ({ work: `Version ${++n}`, needsYes: false }));
   o.do({ type: "plan", goal: "Week" });
   await o.quiet();
-  assert.equal(planMinutes(o.company(), plan()), 12, "two at the same time, and then the end");
+  assert.equal(planMinutes(o.company(), plan()), 15, "two at the same time, and then the end");
   o.do({ type: "planApprove", plan: plan().id });
   await o.quiet();
   for (const r of o.company().runs.filter((x) => x.status === "waiting")) o.do({ type: "respond", run: r.id, answer: "approve" });
@@ -373,8 +374,26 @@ test("the plan asks what only the person knows, and everybody hears the answers"
   await o.quiet();
   assert.match(rounds[1].prompt, /asked, and answered:\n- Where\? Porto\n[\s\S]*Since when\? Usual[\s\S]*Don't ask any of this again/);
   assert.deepEqual(plan().questions!.map((x) => [x.ask, x.answer]), [["Where?", "Porto"], ["How many?", undefined]]);
-  o.do({ type: "planApprove", plan: plan().id, answers: ["", " Twelve "] });
+  o.do({ type: "planApprove", plan: plan().id, answers: ["", " Twelve "], extra: "One of us uses a wheelchair" });
   await o.quiet();
   assert.equal(jobs.length, 2);
-  for (const j of jobs) assert.match(j.prompt, /- Where\? Porto\n- How many\? Twelve/);
+  for (const j of jobs) assert.match(j.prompt, /- Where\? Porto\n- How many\? Twelve\n[\s\S]*want you to know:\nOne of us uses a wheelchair/);
+});
+
+test("the facts the end stands on are looked up once more, corrected, and shown with their page", async (t) => {
+  const checks: Ask[] = [];
+  const fact = (claim: string, is: string, url = "https://a.com/terms") => ({ claim, is, url, note: "" });
+  const { o, plan, jobs } = office(t, () => ({ lines: [line("1"), line("2", { employee: "bia", job: "write-post", after: ["1"] })] }), ({ prompt }) => ({ work: /You make what/.test(prompt) ? /has to change/.test(prompt) ? "# Plan B" : "# Plan\n\nIt is never allowed. It costs 10." : "Work", needsYes: false }),
+    (ask) => { checks.push(ask); return { facts: [fact("With a permit it is allowed", "corrected"), fact("It costs 10", "right", "made up"), fact("Open daily", "open", "")], fixes: [{ old: "never allowed", new: "allowed with a permit" }, { old: "not there", new: "x" }], breaks: checks.length === 2 ? "It closed, so the place has to change" : "" }; });
+  o.do({ type: "plan", goal: "Trip" }); await o.quiet();
+  o.do({ type: "planApprove", plan: plan().id }); await o.quiet();
+  const end = o.company().runs.find((r) => r.closes)!;
+  assert.equal(end.result, "# Plan\n\nIt is allowed with a permit. It costs 10.");
+  assert.deepEqual(end.facts!.map((f) => [f.is, f.url]), [["corrected", "https://a.com/terms"], ["open", undefined], ["open", undefined]], "without a page, nothing counts as checked");
+  assert.deepEqual([checks.length, checks[0].web, checks[0].ai], [1, { most: 10 }, "claude"]);
+  assert.match(checks[0].prompt, /asked for this:\n\nTrip[\s\S]*It is never allowed/);
+  // When a wrong fact overturns the result, whoever wrote it makes a new one, once.
+  const n = jobs.length;
+  o.do({ type: "planStart", plan: plan().id, line: "2" }); await o.quiet();
+  assert.deepEqual([jobs.length - n, checks.length, o.company().runs.find((r) => r.closes)!.result], [2, 2, "# Plan B"]);
 });

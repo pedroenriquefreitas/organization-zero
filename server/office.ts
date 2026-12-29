@@ -8,7 +8,7 @@ import {
   type Ai, type Company, type Database, type Employee, type Group, type Job, type OldRoutine, type Plan, type PlanLine, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { chatgptBy, signedIn } from "./chatgpt.ts";
-import { AgentError, answerSchema, atEnd, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type LastLook } from "./agent.ts";
+import { AgentError, answerSchema, atEnd, factsPrompt, factsSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type FactCheck, type LastLook } from "./agent.ts";
 import { Folder } from "./folder.ts";
 import { beforeIt, coveredFor, coveredNow } from "./covered.ts";
 import { cleanLines, gapsPrompt, gapsSchema, mayPass, MORE, planPrompt, planSchema } from "./plan.ts";
@@ -57,7 +57,7 @@ let counter = 0;
 const stamp = () => `${now().replace(/[:.]/g, "-")}-${(counter++ % 1000).toString().padStart(3, "0")}`;
 
 /** What the person wrote below the questions of a plan, in the same order. */
-const answered = (plan: Plan, answers: unknown): Plan => (Array.isArray(answers) && plan.questions ? { ...plan, questions: plan.questions.map((q, i) => ({ ...q, answer: str(answers[i], 1000) || q.answer })) } : plan);
+const answered = ({ extra, ...plan }: Plan, answers: unknown, more?: unknown): Plan => ({ ...(str(more, 4000) || extra ? { extra: str(more, 4000) || extra } : {}), ...(Array.isArray(answers) && plan.questions ? { ...plan, questions: plan.questions.map((q, i) => ({ ...q, answer: str(answers[i], 1000) || q.answer })) } : plan) });
 
 export class Office {
   readonly folder: Folder;
@@ -316,6 +316,8 @@ export class Office {
       const kept = (a: Answer): Answer => { const { text, visuals } = takeVisuals(str(a.work, 400_000), () => randomBytes(4).toString("hex")); if (visuals.length) run.visuals = [...(run.visuals ?? []), ...visuals].slice(-24); return visuals.length ? { ...a, work: text } : a; };
       let answer = kept(await this.think(run, stop.signal));
       if (stop.signal.aborted) return;
+      if (!run.facts && answer.status === "done") answer = kept(await this.checkFacts(run, answer, stop.signal));
+      if (stop.signal.aborted) return;
       if (this.needsLook(run, answer)) answer = kept(await this.look(run, answer, stop.signal));
       if (stop.signal.aborted) return;
       if (answer.status === "question" && answer.question) {
@@ -376,6 +378,45 @@ export class Office {
     // Nobody further on can change a picture, so pictures are judged as soon as they are made, wherever they go next.
     if (run.visuals?.some((v) => answer.work.includes(`(visual:${v.id})`)) && c.employees.find((e) => e.id === run.employee)?.draws) return true;
     return !forColleague(c, run) && askedFor(c, run).trigger.by === "you";
+  }
+  /** The end of a plan is what the person acts on. So the few facts it stands on are looked up once more, by somebody else. */
+  private async checkFacts(run: Run, answer: Answer, signal: AbortSignal): Promise<Answer> {
+    this.save(run);
+    const c = this.company(), plan = atEnd(c, run);
+    const left = c.dailyLimitUsd - spentToday(c) + (run.status === "working" ? run.maxCostUsd : 0);
+    if (!plan || run.offline || left < CHECK_COST / 2) return answer;
+    const who = plan.by, say = (text: string, kind: "step" | "search" | "read" = "step") => { if (!signal.aborted) { run.activity.push({ at: now(), kind, text, who }); this.save(run); } };
+    run.draft = answer.work;
+    run.checking = who;
+    say("Checking the most important facts at their source");
+    let paid = false;
+    try {
+      const { value, costUsd } = await this.brain({ ai: ready(aiFor(c, who)), effort: "medium", maxCostUsd: Math.min(CHECK_COST, left), web: { most: 10 }, schema: factsSchema, ...factsPrompt(c, plan, run, answer.work), signal,
+        onActivity: (kind, text) => { if (kind === "search" || kind === "read") say(text, kind); }, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); } });
+      if (signal.aborted) return answer;
+      this.spent.delete(run.id);
+      run.costs.push({ at: now(), usd: costUsd });
+      paid = true;
+      const { facts, fixes, breaks } = value as FactCheck;
+      run.facts = (Array.isArray(facts) ? facts : []).map((f) => ({ claim: str(f?.claim, 400), url: /^https?:\/\//.test(str(f?.url)) ? str(f.url, 2000) : undefined, is: (["right", "corrected"].includes(f?.is) && /^https?:\/\//.test(str(f?.url)) ? f.is : "open") as "open", note: str(f?.note, 400) || undefined })).filter((f) => f.claim).slice(0, 12);
+      const work = corrected(answer.work, fixes);
+      run.checking = undefined;
+      const wrong = run.facts.filter((f) => f.is === "corrected").length;
+      say(`Checked ${run.facts.length} facts${wrong ? `, and corrected ${wrong}` : ""}`);
+      if (!str(breaks) || spentToday(this.company()) > c.dailyLimitUsd) return { ...answer, work };
+      run.draft = work;
+      run.review = { by: who, at: now(), asked: str(breaks, 2000) };
+      run.redo = true;
+      say(`Asks ${c.employees.find((e) => e.id === run.employee)?.name}: ${str(breaks, 400)}`);
+      const next = await this.think(run, signal);
+      run.review.answered = next.status !== "question";
+      return next;
+    } catch (e) {
+      if (signal.aborted) return answer;
+      if (e instanceof AgentError && !paid) run.costs.push({ at: now(), usd: e.costUsd });
+      run.activity.push({ at: now(), kind: "app", text: paid ? "The new version didn’t work out, so this is the first one" : "The facts couldn’t be checked a second time" });
+      return answer;
+    } finally { run.checking = undefined; }
   }
   private async look(run: Run, answer: Answer, signal: AbortSignal): Promise<Answer> {
     this.save(run); // With what the work just cost, so the money for the day is right.
@@ -815,11 +856,11 @@ export class Office {
         this.planning(plan);
         return plan.id;
       }
-      case "planTalk": { const p = this.plan(a.plan); return this.planning({ ...answered(p, a.answers), talk: [...p.talk, { by: "you", at: now(), text: need(str(a.text, 4000), "Write what should change.") }] }); }
+      case "planTalk": { const p = this.plan(a.plan); return this.planning({ ...answered(p, a.answers, a.extra), talk: [...p.talk, { by: "you", at: now(), text: need(str(a.text, 4000), "Write what should change.") }] }); }
       case "planAgain": return this.planning(this.plan(a.plan));
       case "planStop": return this.stopPlan(this.plan(a.plan, "working"));
       case "planDrop": return this.savePlan({ ...this.plan(a.plan), status: "dropped" });
-      case "planApprove": return this.approvePlan(answered(this.plan(a.plan), a.answers));
+      case "planApprove": return this.approvePlan(answered(this.plan(a.plan), a.answers, a.extra));
       case "planLine": {
         const p = this.plan(a.plan);
         const old = need(p.lines.find((l) => l.id === a.line?.id), "This line isn't in the plan anymore.");

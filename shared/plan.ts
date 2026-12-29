@@ -27,7 +27,7 @@ export function planMinutes(c: Company, plan: Plan): number {
   const once = linesOf(plan).filter((l) => !l.repeats && !l.day);
   const took = (l: PlanLine) => {
     const past = c.runs.filter((r) => r.employee === l.employee && r.job === l.job && r.status === "done" && r.startedAt && r.finishedAt && !!r.closes === closes(plan, l) && !r.talk.length).slice(0, 3).map((r) => (+new Date(r.finishedAt!) - +new Date(r.startedAt!)) / 60_000);
-    return past.length ? past.reduce((a, b) => a + b, 0) / past.length : closes(plan, l) ? 7 : 5;
+    return past.length ? past.reduce((a, b) => a + b, 0) / past.length : closes(plan, l) ? 10 : 5;
   };
   const until = (l: PlanLine): number => took(l) + Math.max(0, ...before(plan, l).map(until));
   // One person does one thing at a time.
@@ -103,7 +103,7 @@ export const purpose = (plan: Plan) => [aims(plan), answersOf(plan)].filter(Bool
 /** What the person answered before the start, and what is only assumed. */
 export function answersOf(plan: Plan) {
   const all = plan.questions ?? [], said = all.filter((q) => q.answer), open = all.filter((q) => !q.answer);
-  return [said.length && `The person was asked, and answered:\n${said.map((q) => `- ${q.ask} ${q.answer}`).join("\n")}`, open.length && `They left these open, so this is assumed, and nobody knows if it's true:\n${open.map((q) => `- ${q.ask} ${q.assume}`).join("\n")}`].filter(Boolean).join("\n");
+  return [said.length && `The person was asked, and answered:\n${said.map((q) => `- ${q.ask} ${q.answer}`).join("\n")}`, open.length && `They left these open, so this is assumed, and nobody knows if it's true:\n${open.map((q) => `- ${q.ask} ${q.assume}`).join("\n")}`, plan.extra && `They also want you to know:\n${plan.extra}`].filter(Boolean).join("\n");
 }
 const aims = (plan: Plan) => (plan.aim ? `What all of this is for: ${plan.aim}${plan.good?.length ? `\nThe result at the end is only good if:\n${plan.good.map((g) => `- ${g}`).join("\n")}` : ""}` : "");
 /** How far a plan is. What repeats has no end, so it doesn't count. */

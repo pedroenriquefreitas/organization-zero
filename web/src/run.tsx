@@ -168,6 +168,19 @@ export function Checked({ run }: { run: Run }) {
   );
 }
 
+/** The facts the person will rely on, with the page behind each. So nobody has to look them up a second time. */
+export function Facts({ run }: { run: Run }) {
+  const { c } = useOffice();
+  const all = run.facts ?? [], open = all.filter((f) => f.is === "open"), sure = all.filter((f) => f.is !== "open");
+  if (!all.length || run.status === "working") return null;
+  return (
+    <details className="parts facts"><summary><b>{sure.length > 0 ? `${sure.length} ${sure.length === 1 ? "fact" : "facts"} checked at the source` : "Facts to check"}</b><small>{open.length > 0 ? `${open.length} ${open.length === 1 ? "is" : "are"} still open` : "the ones that matter most"}</small></summary>
+      <ul>{[...open, ...sure].map((f) => <li key={f.claim}><i className={f.is}>{f.is === "open" ? "?" : <Icon name="check" size={16} />}</i><span>{f.claim} {f.url && <a href={f.url} target="_blank" rel="noreferrer">{new URL(f.url).hostname.replace(/^www\./, "")}</a>}
+        {f.is === "open" ? <small>Not confirmed. {f.note}</small> : f.is === "corrected" && <small>Corrected before you got it{f.note && `. It said: ${f.note}`}</small>}</span></li>)}</ul>
+      <p className="soft">Looked up {when(c, run.finishedAt ?? run.waiting?.at ?? run.createdAt)}. Prices and rules can change after that.</p></details>
+  );
+}
+
 /** The result on one side, and everything that led to it on the other. */
 export function RunView({ run, onOpen }: { run: Run; onOpen: (id: string) => void }) {
   const { c, act } = useOffice();

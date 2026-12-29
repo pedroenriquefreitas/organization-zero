@@ -7,7 +7,7 @@ import { Icon, nameOf, team, Text, when, Who } from "./parts.tsx";
 import { before, closes, linesOf, lineState, teamBehind } from "../../shared/plan.ts";
 import { Paper, Take, Team } from "./paper.tsx";
 import { PlanView } from "./plan.tsx";
-import { Answer, Change, Checked, waitingFor } from "./run.tsx";
+import { Answer, Change, Checked, Facts, waitingFor } from "./run.tsx";
 
 type Handled = { id: string; did: string; what: string; run?: Run };
 
@@ -136,7 +136,7 @@ function NeedsYou({ run, onDone }: { run: Run; onDone: (did: string) => void }) 
       {run.waiting!.text && <div className="question"><Text>{run.waiting!.text}</Text></div>}
       {kind === "human" && <Text>{run.instructions}</Text>}
       {/* With something to read, the buttons stay in view while you scroll. */}
-      {run.draft ? <><Checked run={run} /><div className="stick"><Answer run={run} onDone={onDone} /></div><Paper run={run} />{kind !== "question" && <div className="row"><Take run={run} /></div>}<Team run={run} /></> : <Answer run={run} onDone={onDone} />}
+      {run.draft ? <><Checked run={run} /><Facts run={run} /><div className="stick"><Answer run={run} onDone={onDone} /></div><Paper run={run} />{kind !== "question" && <div className="row"><Take run={run} /></div>}<Team run={run} /></> : <Answer run={run} onDone={onDone} />}
     </>
   );
 }
@@ -156,7 +156,7 @@ function Report({ run, onDone }: { run: Run; onDone: (did: string) => void }) {
         {others.length > 0 && <p>What was done until then: {others.map((r) => <button key={r.id} className="link" onClick={() => open(`work/${r.id}`)}>{headline(r)}</button>)}</p>}</div>}
       {run.status === "done" && failed.map((r) => <p key={r.id} className="soft">{nameOf(c, r.employee)} couldn’t finish “{r.title}”, so that part is missing. <button className="link" onClick={() => open(`work/${r.id}`)}>See why</button></p>)}
       {run.status === "done" && lost.map((l) => <p key={l.id} className="soft">{nameOf(c, l.employee)} couldn’t finish “{l.title}”, so this was made without it. <button className="link" onClick={() => open("board")}>Try that part again</button></p>)}
-      <Checked run={run} />
+      <Checked run={run} /><Facts run={run} />
       {changing ? <Change run={run} onDone={onDone} onBack={() => setChanging(false)} /> : <div className="row"><Take run={run} />{run.status === "done" && !run.published && <button className="btn" onClick={() => setChanging(true)}>Ask for a change</button>}{run.unread && <button className="btn" onClick={() => act({ type: "read", run: run.id })}>Mark as read</button>}
         {line && closes(plan!, line) && run.status === "done" && <button className="btn quiet" title={`${nameOf(c, run.employee)} writes a new version from what the team already found. Nobody searches again.`} onClick={() => act({ type: "planStart", plan: plan!.id, line: line.id })}>Write it again</button>}</div>}
       <Paper run={run} />
