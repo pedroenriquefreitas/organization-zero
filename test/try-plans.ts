@@ -1,5 +1,5 @@
 // Writes plans with the real AI for goals that have nothing in common, to see if the planning works for all of them. Nobody starts to work.
-// It costs money: at most US$0.20 for each goal, usually much less. Run it with: npx tsx test/try-plans.ts <folder for the results>
+// It costs money: at most US$0.20 for each goal, usually much less. Run it with: npx tsx test/try-plans.ts <folder for the results> [numbers of the goals, such as 3 6]
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { agent } from "../server/agent.ts";
@@ -15,12 +15,13 @@ const GOALS: [string, string][] = [
   ["marketing-agency", "Write an Instagram post about our sourdough bread."],
   ["marketing-agency", "Should the bakery start selling online subscriptions?"],
 ];
-const out = process.argv[2];
+const out = process.argv[2], only = process.argv.slice(3).map(Number);
 if (!out) throw new Error("Say where the results go.");
 if (existsSync(".env")) process.loadEnvFile(".env");
 mkdirSync(out, { recursive: true });
 let total = 0;
 await Promise.all(GOALS.map(async ([company, goal], i) => {
+  if (only.length && !only.includes(i + 1)) return;
   const c = readCompany(new Folder(`examples/${company}`).read());
   const plan: Plan = { id: "try", at: new Date().toISOString(), by: c.coordinator!, goal, summary: "", lines: [], status: "working", talk: [], costs: [] };
   const { system, prompt } = planPrompt(c, plan);
