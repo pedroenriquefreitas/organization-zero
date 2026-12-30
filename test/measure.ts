@@ -312,7 +312,7 @@ async function again(dir: string, name: string, p: (typeof PEOPLE)[string]) {
   await o.quiet();
   await later(o, dir, p);
   const state = lineState(o.company(), o.company().plans[0], line);
-  if (state.is !== "done" || state.run?.id === lineState(was, pl, line).run?.id) { o.do({ type: "planStart", plan: pl.id, line: line.id }); await o.quiet(); }
+  if (state.is !== "asks" && (state.is !== "done" || state.run?.id === lineState(was, pl, line).run?.id)) { o.do({ type: "planStart", plan: pl.id, line: line.id }); await o.quiet(); }
   await keep(dir, folder, from, 0, await answers(o), old);
 }
 
