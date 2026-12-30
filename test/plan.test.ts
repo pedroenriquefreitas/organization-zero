@@ -382,7 +382,7 @@ test("the plan asks what only the person knows, and everybody hears the answers"
 
 test("the facts the end stands on are looked up once more, corrected, and shown with their page", async (t) => {
   const checks: Ask[] = [];
-  const fact = (claim: string, is: string, url = "https://a.com/terms") => ({ claim, is, url, note: "" });
+  const fact = (claim: string, is: string, url = "https://a.com/terms") => ({ claim, is, url, says: url && "Words", note: "" });
   const { o, plan, jobs } = office(t, () => ({ lines: [line("1"), line("2", { employee: "bia", job: "write-post", after: ["1"] })] }), ({ prompt }) => ({ work: /You make what/.test(prompt) ? /has to change/.test(prompt) ? "# Plan B" : "# Plan\n\nIt is never allowed. It costs 10." : "Work", needsYes: false }),
     (ask) => { checks.push(ask); return { facts: [fact("With a permit it is allowed", "corrected"), fact("It costs 10", "right", "made up"), fact("Open daily", "open", ""), fact("Run by the city", "reworded", "")], fixes: [{ old: "never allowed", new: "allowed with a permit" }, { old: "not there", new: "x" }], breaks: checks.length === 2 ? "It closed, so the place has to change" : "" }; });
   o.do({ type: "plan", goal: "Trip" }); await o.quiet();

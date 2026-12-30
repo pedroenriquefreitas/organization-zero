@@ -40,7 +40,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
   }
   if (system.startsWith("You check facts")) {
     for (const [kind, text] of [["search", "practice prices"], ["read", "https://example.com/prices"], ["read", "https://example.org/terms"]]) { onActivity?.(kind as "read", text); await wait(1000); }
-    return { costUsd: 0, value: { facts: [{ claim: "Practice fact: new customers get 30 days to cancel.", url: "https://example.org/terms", is: "right", note: "" }, { claim: "Practice fact: the smallest plan costs US$12 a month, without tax.", url: "https://example.com/prices", is: "corrected", note: "US$10 a month" }, { claim: "Practice fact: the offer still runs in March.", url: "", is: "open", note: "Ask them by email. One line is enough." }], fixes: [], breaks: "" } };
+    return { costUsd: 0, value: { facts: [{ claim: "Practice fact: new customers get 30 days to cancel.", url: "https://example.org/terms", says: "Practice words", is: "right", note: "" }, { claim: "Practice fact: the smallest plan costs US$12 a month, without tax.", url: "https://example.com/prices", says: "Practice words", is: "corrected", note: "US$10 a month" }, { claim: "Practice fact: the offer still runs in March.", url: "", is: "open", note: "Ask them by email. One line is enough." }], fixes: [], breaks: "" } };
   }
   if (prompt.includes("you take the last look")) {
     await wait(1600);
