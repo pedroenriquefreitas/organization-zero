@@ -8,7 +8,7 @@
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { readCompany, type Run } from "../shared/model.ts";
 import { closes, lineState } from "../shared/plan.ts";
 import { withTables } from "../shared/report.ts";
@@ -183,6 +183,7 @@ const WIDE: typeof PRACTICE = {
 const PEOPLE = { ...PRACTICE, ...FRESH, ...WIDE };
 
 // "again" takes the companies of an earlier round, from the folder named last, and only makes the end of each plan again. It shows what the last step does, for a third of the money.
+// "team" with an earlier folder does the whole work again, and takes the single AI and its verdict from there.
 const [out, only = "", parts = "team,alone,judge", earlier = ""] = process.argv.slice(2);
 if (!out) throw new Error("Give a folder for the results.");
 if (existsSync(".env")) process.loadEnvFile(".env");
@@ -199,6 +200,10 @@ const HELP = "Nobody can answer now. Decide with your best judgment, and say in 
 async function team(dir: string, p: (typeof PEOPLE)[string]) {
   const from = Date.now(), root = join(dir, "companies");
   mkdirSync(root, { recursive: true });
+  if (earlier) {
+    for (const f of ["alone.md", "alone.json"]) cpSync(join(earlier, basename(dir), f), join(dir, f));
+    cpSync(join(earlier, basename(dir), existsSync(join(earlier, basename(dir), "base.json")) ? "base.json" : "verdict.json"), join(dir, "base.json"));
+  }
   let setup = 0;
   // The first screen has one box for both: who the person is, and what they want.
   const said = `${p.about} ${p.asks}`;
