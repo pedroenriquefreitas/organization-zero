@@ -119,17 +119,19 @@ export type Piece = { n: number; title: string; text: string };
 export function piecesOf(text: string): { intro: string; pieces: Piece[]; rest: string } | undefined {
   const pieces: Piece[] = [], intro: string[] = [], rest: string[] = [];
   let inside = false, now = intro;
-  for (const line of text.split("\n")) {
+  const lines = text.split("\n");
+  for (const [i, line] of lines.entries()) {
     if (/^\s*```/.test(line)) inside = !inside;
     const [, n, title] = (!inside && line.match(/^## +(\d{1,2})[.):] +(\S.*)$/)) || [];
     // Only numbers that go on from the last one. Anything else is a heading like others.
     if (title && +n === pieces.length + 1 && now !== rest) { pieces.push({ n: +n, title: title.replace(/[*_`#]/g, "").trim(), text: "" }); continue; }
-    if (!inside && pieces.length && /^##? +\S/.test(line)) now = rest;
+    // A line across the page that no other piece follows ends the last one: notes come after it.
+    if (!inside && pieces.length && (/^##? +\S/.test(line) || (/^\s*(-{3,}|\*{3,})\s*$/.test(line) && !lines.slice(i).some((l) => l.startsWith(`## ${pieces.length + 1}`))))) now = rest;
     if (pieces.length && now !== rest) pieces.at(-1)!.text += `${line}\n`;
     else now.push(line);
   }
   if (pieces.length < 2 || pieces.some((p) => !p.text.trim())) return;
-  return { intro: intro.join("\n").trim(), pieces: pieces.map((p) => ({ ...p, text: p.text.trim() })), rest: rest.join("\n").trim() };
+  return { intro: intro.join("\n").trim(), pieces: pieces.map((p) => ({ ...p, text: p.text.replace(/\n\s*(-{3,}|\*{3,})\s*$/, "").trim() })), rest: rest.join("\n").replace(/^\s*(-{3,}|\*{3,})\s*\n/, "").trim() };
 }
 /** The old text with one piece from the new one. Undefined if the new one doesn't have it. */
 export function swapPiece(old: string, anew: string, n: number): string | undefined {

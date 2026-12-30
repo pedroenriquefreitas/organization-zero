@@ -405,6 +405,8 @@ test("a big result comes in pieces, and each can be changed and ticked off alone
   assert.deepEqual([p.intro, p.pieces.map((x) => `${x.n} ${x.title}`), p.rest], ["# Trip\n\nUnder 100 euros.", ["1 The message", "2 The list"], "## Good to know\n\n## 3. too late"]);
   assert.equal(piecesOf("## 1. Only one\n\nText"), undefined);
   assert.equal(piecesOf("## 2. Second\n\nA\n\n## 3. Third\n\nB"), undefined);
+  const ruled = piecesOf("## 1. One\n\nA\n\n---\n\n## 2. Two\n\nB\n\n---\n\nNotes for you.")!;
+  assert.deepEqual([ruled.pieces.map((x) => x.text), ruled.rest], [["A", "B"], "Notes for you."]);
   let n = 0;
   const { o, plan, jobs } = office(t, () => ({ lines: [line("1")] }), () => ({ work: n === 2 ? "I can't do that" : text(n ? "Hello [name]" : "Hi [name]", n++ ? "Changed too" : "Pack"), needsYes: false }));
   o.do({ type: "plan", goal: "Trip" }); await o.quiet();
