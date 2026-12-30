@@ -1,5 +1,6 @@
 // Proposing a team from the results somebody wants. The answer comes from the app's own AI, or from
 // the person's own Claude or ChatGPT as pasted text. Both have the same format, and go through the same checks.
+import { tr } from "../shared/language.ts";
 import {
   below, COLORS, DAYS, handOver, leaders, planOf, reports, settle, SHAPES, slug, titleFrom,
   type Ai, type Autonomy, type Draft, type Employee, type Group, type Job,
@@ -118,14 +119,14 @@ export function readAnswer(pasted: string, now: Now): Proposal {
       if (Array.isArray(value?.employees) || Array.isArray(value?.jobs)) return merge(now, value);
     }
   }
-  throw new Refused(/\{/.test(pasted) ? "The team in this text is cut off or damaged. Ask for the final code block again, and copy all of it."
-    : "There's no team in this text yet. Say in that chat that the team is good, and copy the code block it answers with.");
+  throw new Refused(/\{/.test(pasted) ? tr`The team in this text is cut off or damaged. Ask for the final code block again, and copy all of it.`
+    : tr`There's no team in this text yet. Say in that chat that the team is good, and copy the code block it answers with.`);
 }
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const items = (v: unknown, max: number, what: string): any[] => {
   if (!Array.isArray(v)) return [];
-  if (v.length > max) throw new Refused(`This proposal has too many ${what}. The most is ${max}.`);
+  if (v.length > max) throw new Refused(tr`This proposal has too many ${what}. The most is ${max}.`);
   return v.filter((x) => x);
 };
 const same = (a: string, b: unknown) => a.trim().toLowerCase() === str(b, 200).toLowerCase();
@@ -133,7 +134,7 @@ const same = (a: string, b: unknown) => a.trim().toLowerCase() === str(b, 200).t
 /** Finds the tools an answer names. One that isn't known keeps its own name, so the person can still connect it. */
 export function toolIds(names: unknown[], now: Pick<Now, "connections">): string[] {
   const exact = (n: unknown) => now.connections?.find((x) => same(toolName(now, x.id), str(n, 200)))?.id;
-  const ids = names.map((n) => exact(n) ?? str(n, 60).replace(/\s*\(.*\)$/, "").trim()).filter((n) => n && !/^(the )?(web|internet|google|google search|web search|browser|none|n\/a|forum)$/i.test(n)).map((n) => {
+  const ids = names.map((n) => exact(n) ?? str(n, 60).replace(/\s*\(.*\)$/, "").trim()).filter((n) => n && !/^(the )?(web|internet|google|google search|web search|browser|none|nenhuma?|ninguna?|aucune?|keine?|n\/a|forum|fórum|foro)$/i.test(n)).map((n) => {
     return now.connections?.find((x) => same(x.name, n))?.id ?? serviceNamed(n)?.id ?? slug(n);
   });
   // Public tools are there for everyone, and a blog can't be read.
@@ -142,11 +143,11 @@ export function toolIds(names: unknown[], now: Pick<Now, "connections">): string
 
 /** Puts an answer on top of the team as it is. Whatever the answer doesn't mention stays. Nothing in it is trusted: unknown fields are ignored, and the rest is checked. */
 export function merge(now: Now, v: any): Proposal {
-  const gone: unknown[] = items(v.leaving, MOST.people, "people").map((n) => now.employees.find((e) => same(e.name, n))?.id).filter(Boolean);
+  const gone: unknown[] = items(v.leaving, MOST.people, tr`people`).map((n) => now.employees.find((e) => same(e.name, n))?.id).filter(Boolean);
   const left = now.employees.filter((e) => gone.includes(e.id));
   let employees: Employee[] = now.employees.filter((e) => !gone.includes(e.id));
   const find = (name: unknown) => employees.find((e) => same(e.name, name));
-  const said = items(v.employees, MOST.people, "people").filter((e) => str(e.name, 60));
+  const said = items(v.employees, MOST.people, tr`people`).filter((e) => str(e.name, 60));
   for (const e of said) {
     const old = find(e.name);
     if (old) {
@@ -157,8 +158,8 @@ export function merge(now: Now, v: any): Proposal {
         color: COLORS[n % 6], shape: SHAPES[n % 6], ...(e.manager === true ? { leads: true } : {}), ...(e.visuals === true ? { draws: true } : {}) }];
     }
   }
-  if (!employees.length) throw new Refused("There are no employees in this proposal.");
-  if (employees.length > MOST.people) throw new Refused(`A company can have ${MOST.people} people here.`);
+  if (!employees.length) throw new Refused(tr`There are no employees in this proposal.`);
+  if (employees.length > MOST.people) throw new Refused(tr`A company can have ${MOST.people} people here.`);
   const boss = find(v.coordinator);
   const lost = [now.coordinator, now.director].some((id) => gone.includes(id));
   const shape: Pick<Group, "structure" | "coordinator" | "director"> = boss && !(now.structure === "director" && now.coordinator === boss.id && !lost) ? { structure: "coordinator", coordinator: boss.id, director: undefined }
@@ -177,9 +178,9 @@ export function merge(now: Now, v: any): Proposal {
   employees = employees.map((e) => (above.has(e.id) && !e.leads && e.id !== shape.coordinator ? { ...e, leads: true } : e));
 
   const lead = leaders({ ...shape, employees });
-  const ending = items(v.endingJobs, MOST.jobs, "jobs");
+  const ending = items(v.endingJobs, MOST.jobs, tr`jobs`);
   let jobs = now.jobs.filter((j) => !gone.includes(j.employee) && !ending.some((t) => same(j.title, t)));
-  for (const j of items(v.jobs, MOST.jobs, "jobs")) {
+  for (const j of items(v.jobs, MOST.jobs, tr`jobs`)) {
     const employee = find(j.employee)?.id;
     if (!employee || lead.includes(employee)) continue;
     const instructions = str(j.instructions, 8000);
@@ -187,7 +188,7 @@ export function merge(now: Now, v: any): Proposal {
     if (old && !instructions) { jobs = [...jobs.filter((x) => x.id !== old.id), { ...old, employee }]; continue; }
     if (!instructions) continue;
     const ask = str(j.needsFromPerson, 300);
-    const days = items(j.routineDays, 7, "days").map((d) => DAYS.indexOf(d)).filter((d) => d >= 0);
+    const days = items(j.routineDays, 7, tr`days`).map((d) => DAYS.indexOf(d)).filter((d) => d >= 0);
     const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(j.routineTime) ? j.routineTime as string : "";
     const named = toolIds([...(Array.isArray(j.tools) ? j.tools : []), ...(j.readsDatabase === true ? ["database"] : [])], now);
     const uses = named.filter((id) => id !== "database");
@@ -200,11 +201,11 @@ export function merge(now: Now, v: any): Proposal {
     };
     jobs = old ? [...jobs.filter((x) => x.id !== old.id), job] : [...jobs, job];
   }
-  if (jobs.length > MOST.jobs) throw new Refused(`A company can have ${MOST.jobs} jobs here.`);
+  if (jobs.length > MOST.jobs) throw new Refused(tr`A company can have ${MOST.jobs} jobs here.`);
   const rules = [...now.rules.map((r) => (r.appliesTo === "everyone" ? r : { ...r, appliesTo: r.appliesTo.filter((x) => !gone.includes(x)) })).filter((r) => r.appliesTo.length)];
-  for (const r of items(v.rules, MOST.rules, "rules")) {
+  for (const r of items(v.rules, MOST.rules, tr`rules`)) {
     if (!str(r.text, 1000) || rules.some((x) => same(x.text, r.text))) continue;
-    const who = items(r.employees, MOST.people, "people").map((n) => find(n)?.id).filter((x) => x !== undefined);
+    const who = items(r.employees, MOST.people, tr`people`).map((n) => find(n)?.id).filter((x) => x !== undefined);
     rules.push({ text: str(r.text, 1000), appliesTo: who.length ? who : "everyone" });
   }
   const after: Group = { ...shape, employees, jobs };

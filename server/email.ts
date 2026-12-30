@@ -1,4 +1,5 @@
 // Reads an inbox. It opens it in a way that can't change anything: mail stays unread, and there is no way to send.
+import { tr } from "../shared/language.ts";
 import { ImapFlow } from "imapflow";
 import PostalMime from "postal-mime";
 import type { Kit, Secret, ToolSource } from "./connections.ts";
@@ -38,19 +39,19 @@ function explain(e: any, s: Secret & { host: string }): Refused {
   const text = `${e?.code} ${e?.message} ${e?.responseText ?? ""} ${e?.serverResponseCode ?? ""}`;
   if (e?.authenticationFailed || /auth|credential|login/i.test(text)) {
     const google = /gmail|google/.test(s.host), link = google ? "https://myaccount.google.com/apppasswords" : undefined;
-    return helped(trouble("The inbox didn't accept this address and password.", words(hide(String(e?.responseText ?? ""), s)), [
-      { text: google ? "Gmail needs an app password here, not your usual one." : "Many email companies need a separate app password for this, not your usual one.", link, when: /app(lication)?[- ](specific )?password/i },
-      ...(google ? [{ text: "Google deletes app passwords when you change your usual password. Then create a new one.", link }] : []),
-      { text: "With a company address, an administrator may have switched off app passwords, or reading mail from other apps (IMAP)." },
+    return helped(trouble(tr`The inbox didn't accept this address and password.`, words(hide(String(e?.responseText ?? ""), s)), [
+      { text: google ? tr`Gmail needs an app password here, not your usual one.` : tr`Many email companies need a separate app password for this, not your usual one.`, link, when: /app(lication)?[- ](specific )?password/i },
+      ...(google ? [{ text: tr`Google deletes app passwords when you change your usual password. Then create a new one.`, link }] : []),
+      { text: tr`With a company address, an administrator may have switched off app passwords, or reading mail from other apps (IMAP).` },
     ])) as Refused;
   }
-  if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED/i.test(text)) return new Refused("There is no mail server at this address. Check it with your email company.");
-  return new Refused("The mail server didn't answer as expected. Try again in a moment.");
+  if (/ENOTFOUND|EAI_AGAIN|ECONNREFUSED/i.test(text)) return new Refused(tr`There is no mail server at this address. Check it with your email company.`);
+  return new Refused(tr`The mail server didn't answer as expected. Try again in a moment.`);
 }
 
 async function connect(s: Secret) {
-  if (!("host" in s)) throw new Refused("The address of the inbox is missing.");
-  if (/(^|\.)(outlook|office365|hotmail|live)\.com$/i.test(s.host) || /@(outlook|hotmail|live|msn)\./i.test(s.user)) throw new Refused("Microsoft stopped accepting passwords for reading mail, so the app can't open Outlook or Hotmail yet. You can forward the mail to an inbox at Gmail and connect that one.");
+  if (!("host" in s)) throw new Refused(tr`The address of the inbox is missing.`);
+  if (/(^|\.)(outlook|office365|hotmail|live)\.com$/i.test(s.host) || /@(outlook|hotmail|live|msn)\./i.test(s.user)) throw new Refused(tr`Microsoft stopped accepting passwords for reading mail, so the app can't open Outlook or Hotmail yet. You can forward the mail to an inbox at Gmail and connect that one.`);
   const local = /^(localhost|127\.0\.0\.1)$/.test(s.host);
   const client = new ImapFlow({ host: s.host, port: s.port, secure: s.port === 993, ...(s.port !== 993 && !local ? { doSTARTTLS: true } : {}), auth: { user: s.user, pass: s.password }, logger: false,
     connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 60_000 });

@@ -1,5 +1,6 @@
 // ChatGPT, in two ways: with the person's own OpenAI key, or by signing in with their ChatGPT plan.
 // How signing in works: https://developers.openai.com/siwc/token-sharing-open-source
+import { later, tr } from "../shared/language.ts";
 import { createHash, createPublicKey, randomBytes, randomUUID, verify } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 
@@ -14,7 +15,9 @@ type Saved = {
   /** The person allowed work that reads private tools on their plan. */ secret?: boolean;
 };
 /** The person has to do something before ChatGPT can work. */
-export class SignInError extends Error {}
+export class SignInError extends Error {
+  constructor(message: string) { super(tr(message)); }
+}
 
 let file = "";
 /** Where the sign-in is kept: in a file only this person can read, next to the keys. */
@@ -34,7 +37,7 @@ export const allowSecret = (yes: boolean) => save({ ...read(), secret: yes });
 
 const post = async (url: string, form: Record<string, string>) => {
   let res: Response;
-  try { res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(form), signal: AbortSignal.timeout(20000) }); } catch { throw new Error("OpenAI isn't answering. Check your internet and try again."); }
+  try { res = await fetch(url, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(form), signal: AbortSignal.timeout(20000) }); } catch { throw new Error(tr`OpenAI isn't answering. Check your internet and try again.`); }
   return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) as any };
 };
 const config = async () => (await fetch(`${authUrl()}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(20000) })).json() as Promise<any>;
@@ -57,15 +60,15 @@ export function startSignIn(port: string, back: string) {
 /** The person came back from OpenAI. Returns where to go in the app. */
 export async function finishSignIn(q: URLSearchParams) {
   const p = pending;
-  if (!p || q.get("state") !== p.state) throw new SignInError("This sign-in is too old. Start again from the app.");
+  if (!p || q.get("state") !== p.state) throw new SignInError(tr`This sign-in is too old. Start again from the app.`);
   pending = undefined;
   if (q.get("error")) return p.back; // They said no.
   const client = q.get("client_id") ?? p.client, code = q.get("code");
-  if (!client || !code) throw new SignInError("OpenAI sent an incomplete answer. Try again.");
+  if (!client || !code) throw new SignInError(tr`OpenAI sent an incomplete answer. Try again.`);
   const { ok, body } = await post(`${authUrl()}/api/accounts/oauth/token`, { grant_type: "authorization_code", client_id: client, code, code_verifier: p.verifier, redirect_uri: p.redirect, resource: RESOURCE });
-  if (!ok || !body.access_token || !body.refresh_token) throw new SignInError("OpenAI didn't accept the sign-in. Try again.");
+  if (!ok || !body.access_token || !body.refresh_token) throw new SignInError(tr`OpenAI didn't accept the sign-in. Try again.`);
   await checkIdentity(body.id_token, client, p.nonce);
-  if (!String(body.scope ?? q.get("scope") ?? "").split(" ").includes(PLAN)) throw new SignInError("Your ChatGPT account doesn't let apps use its plan. This works with ChatGPT Plus and Pro. You can use an OpenAI key instead.");
+  if (!String(body.scope ?? q.get("scope") ?? "").split(" ").includes(PLAN)) throw new SignInError(tr`Your ChatGPT account doesn't let apps use its plan. This works with ChatGPT Plus and Pro. You can use an OpenAI key instead.`);
   save({ ...read(), client, again: undefined, tokens: tokensOf(body) });
   return p.back;
 }
@@ -73,7 +76,7 @@ const tokensOf = (b: any, old?: Tokens): Tokens => ({ access: b.access_token, re
 
 /** Makes sure that the answer is from OpenAI, for this app and for this sign-in. */
 async function checkIdentity(token: unknown, client: string, nonce: string) {
-  const no = () => new SignInError("The app couldn't confirm that this sign-in came from OpenAI. Try again.");
+  const no = () => new SignInError(tr`The app couldn't confirm that this sign-in came from OpenAI. Try again.`);
   const [head, body, signature] = String(token ?? "").split(".");
   if (!signature) throw no();
   const part = (x: string) => JSON.parse(Buffer.from(x, "base64url").toString());
@@ -88,7 +91,7 @@ async function checkIdentity(token: unknown, client: string, nonce: string) {
   if (!good) throw no();
 }
 
-const AGAIN = "Your ChatGPT sign-in ended. Sign in again in Settings.";
+const AGAIN = later`Your ChatGPT sign-in ended. Sign in again in Settings.`;
 let refreshing: Promise<string> | undefined;
 /** A token that still works. Each refresh token works only once, so there is one refresh at a time. */
 export async function planToken(refused?: string): Promise<string> {
@@ -100,7 +103,7 @@ export async function planToken(refused?: string): Promise<string> {
     const now = read();
     if (now.tokens?.refresh !== s.tokens!.refresh) throw new SignInError(AGAIN); // Signed out in the meantime.
     if (ok && body.access_token) { const tokens = tokensOf(body, s.tokens); save({ ...now, tokens }); return tokens.access; }
-    if (status >= 500 || status === 429) throw new Error("OpenAI isn't answering. Try again in a few minutes.");
+    if (status >= 500 || status === 429) throw new Error(tr`OpenAI isn't answering. Try again in a few minutes.`);
     save({ ...now, tokens: undefined, again: true });
     throw new SignInError(AGAIN);
   })().finally(() => { refreshing = undefined; });

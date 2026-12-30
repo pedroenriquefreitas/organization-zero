@@ -1,4 +1,5 @@
 // Puts a finished text on the person's own blog. Employees can't reach this: it only runs when the person presses the button, for a text they said yes to.
+import { tr } from "../shared/language.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Markdown, { defaultUrlTransform } from "react-markdown";
@@ -11,14 +12,14 @@ export type Post = { title: string; /** For search results and lists of posts. *
 export type Publisher = (secret: Secret, post: Post) => Promise<{ url: string }>;
 
 async function ask(secret: Secret, path: string, body?: object | Buffer, more: Record<string, string> = {}): Promise<any> {
-  if (!("url" in secret)) throw new Refused("The address of the blog is missing. Connect it again.");
+  if (!("url" in secret)) throw new Refused(tr`The address of the blog is missing. Connect it again.`);
   let res: Response, text: string;
   try {
     res = await fetch(`${secret.url}/wp-json/wp/v2/${path}`, { method: body ? "POST" : "GET", redirect: "error", signal: AbortSignal.timeout(30_000), headers: { ...secret.headers, "content-type": "application/json", ...more }, ...(body ? { body: Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body) } : {}) });
     text = await res.text();
-  } catch (e) { throw body ? new Refused("The blog didn't answer. The text may or may not be there, so look at your blog before you try again.") : explain(e, secret); }
+  } catch (e) { throw body ? new Refused(tr`The blog didn't answer. The text may or may not be there, so look at your blog before you try again.`) : explain(e, secret); }
   if (!res.ok) throw explain(Object.assign(new Error(`Error POSTing to endpoint: ${text}`), { code: res.status }), secret);
-  try { return JSON.parse(text); } catch { throw trouble("This address answered, but not like a WordPress blog.", "", [{ text: "Write the address of the blog itself, such as https://example.com, or https://example.com/blog if WordPress is there." }]); }
+  try { return JSON.parse(text); } catch { throw trouble(tr`This address answered, but not like a WordPress blog.`, "", [{ text: tr`Write the address of the blog itself, such as https://example.com, or https://example.com/blog if WordPress is there.` }]); }
 }
 
 /** The text without any code from it, and only with pictures that are on the blog already. */
@@ -27,11 +28,11 @@ export const html = (text: string, pictures: Record<string, string> = {}) => ren
 export const wordpress: ToolSource & { publish: Publisher } = {
   async look(secret) {
     const me = await ask(secret, "users/me?context=edit");
-    if (!me?.id) throw new Refused("This address answered, but not like a WordPress blog.");
-    if (!me.capabilities?.edit_posts) throw trouble("This user can't write posts on the blog.", "", [{ text: "Use a user with the role Author or Editor." }]);
+    if (!me?.id) throw new Refused(tr`This address answered, but not like a WordPress blog.`);
+    if (!me.capabilities?.edit_posts) throw trouble(tr`This user can't write posts on the blog.`, "", [{ text: tr`Use a user with the role Author or Editor.` }]);
     return [];
   },
-  open: async () => { throw new Refused("Employees can't open the blog."); },
+  open: async () => { throw new Refused(tr`Employees can't open the blog.`); },
   async publish(secret, { title, about, text, live, pictures = [] }) {
     // The first picture goes on top, where the blog's design wants it. One that doesn't arrive holds nothing up.
     const there: Record<string, string> = {};
@@ -44,7 +45,7 @@ export const wordpress: ToolSource & { publish: Publisher } = {
     }
     const made = await ask(secret, "posts", { title, excerpt: about, content: html(text, there), ...(top ? { featured_media: top } : {}), status: live ? "publish" : "draft" });
     const url = live ? made.link : `${(secret as { url: string }).url}/wp-admin/post.php?post=${Number(made.id)}&action=edit`;
-    if (!/^https?:\/\//.test(url ?? "")) throw new Refused("The blog took the text, but didn't say where it is. Look for it there.");
+    if (!/^https?:\/\//.test(url ?? "")) throw new Refused(tr`The blog took the text, but didn't say where it is. Look for it there.`);
     return { url };
   },
 };

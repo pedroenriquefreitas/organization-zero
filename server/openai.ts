@@ -1,5 +1,6 @@
 // ChatGPT at work. OpenAI has no address that understands Claude's requests, so the app goes back and forth with it by itself:
 // ask, do what it wants to look up, ask again, until the answer is complete. The limits are the same as for the other AIs.
+import { tr } from "../shared/language.ts";
 import { AIS, type Depth } from "../shared/model.ts";
 import { apiUrl, chatgptBy, planToken, SignInError } from "./chatgpt.ts";
 import { AgentError, openDesk, TOO_EXPENSIVE, WORDS, type Ask, type Brain, type Said } from "./desk.ts";
@@ -37,7 +38,7 @@ export function explainOpenAi(e: unknown, plan: boolean) {
 
 const wait = (ms: number, signal?: AbortSignal) => new Promise<void>((ok, no) => {
   const t = setTimeout(ok, ms);
-  signal?.addEventListener("abort", () => { clearTimeout(t); no(new Error("Stopped.")); }, { once: true });
+  signal?.addEventListener("abort", () => { clearTimeout(t); no(new Error(tr`Stopped.`)); }, { once: true });
 });
 const BUSY = [429, 500, 502, 503, 504];
 
@@ -49,7 +50,7 @@ async function send(path: string, plan: boolean, body?: object, signal?: AbortSi
     let res: Response | undefined;
     try {
       res = await fetch(`${apiUrl()}/${path}`, { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}), signal });
-    } catch (e) { if (signal?.aborted || n >= 3) throw signal?.aborted ? e : new Error("OpenAI isn't answering. Check your internet and try again."); }
+    } catch (e) { if (signal?.aborted || n >= 3) throw signal?.aborted ? e : new Error(tr`OpenAI isn't answering. Check your internet and try again.`); }
     if (res?.ok) return res;
     if (res) {
       const problem: Problem = (await res.json().catch(() => ({})) as any)?.error ?? {};
@@ -84,7 +85,7 @@ async function modelFor(plan: boolean, signal?: AbortSignal) {
 export const chatgpt: Brain = async (ask: Ask) => {
   const { system, prompt, schema, web, offline, data, kits, effort, maxCostUsd, signal, onActivity, onPartial, onCost } = ask;
   const by = chatgptBy(!!(ask.secret || data || kits?.list.some((k) => !k.open)));
-  if (!by) throw new AgentError(chatgptBy() ? "This work reads private things, and you haven't allowed that on your ChatGPT plan. Allow it in Settings, or add an OpenAI or Anthropic key." : "Connect ChatGPT in Settings first.", 0);
+  if (!by) throw new AgentError(chatgptBy() ? tr`This work reads private things, and you haven't allowed that on your ChatGPT plan. Allow it in Settings, or add an OpenAI or Anthropic key.` : tr`Connect ChatGPT in Settings first.`, 0);
   const plan = by === "plan";
   const desk = openDesk(ask, false, () => worth() > maxCostUsd * 0.7);
   const { looks, used } = desk;
@@ -138,20 +139,20 @@ export const chatgpt: Brain = async (ask: Ask) => {
       } else spent += guess * 1.2;
       guess = 0;
       count();
-      if (!end) throw new Error("The connection to OpenAI broke off. Try again.");
+      if (!end) throw new Error(tr`The connection to OpenAI broke off. Try again.`);
       if (end.status === "failed") throw new ApiError(0, end.error ?? {});
-      if (end.status === "incomplete") throw new Error(end.incomplete_details?.reason === "max_output_tokens" ? TOO_EXPENSIVE : "ChatGPT stopped before finishing, because its safety filter stepped in.");
+      if (end.status === "incomplete") throw new Error(end.incomplete_details?.reason === "max_output_tokens" ? TOO_EXPENSIVE : tr`ChatGPT stopped before finishing, because its safety filter stepped in.`);
 
       const calls = items.filter((x) => x.type === "function_call");
       if (!calls.length) {
         const parts = items.filter((x) => x.type === "message").at(-1)?.content;
         // It only searched or thought, so it isn't done yet.
         if (!parts?.length && items.length) { input.push(...items); continue; }
-        if (!parts?.length) throw new Error("It finished without delivering anything.");
+        if (!parts?.length) throw new Error(tr`It finished without delivering anything.`);
         const no = parts.find((x: any) => x.type === "refusal");
-        if (no) throw new Error(`ChatGPT didn't want to do this: ${no.refusal}`);
+        if (no) throw new Error(tr`ChatGPT didn't want to do this: ${no.refusal}`);
         let value: unknown;
-        try { value = JSON.parse(parts.map((x: any) => x.text ?? "").join("")); } catch { throw new Error("The answer came back in a form the app couldn't read. Trying again usually helps."); }
+        try { value = JSON.parse(parts.map((x: any) => x.text ?? "").join("")); } catch { throw new Error(tr`The answer came back in a form the app couldn't read. Trying again usually helps.`); }
         return { value, costUsd: paid(), searches: used.searches };
       }
       const answers = await Promise.all(calls.map(async ({ name, arguments: raw, call_id }) => {
@@ -164,12 +165,12 @@ export const chatgpt: Brain = async (ask: Ask) => {
         } catch { said = { text: "The app couldn't read this. Check the form and try once more.", isError: true }; }
         return { type: "function_call_output", call_id, output: said.isError ? `Error: ${said.text}` : said.images?.length ? [{ type: "input_text", text: said.text }, ...said.images.map((x) => ({ type: "input_image", image_url: `data:${x.type};base64,${x.data}` }))] : said.text };
       }));
-      if (signal?.aborted) throw new Error("Stopped.");
+      if (signal?.aborted) throw new Error(tr`Stopped.`);
       input.push(...items, ...answers);
     }
-    throw new Error("It took too many turns and was stopped.");
+    throw new Error(tr`It took too many turns and was stopped.`);
   } catch (e) {
-    if (signal?.aborted) throw new AgentError("Stopped.", paid());
+    if (signal?.aborted) throw new AgentError(tr`Stopped.`, paid());
     throw new AgentError(e instanceof SignInError ? e.message : explainOpenAi(e, plan), paid());
   }
 };

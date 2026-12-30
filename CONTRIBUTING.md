@@ -20,6 +20,7 @@ Two tests are skipped by default. One needs a real MongoDB, and the comment abov
 | `server/` | The app on your computer: files, agents, plans, connections and limits |
 | `web/` | The screens |
 | `shared/` | What both use: what a company is made of, and the list of tools |
+| `shared/languages/` | The app's texts in each language besides English |
 | `examples/` | The companies that come with the app |
 | `test/` | The tests |
 
@@ -43,3 +44,15 @@ Claude, ChatGPT and DeepSeek are built in. The easiest to add is a service with 
 4. **`web/src/ai.tsx`**: add it to the choices in Settings, with a field for its key.
 
 Then search the code for `deepseek` to find the smaller places, such as error messages.
+
+## Add a language
+
+The English texts stay in the code, marked with `tr`. Each other language is one file in `shared/languages`, with the English text on the left and the translation on the right. The example companies are in the same file.
+
+1. Run `npx tsx test/texts.ts it`, with the code of your language. It creates `shared/languages/it.json` with every text in English. The language then shows up in the app by itself.
+2. Translate the right side. Keep marks such as `{0}`, which stand for a name or a number, and move them where your language needs them.
+3. In `shared/departments.ts`, add your word for “(example)” to `EXAMPLE`. In `shared/model.ts`, add your titles for “Plan the day” and “Lead the team” to `standing`.
+4. Run `npm test`. It finds missing texts and lost marks.
+5. Run `npm run practice` and look at the screens. The made-up answers there stay in English.
+
+To correct a translation, change the right side in the same file. If you add or change a text in the app, run the command from step 1 for each language, and translate what is new. A native speaker's look at the Spanish, French and German texts is very welcome.

@@ -1,8 +1,9 @@
 // A plan: what the team will do, written by whoever leads it. Nothing in it starts before the person says yes.
+import { later } from "./language.ts";
 import { costOf, moment, needs, outcome, partsOf, rootOf, usualCost, type Company, type Plan, type PlanLine, type Run } from "./model.ts";
 
 /** What a plan is for when the person writes nothing. */
-export const ANY_GOAL = "What matters most now";
+export const ANY_GOAL = later`What matters most now`;
 
 /** What a line will probably cost each time. "guess" when nobody did this job before. */
 export function lineCost(c: Company, line: PlanLine, plan?: Plan): { usd: number; guess: boolean } {

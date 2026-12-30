@@ -1,4 +1,5 @@
 // Small pieces shared by every screen.
+import { language, region, tr } from "../../shared/language.ts";
 import { useEffect, useRef, type ReactNode } from "react";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -44,23 +45,23 @@ export function Face({ e, size = 40, working }: { e?: { color: string; shape: st
     </svg>
   );
 }
-export const You = ({ size = 40 }: { size?: number }) => <span className="you" style={{ width: size, height: size, fontSize: size * 0.28 }}>You</span>;
+export const You = ({ size = 40 }: { size?: number }) => <span className="you" style={{ width: size, height: size, fontSize: size * 0.28 }}>{tr`You`}</span>;
 export const Who = ({ c, id, size }: { c: Company; id: string; size?: number }) =>
   id === "you" ? <You size={size} /> : <Face e={c.employees.find((e) => e.id === id)} size={size} />;
 
-export const nameOf = (c: Company, id?: string) => (id === "you" ? "You" : c.employees.find((e) => e.id === id)?.name ?? "A former employee");
+export const nameOf = (c: Company, id?: string) => (id === "you" ? tr`You` : c.employees.find((e) => e.id === id)?.name ?? tr`A former employee`);
 /** What a piece of work cost. On the person's ChatGPT plan, that is no money. */
-export const price = (r: Run) => (r.onPlan && !costOf(r) ? "on your ChatGPT plan" : usd(costOf(r)));
-export const usd = (n: number) => (n > 0 && n < 0.01 ? "under US$0.01" : `US$${n.toFixed(2)}`);
+export const price = (r: Run) => (r.onPlan && !costOf(r) ? tr`on your ChatGPT plan` : usd(costOf(r)));
+export const usd = (n: number) => (n > 0 && n < 0.01 ? tr`under US$0.01` : tr`US$${n.toLocaleString(language(), { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false })}`);
 export const when = (c: Company, iso: string) =>
-  new Date(iso).toLocaleString("en-GB", { timeZone: c.timezone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  new Date(iso).toLocaleString(region(), { timeZone: c.timezone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export const LEVELS: Record<Autonomy, [name: string, meaning: string]> = {
-  auto: ["Agent does it all", "It works alone. The result arrives in your inbox to read."],
-  review: ["Asks when it matters", "Reports arrive in your inbox to read. Anything to publish, send or act on waits for your yes."],
-  always: ["Always asks you", "The agent does the work, then waits for your yes every time."],
-  prepare: ["Agent prepares, you finish", "The agent gathers what you need. You do the final part."],
-  human: ["Only you", "No agent works on it. It goes straight to your inbox."],
+  auto: [tr`Agent does it all`, tr`It works alone. The result arrives in your inbox to read.`],
+  review: [tr`Asks when it matters`, tr`Reports arrive in your inbox to read. Anything to publish, send or act on waits for your yes.`],
+  always: [tr`Always asks you`, tr`The agent does the work, then waits for your yes every time.`],
+  prepare: [tr`Agent prepares, you finish`, tr`The agent gathers what you need. You do the final part.`],
+  human: [tr`Only you`, tr`No agent works on it. It goes straight to your inbox.`],
 };
 
 export const site = siteOf;
@@ -89,7 +90,7 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
     <dialog ref={ref} className={wide === "full" ? "full" : wide ? "wide" : ""} aria-label={title} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); onClose(); }}
       onMouseDown={(e) => { if (e.target === ref.current && !ref.current?.querySelector("textarea,input")) onClose(); }}>
       <div className="inside">
-        <header><h2>{title}</h2><button className="x" onClick={onClose} aria-label="Close">×</button></header>
+        <header><h2>{title}</h2><button className="x" onClick={onClose} aria-label={tr`Close`}>×</button></header>
         {children}
       </div>
     </dialog>
@@ -112,6 +113,8 @@ export const Field = ({ label, hint, children }: { label: string; hint?: string;
   <label className="field"><span>{label}</span>{hint && <small>{hint}</small>}{children}</label>
 );
 export const team = (c: { employees: Employee[] }, ids: "everyone" | string[]) =>
-  ids === "everyone" ? "Everyone" : ids.map((i) => c.employees.find((e) => e.id === i)?.name).filter(Boolean).join(", ") || "Nobody";
+  ids === "everyone" ? tr`Everyone` : ids.map((i) => c.employees.find((e) => e.id === i)?.name).filter(Boolean).join(", ") || tr`Nobody`;
 
-export const DAY_NAMES = Array.from({ length: 7 }, (_, n) => new Date(Date.UTC(2023, 0, 1 + n)).toLocaleDateString("en", { weekday: "long", timeZone: "UTC" }));
+const daysAs = (weekday: "long" | "short") => Array.from({ length: 7 }, (_, n) => new Date(Date.UTC(2023, 0, 1 + n)).toLocaleDateString(language(), { weekday, timeZone: "UTC" }));
+/** Beginning with Sunday. */
+export const DAY_NAMES = daysAs("long"), SHORT_DAYS = daysAs("short").map((d) => d.replace(/\.$/, ""));

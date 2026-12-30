@@ -1,4 +1,5 @@
 // Lets employees read a MongoDB database, and only read it. Every limit is kept here, by the app, whatever the employee asks for.
+import { tr } from "../shared/language.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { BSON, MongoClient } from "mongodb";
 import type { Collection, DataField, Database } from "../shared/model.ts";
@@ -119,25 +120,25 @@ const CHANGES = /^(insert|update|remove|drop|create|rename|collMod|convert|compa
 function explain(e: any): Refused {
   if (e instanceof Refused) return e;
   const text = `${e?.message} ${e?.code} ${e?.codeName}`;
-  if (/bad auth|Authentication failed|\b18\b|\b8000\b/i.test(text)) return new Refused("The database didn't accept the user name or password in this address.");
-  if (/ENOTFOUND|ENODATA|querySrv|getaddrinfo/i.test(text)) return new Refused("This address doesn't lead to a database. Copy it again from MongoDB.");
-  if (/ServerSelection|ECONNREFUSED|timed out|ETIMEDOUT|SSL|TLS|closed/i.test(`${e?.name} ${text}`) && !/MaxTime/i.test(text)) return new Refused("The database didn't answer. If it's on MongoDB Atlas, check that this computer is allowed in Network Access.");
-  return new Refused("The database refused this. Check the address and try again.");
+  if (/bad auth|Authentication failed|\b18\b|\b8000\b/i.test(text)) return new Refused(tr`The database didn't accept the user name or password in this address.`);
+  if (/ENOTFOUND|ENODATA|querySrv|getaddrinfo/i.test(text)) return new Refused(tr`This address doesn't lead to a database. Copy it again from MongoDB.`);
+  if (/ServerSelection|ECONNREFUSED|timed out|ETIMEDOUT|SSL|TLS|closed/i.test(`${e?.name} ${text}`) && !/MaxTime/i.test(text)) return new Refused(tr`The database didn't answer. If it's on MongoDB Atlas, check that this computer is allowed in Network Access.`);
+  return new Refused(tr`The database refused this. Check the address and try again.`);
 }
 
 async function connect(address: string) {
-  if (!/^mongodb(\+srv)?:\/\/\S+$/.test(address)) throw new Refused("This doesn't look like a MongoDB address. It starts with mongodb:// or mongodb+srv://.");
-  if (/<[^>]*>/.test(address)) throw new Refused("Replace the part between < and > in the address with the real password.");
+  if (!/^mongodb(\+srv)?:\/\/\S+$/.test(address)) throw new Refused(tr`This doesn't look like a MongoDB address. It starts with mongodb:// or mongodb+srv://.`);
+  if (/<[^>]*>/.test(address)) throw new Refused(tr`Replace the part between < and > in the address with the real password.`);
   let client: MongoClient | undefined;
   try {
     client = new MongoClient(address, { serverSelectionTimeoutMS: 10_000, connectTimeoutMS: 10_000, maxPoolSize: 1, appName: "organization-zero", readPreference: "secondaryPreferred", retryWrites: false });
     await client.connect();
     // The app never writes. This makes sure that nobody could, even with a mistake in the app.
     const { authInfo } = await client.db("admin").command({ connectionStatus: 1, showPrivileges: true });
-    if (!authInfo?.authenticatedUsers?.length) throw new Refused("This database is open to everyone, without a user. Create a user that can only read, and use its address.");
+    if (!authInfo?.authenticatedUsers?.length) throw new Refused(tr`This database is open to everyone, without a user. Create a user that can only read, and use its address.`);
     const actions: string[] = (authInfo.authenticatedUserPrivileges ?? []).flatMap((p: any) => p.actions ?? []);
-    if (!actions.length) throw new Refused("The app couldn't confirm that this user can only read, so it didn't connect.");
-    if (actions.some((a) => CHANGES.test(a))) throw new Refused("This user can also change your data, so the app won't use it. Create one that can only read, and paste its address.");
+    if (!actions.length) throw new Refused(tr`The app couldn't confirm that this user can only read, so it didn't connect.`);
+    if (actions.some((a) => CHANGES.test(a))) throw new Refused(tr`This user can also change your data, so the app won't use it. Create one that can only read, and paste its address.`);
     return client;
   } catch (e) {
     await client?.close().catch(() => {});
@@ -154,12 +155,12 @@ export const mongo: DataSource = {
       if (!db) {
         const { databases } = await client.db("admin").admin().listDatabases({ nameOnly: true, authorizedDatabases: true });
         const names = databases.map((d) => d.name).filter((n) => !["admin", "local", "config"].includes(n));
-        if (!names.length) throw new Refused("This user can't see any database.");
+        if (!names.length) throw new Refused(tr`This user can't see any database.`);
         if (names.length > 1) return { choose: names };
         db = names[0];
       }
       const list = (await client.db(db).listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name).filter((n) => !n.startsWith("system.")).sort().slice(0, 100);
-      if (!list.length) throw new Refused(`There is nothing to read in "${db}". Check the name of the database in the address.`);
+      if (!list.length) throw new Refused(tr`There is nothing to read in "${db}". Check the name of the database in the address.`);
       const collections: Collection[] = [];
       for (const name of list) {
         const from = client.db(db).collection(name);
@@ -169,7 +170,7 @@ export const mongo: DataSource = {
           if (fields.length) collections.push({ name, count: await from.estimatedDocumentCount({ maxTimeMS: TIME }).catch(() => 0), open: !words(name).some((w) => PRIVATE.test(w)), fields });
         } catch { /* A collection this user can't read isn't offered. */ }
       }
-      if (!collections.length) throw new Refused("This user can't read anything in this database, or it is empty.");
+      if (!collections.length) throw new Refused(tr`This user can't read anything in this database, or it is empty.`);
       return { map: { name: db, collections } };
     } catch (e) { throw explain(e); } finally { await client.close().catch(() => {}); }
   },
@@ -181,7 +182,7 @@ export const mongo: DataSource = {
         try {
           return asText(await client.db(database.name).collection(collection).aggregate(steps as any, { maxTimeMS: TIME, allowDiskUse: false }).toArray());
         } catch (e: any) {
-          if (/MaxTimeMS/i.test(`${e?.codeName} ${e?.message}`)) throw new Refused("This took too long and was stopped, to protect the database. Look at a shorter period or fewer documents.");
+          if (/MaxTimeMS/i.test(`${e?.codeName} ${e?.message}`)) throw new Refused(tr`This took too long and was stopped, to protect the database. Look at a shorter period or fewer documents.`);
           // The employee needs to know what to fix. These messages speak about the question, never about the address.
           if (typeof e?.code === "number" && e.name === "MongoServerError") throw new Refused(`The question has a mistake: ${String(e.message).slice(0, 300)}`);
           throw explain(e);
@@ -209,6 +210,6 @@ export function cleanDatabase(d: any): Database {
     name: String(c.name), count: Number(c.count) || 0, open: !!c.open,
     fields: (Array.isArray(c.fields) ? c.fields : []).slice(0, 60).map((f: any): DataField => ({ path: String(f.path), type: String(f.type), open: !!f.open, ...(f.personal ? { personal: true } : {}) })),
   }));
-  if (!d?.name || !collections.some((c: Collection) => c.open && c.fields.some((f) => f.open))) throw new Refused("Open at least one collection for your employees.");
+  if (!d?.name || !collections.some((c: Collection) => c.open && c.fields.some((f) => f.open))) throw new Refused(tr`Open at least one collection for your employees.`);
   return { name: String(d.name), collections };
 }

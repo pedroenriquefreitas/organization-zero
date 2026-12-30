@@ -1,3 +1,4 @@
+import { tr } from "../../shared/language.ts";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { readCompany, type Company, type Files } from "../../shared/model.ts";
 
@@ -8,7 +9,7 @@ export async function call<T = any>(path: string, data?: object): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api/${path}`, data ? { method: "POST", body: JSON.stringify(data) } : undefined);
-  } catch { throw new Error("The app isn't answering. Check that its window is still open."); }
+  } catch { throw new Error(tr`The app isn't answering. Check that its window is still open.`); }
   const body = await res.json();
   if (!res.ok || body.error) throw Object.assign(new Error(body.error), { trouble: body.trouble, stops: body.stops });
   return body;
@@ -19,7 +20,7 @@ export async function* stream<T = any>(path: string, data: object, signal: Abort
   let res: Response;
   try {
     res = await fetch(`/api/${path}`, { method: "POST", body: JSON.stringify(data), signal });
-  } catch { throw new Error("The app isn't answering. Check that its window is still open."); }
+  } catch { throw new Error(tr`The app isn't answering. Check that its window is still open.`); }
   if (res.headers.get("content-type") === "application/json") throw new Error((await res.json()).error);
   const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   for (let rest = ""; ;) {

@@ -1,4 +1,5 @@
 // The person says which results they want, and gets a team that can bring them. Nobody has to think about employees first.
+import { tr } from "../../shared/language.ts";
 import { useRef, useState, type ReactNode } from "react";
 import { settle, type Ai, type Company } from "../../shared/model.ts";
 import { withDepartment } from "../../shared/departments.ts";
@@ -46,21 +47,21 @@ export function OwnAi({ setting, wants, onTeam, onClose }: { setting: Setting; w
     try { await navigator.clipboard.writeText(prompt); setCopied(true); } catch { setShown(prompt); }
   });
   return (
-    <Dialog title="Use your own Claude or ChatGPT" onClose={onClose}>
+    <Dialog title={tr`Use your own Claude or ChatGPT`} onClose={onClose}>
       <form className="ownai" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); attempt(async () => { const { team } = await call("paste", { ...setting, text: answer }); onTeam(team); onClose(); }); }}>
-        <p>Talk about your team there as long as you like. It uses your own subscription, so it costs nothing here.</p>
+        <p>{tr`Talk about your team there as long as you like. It uses your own subscription, so it costs nothing here.`}</p>
         <ol>
-          <li><b>Copy this text and paste it there</b>
-            <small>It has what you wrote{setting.team.employees.length > 0 ? ", the text about your company, your people, their jobs and your rules" : ""}. It never has your keys or anything from your connected tools.</small>
-            <div className="row"><button type="button" className="btn main" onClick={copy}>{copied ? "Copied" : "Copy the text"}</button>
-              <a className="btn" href="https://claude.ai/new" target="_blank" rel="noreferrer">Open Claude</a><a className="btn" href="https://chatgpt.com" target="_blank" rel="noreferrer">Open ChatGPT</a></div>
-            {shown && <textarea readOnly rows={5} value={shown} aria-label="The text to copy" onFocus={(e) => e.target.select()} />}</li>
-          <li><b>Answer its questions, and say when the team is good</b><small>Then it writes a block of code. You don’t need to understand it.</small></li>
-          <li><b>Copy that block and paste it here</b>
-            <textarea required rows={5} value={answer} aria-label="The answer from your Claude or ChatGPT" placeholder="Paste the answer here" onChange={(e) => setAnswer(e.target.value)} /></li>
+          <li><b>{tr`Copy this text and paste it there`}</b>
+            <small>{tr`It has what you wrote${setting.team.employees.length > 0 ? tr`, the text about your company, your people, their jobs and your rules` : ""}. It never has your keys or anything from your connected tools.`}</small>
+            <div className="row"><button type="button" className="btn main" onClick={copy}>{copied ? tr`Copied` : tr`Copy the text`}</button>
+              <a className="btn" href="https://claude.ai/new" target="_blank" rel="noreferrer">{tr`Open Claude`}</a><a className="btn" href="https://chatgpt.com" target="_blank" rel="noreferrer">{tr`Open ChatGPT`}</a></div>
+            {shown && <textarea readOnly rows={5} value={shown} aria-label={tr`The text to copy`} onFocus={(e) => e.target.select()} />}</li>
+          <li><b>{tr`Answer its questions, and say when the team is good`}</b><small>{tr`Then it writes a block of code. You don’t need to understand it.`}</small></li>
+          <li><b>{tr`Copy that block and paste it here`}</b>
+            <textarea required rows={5} value={answer} aria-label={tr`The answer from your Claude or ChatGPT`} placeholder={tr`Paste the answer here`} onChange={(e) => setAnswer(e.target.value)} /></li>
         </ol>
         {error && <p className="banner" role="alert">{error}</p>}
-        <div className="row"><button className="btn main">Show me the team</button><span className="soft">Nothing is saved yet.</span></div>
+        <div className="row"><button className="btn main">{tr`Show me the team`}</button><span className="soft">{tr`Nothing is saved yet.`}</span></div>
       </form>
     </Dialog>
   );
@@ -72,12 +73,12 @@ export function Wants({ value, onText, connected, onAsk, onKey, onOwn, label, pl
 }) {
   return (
     <>
-      <Field label={label} hint="Say it or write it, as long as you like. You don’t need to know which employees you need. The app works that out.">
+      <Field label={label} hint={tr`Say it or write it, as long as you like. You don’t need to know which employees you need. The app works that out.`}>
         <Write required minLength={10} maxLength={20000} rows={9} value={value} placeholder={placeholder} onText={onText} /></Field>
       <div className="ways">
-        <div><button className="btn main big" disabled={!connected && !onKey} onClick={(e) => { if (!connected) { e.preventDefault(); onKey?.(); } else if (e.currentTarget.form!.reportValidity()) { e.preventDefault(); onAsk(); } }}>Propose a team</button>
-          <small>{connected ? "Usually costs about 5 cents of a dollar, or nothing on a ChatGPT plan." : "Connect Claude or ChatGPT for this. The free way needs nothing."}</small></div>
-        <div><button type="button" className="btn big" onClick={(e) => { if (e.currentTarget.form!.reportValidity()) onOwn(); }}>Use my own Claude or ChatGPT</button><small>Free with your own account. Takes a few more minutes.</small></div>
+        <div><button className="btn main big" disabled={!connected && !onKey} onClick={(e) => { if (!connected) { e.preventDefault(); onKey?.(); } else if (e.currentTarget.form!.reportValidity()) { e.preventDefault(); onAsk(); } }}>{tr`Propose a team`}</button>
+          <small>{connected ? tr`Usually costs about 5 cents of a dollar, or nothing on a ChatGPT plan.` : tr`Connect Claude or ChatGPT for this. The free way needs nothing.`}</small></div>
+        <div><button type="button" className="btn big" onClick={(e) => { if (e.currentTarget.form!.reportValidity()) onOwn(); }}>{tr`Use my own Claude or ChatGPT`}</button><small>{tr`Free with your own account. Takes a few more minutes.`}</small></div>
       </div>
       {children}
     </>
@@ -101,24 +102,24 @@ export function BuildTeam({ connected, onManual, onClose }: { connected: boolean
   const changes = d && toApply(base, d);
   const nothing = changes && !changes.employees.length && !changes.jobs.length && !changes.leaving.length && !changes.endingJobs.length && !changes.rules.length && JSON.stringify(changes.shape) === JSON.stringify(toApply(base, base).shape);
   return (
-    <Dialog title={d ? "What would change" : "What results do you want?"} wide={d || busy ? "full" : true} onClose={onClose}>
+    <Dialog title={d ? tr`What would change` : tr`What results do you want?`} wide={d || busy ? "full" : true} onClose={onClose}>
       {error && <p className="banner" role="alert">{error}</p>}
       {busy || (!d ? <form onSubmit={(e) => { e.preventDefault(); if (connected) ask(wants); else setOwn(true); }}>
-        <Wants value={wants} onText={setWants} connected={connected} onAsk={() => ask(wants)} onOwn={() => setOwn(true)} label={`What should ${c.name} get done?`}
-          placeholder="For example: I want more people to hear about us. Three good posts a week, an article every month that shows up on Google, and someone watching what competitors do." />
+        <Wants value={wants} onText={setWants} connected={connected} onAsk={() => ask(wants)} onOwn={() => setOwn(true)} label={tr`What should ${c.name} get done?`}
+          placeholder={tr`For example: I want more people to hear about us. Three good posts a week, an article every month that shows up on Google, and someone watching what competitors do.`} />
         <Departments team={base} onChoose={(x) => {
           const after = withDepartment(base, x), numbers = wantsNumbers(x) && !c.connections.some((k) => k.id === "sec");
-          setD({ ...after, ...settle(base, after), about: "", why: numbers ? "They work best with “Official company numbers”. It’s free and needs no key: connect it under Connections after you say yes." : "" });
+          setD({ ...after, ...settle(base, after), about: "", why: numbers ? tr`They work best with “Official company numbers”. It’s free and needs no key: connect it under Connections after you say yes.` : "" });
         }} />
-        <button type="button" className="link start" onClick={onManual}>I know who I need. Let me fill it in myself</button>
+        <button type="button" className="link start" onClick={onManual}>{tr`I know who I need. Let me fill it in myself`}</button>
       </form> : <div className="review">
         {d.why && <p className="lead">{d.why}</p>}
         <Crew d={d} base={base} about={about} tools={{ database: c.database, connections: c.connections }} onChange={setD} />
         <form className="wish" onSubmit={(e) => { e.preventDefault(); ask(more.trim()); }}>
-          <Write single required aria-label="What should be different?" placeholder="Want something different? Say it here" maxLength={2000} value={more} onText={setMore} />
-          <button className="btn" disabled={!connected}>Change the proposal</button></form>
-        <div className="row"><button className="btn main big" disabled={nothing || saving} onClick={async () => { setSaving(true); if (await act({ type: "applyTeam", ...changes })) onClose(); setSaving(false); }}>{nothing ? "Nothing would change" : "Yes, make these changes"}</button>
-          <button className="btn big" onClick={() => setD(undefined)}>Start over</button><span className="soft">Nothing is saved until you say yes.</span></div>
+          <Write single required aria-label={tr`What should be different?`} placeholder={tr`Want something different? Say it here`} maxLength={2000} value={more} onText={setMore} />
+          <button className="btn" disabled={!connected}>{tr`Change the proposal`}</button></form>
+        <div className="row"><button className="btn main big" disabled={nothing || saving} onClick={async () => { setSaving(true); if (await act({ type: "applyTeam", ...changes })) onClose(); setSaving(false); }}>{nothing ? tr`Nothing would change` : tr`Yes, make these changes`}</button>
+          <button className="btn big" onClick={() => setD(undefined)}>{tr`Start over`}</button><span className="soft">{tr`Nothing is saved until you say yes.`}</span></div>
       </div>)}
       {own && <OwnAi setting={setting} wants={wants} onTeam={got} onClose={() => setOwn(false)} />}
     </Dialog>

@@ -1,3 +1,4 @@
+import { tr } from "../../shared/language.ts";
 import "@fontsource-variable/onest";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -26,7 +27,7 @@ function useAddress() {
   useEffect(() => { const f = () => set(read()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   return a;
 }
-const VIEWS = [["team", "Team"], ["board", "Board"], ["inbox", "Inbox"], ["routines", "Routines"], ["rules", "Rules"], ["forum", "Forum"], ["connections", "Connections"]];
+const VIEWS = [["team", tr`Team`], ["board", tr`Board`], ["inbox", tr`Inbox`], ["routines", tr`Routines`], ["rules", tr`Rules`], ["forum", tr`Forum`], ["connections", tr`Connections`]];
 
 /** The screens of a company. */
 function Shell({ office, view, item, left, right, home, unread = 0, id = "", onKey = () => {} }: { office: Office; id?: string; view: string; item?: string; left: React.ReactNode; right?: React.ReactNode; home: Home; unread?: number; onKey?: () => void }) {
@@ -42,8 +43,8 @@ function Shell({ office, view, item, left, right, home, unread = 0, id = "", onK
     <OfficeContext.Provider value={office}>
       <header className="top">
         {left}
-        <nav aria-label="Screens">{VIEWS.map(([id, name]) => <button key={id} aria-current={shown === id ? "page" : undefined} className={id === "inbox" && arrived.length ? "lit" : ""} onClick={() => open(id)}>{name}{id === "inbox" && waiting > 0 && <em aria-label={`${waiting} waiting`}>{waiting}</em>}{id === "inbox" && !waiting && toRead(c).length > 0 && <em className="new" aria-label={`${toRead(c).length} to read`}>{toRead(c).length}</em>}{id === "forum" && unread > 0 && <em className="new" aria-label={`${unread} new`}>{unread}</em>}</button>)}</nav>
-        <div className="row"><span className="soft money">Today {usd(spentToday(c, now, false))} of {usd(c.dailyLimitUsd)}</span>{right}</div>
+        <nav aria-label={tr`Screens`}>{VIEWS.map(([id, name]) => <button key={id} aria-current={shown === id ? "page" : undefined} className={id === "inbox" && arrived.length ? "lit" : ""} onClick={() => open(id)}>{name}{id === "inbox" && waiting > 0 && <em aria-label={tr`${waiting} waiting`}>{waiting}</em>}{id === "inbox" && !waiting && toRead(c).length > 0 && <em className="new" aria-label={tr`${toRead(c).length} to read`}>{toRead(c).length}</em>}{id === "forum" && unread > 0 && <em className="new" aria-label={tr`${unread} new`}>{unread}</em>}</button>)}</nav>
+        <div className="row"><span className="soft money">{tr`Today ${usd(spentToday(c, now, false))} of ${usd(c.dailyLimitUsd)}`}</span>{right}</div>
       </header>
       <main className={`view on-${shown}`}>
         {shown === "board" ? <Board item={view === "board" ? item : undefined} /> : shown === "inbox" ? <Inbox id={view === "inbox" ? item : undefined} /> : shown === "rules" ? <Rules number={view === "rules" && item ? +item : undefined} />
@@ -51,7 +52,7 @@ function Shell({ office, view, item, left, right, home, unread = 0, id = "", onK
       </main>
       <Arrivals runs={arrived} />
       <Terminal />
-      {view === "work" && <Dialog title={run?.title ?? "This work isn’t here anymore"} wide="full" onClose={() => open(behind)}>{run && <RunView key={run.id} run={run} onOpen={(id) => open(`work/${id}`)} />}</Dialog>}
+      {view === "work" && <Dialog title={run?.title ?? tr`This work isn’t here anymore`} wide="full" onClose={() => open(behind)}>{run && <RunView key={run.id} run={run} onOpen={(id) => open(`work/${id}`)} />}</Dialog>}
     </OfficeContext.Provider>
   );
 }
@@ -83,26 +84,26 @@ function Live({ home, id, view, item, reload }: { home: Home; id: string; view: 
   useEffect(() => { localStorage.setItem("last", id); }, [id]);
   const unread = latest.filter((at) => at > seen).length;
   const message = problem || error;
-  const alert = message && <div className="toast" role="alert"><span>{message}</span>{problem && <button className="x" onClick={() => setProblem("")} aria-label="Dismiss">×</button>}</div>;
+  const alert = message && <div className="toast" role="alert"><span>{message}</span>{problem && <button className="x" onClick={() => setProblem("")} aria-label={tr`Dismiss`}>×</button>}</div>;
   // The chosen AIs that aren't connected. Another one takes over, if there is one.
   const wanted = new Set(company?.employees.map((e) => aiFor(company, e.id)).map((ai) => (ai === "opus" ? "claude" : ai)));
   const lacking = [...wanted].filter((ai) => !home[ai]);
   const instead = home.claude ? "Claude Sonnet" : home.chatgpt ? "ChatGPT" : undefined;
-  if (!office) return <main className="empty">{alert || <p className="soft">Opening</p>}{error && <button className="btn" onClick={() => { location.hash = "new"; }}>See all companies</button>}</main>;
+  if (!office) return <main className="empty">{alert || <p className="soft">{tr`Opening`}</p>}{error && <button className="btn" onClick={() => { location.hash = "new"; }}>{tr`See all companies`}</button>}</main>;
   return (
     <>
-      {home.practice && <p className="strip">Practice mode. The work is made up, and nothing costs money.</p>}
-      {lacking.length > 0 && <p className="strip">{home.plan === "again" && lacking.includes("chatgpt") ? "Your ChatGPT sign-in ended. " : ""}{!instead ? "Your team can’t work yet. " : `${lacking.map((ai) => AIS[ai].name.split(" ")[0]).join(" and ")} ${lacking.length > 1 ? "aren’t" : "isn’t"} connected, so ${instead} does that work for now. `}
-        <button className="link" onClick={() => open("settings")}>{instead ? "Change it in Settings" : "Connect Claude or ChatGPT"}</button></p>}
+      {home.practice && <p className="strip">{tr`Practice mode. The work is made up, and nothing costs money.`}</p>}
+      {lacking.length > 0 && <p className="strip">{home.plan === "again" && lacking.includes("chatgpt") ? tr`Your ChatGPT sign-in ended. ` : ""}{!instead ? tr`Your team can’t work yet. ` : tr`${lacking.map((ai) => AIS[ai].name.split(" ")[0]).join(tr` and `)} ${lacking.length > 1 ? tr`aren’t` : tr`isn’t`} connected, so ${instead} does that work for now. `}
+        <button className="link" onClick={() => open("settings")}>{instead ? tr`Change it in Settings` : tr`Connect Claude or ChatGPT`}</button></p>}
       <Shell office={office} view={view} item={item} id={id} home={home} onKey={reload}
         left={<Picker home={home} id={id} name={company!.name} onPick={(x) => { location.hash = x; reload(); }} />} unread={unread}
-        right={<><AboutHere /><button className="link" aria-current={view === "settings" ? "page" : undefined} onClick={() => open("settings")}>Settings</button></>} />
+        right={<><AboutHere /><button className="link" aria-current={view === "settings" ? "page" : undefined} onClick={() => open("settings")}>{tr`Settings`}</button></>} />
       {asking && <StopFirst key={asking.stops.join()} c={company!} now={now} stops={asking.stops} onAnswer={asking.answer} />}
       <Dock>{alert}</Dock>
     </>
   );
 }
-const AboutHere = () => <AboutButton about={useAbout()} more={<Pictures />}>About the company</AboutButton>;
+const AboutHere = () => <AboutButton about={useAbout()} more={<Pictures />}>{tr`About the company`}</AboutButton>;
 /** Messages must sit above an open dialog, which the browser always draws on top. */
 function Dock({ children }: { children: React.ReactNode }) {
   const ref = useCallback((el: HTMLDivElement | null) => { if (el) { el.hidePopover?.(); el.showPopover?.(); } }, [children]);

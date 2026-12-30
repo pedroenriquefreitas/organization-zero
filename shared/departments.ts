@@ -1,6 +1,9 @@
 // Ready-made departments: a manager with their people, or one specialist, taken out of an example company and added to somebody's own team.
 import { coordinatorOf, leaders, planOf, slug, type Company, type Draft, type Employee, type Group, type Job } from "./model.ts";
 
+/** How the name of an example company ends, in each language of the app. */
+export const EXAMPLE = / \((example|exemplo|ejemplo|exemple|Beispiel)\)$/;
+
 type Team = Group & Pick<Draft, "rules">;
 export type Department = { id: string; name: string; /** The example it comes from. */ from: string; people: Employee[]; jobs: Job[]; rules: Draft["rules"] };
 
@@ -9,7 +12,7 @@ export function departmentsOf(id: string, c: Company): Department[] {
   const lead = coordinatorOf(c);
   return c.employees.filter((e) => e.id !== lead && !e.manager).map((head) => {
     const people = [head, ...c.employees.filter((e) => e.manager === head.id)], ids = people.map((e) => e.id);
-    return { id: `${id}/${head.id}`, name: head.role, from: c.name.replace(" (example)", ""), people,
+    return { id: `${id}/${head.id}`, name: head.role, from: c.name.replace(EXAMPLE, ""), people,
       // How a manager plans belongs to the app, so nothing has to be copied for it.
       jobs: c.jobs.filter((j) => ids.includes(j.employee) && !(leaders(c).includes(j.employee) && planOf(c, j.employee)?.id === j.id)),
       rules: c.rules.map((r) => ({ text: r.text, appliesTo: r.appliesTo === "everyone" ? ids : r.appliesTo.filter((x) => ids.includes(x)) })).filter((r) => r.appliesTo.length) };

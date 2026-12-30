@@ -1,5 +1,6 @@
 // Google Analytics and Google Search Console, read with the key of a "service account": an extra user the person invites, who can only look.
 // The comparisons are done here, so an agent gets what changed instead of two long lists to compare by itself.
+import { tr } from "../shared/language.ts";
 import { createSign } from "node:crypto";
 import type { Lookup } from "../shared/connections.ts";
 import { cut, explain, trouble, type Secret, type ToolSource } from "./connections.ts";
@@ -16,8 +17,8 @@ const LETTERS = 12_000;
 /** What the app needs from the file Google gives. The rest isn't kept. */
 export function keyFrom(file: string): { email: string; key: string } {
   let d: any;
-  try { d = JSON.parse(file); } catch { throw new Refused("This isn't the file from Google. It ends in .json, and Google downloads it when you create the key."); }
-  if (d?.type !== "service_account" || !/^[\w.+-]+@[\w-]+(\.[\w-]+)*\.gserviceaccount\.com$/.test(d.client_email ?? "") || !/PRIVATE KEY/.test(d.private_key ?? "")) throw new Refused("This is another file from Google. The right one belongs to a service account, and has a private key in it.");
+  try { d = JSON.parse(file); } catch { throw new Refused(tr`This isn't the file from Google. It ends in .json, and Google downloads it when you create the key.`); }
+  if (d?.type !== "service_account" || !/^[\w.+-]+@[\w-]+(\.[\w-]+)*\.gserviceaccount\.com$/.test(d.client_email ?? "") || !/PRIVATE KEY/.test(d.private_key ?? "")) throw new Refused(tr`This is another file from Google. The right one belongs to a service account, and has a private key in it.`);
   return { email: d.client_email, key: d.private_key };
 }
 
@@ -44,7 +45,7 @@ function asking(secret: Secret): Ask {
     if (!token || token.until < Date.now()) {
       const at = Math.floor(Date.now() / 1000), head = `${packed({ alg: "RS256", typ: "JWT" })}.${packed({ iss: email, scope: SCOPES, aud: "https://oauth2.googleapis.com/token", iat: at, exp: at + 3600 })}`;
       let signed: string;
-      try { signed = `${head}.${packed(createSign("RSA-SHA256").update(head).sign(key))}`; } catch { throw trouble("The key in this file is damaged.", "", [{ text: "Create a new key for the service account, and choose the new file.", link: "https://console.cloud.google.com/iam-admin/serviceaccounts" }]); }
+      try { signed = `${head}.${packed(createSign("RSA-SHA256").update(head).sign(key))}`; } catch { throw trouble(tr`The key in this file is damaged.`, "", [{ text: tr`Create a new key for the service account, and choose the new file.`, link: "https://console.cloud.google.com/iam-admin/serviceaccounts" }]); }
       const got = await send("https://oauth2.googleapis.com/token", { method: "POST", body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: signed }) });
       token = { text: got.access_token, until: Date.now() + 50 * 60_000 };
     }
@@ -169,7 +170,7 @@ export const google: ToolSource = {
     // One of the two is enough. If a property was given, it has to work, so nobody thinks it's connected when it isn't.
     if (s.analytics) await compare(s, undefined, ["sessions"], periods(1, Date.now() - DAY), 1);
     const found = await sites(s.ask).catch((e) => { if (!s.analytics) throw e; return []; });
-    if (!s.analytics && !found.length) throw trouble("The key works, but it can't open any website yet.", "", [{ text: "In Search Console, open Settings, then Users and permissions, and add the email address of the service account.", link: "https://search.google.com/search-console/users" }, { text: "For Google Analytics, write the number of the property above." }]);
+    if (!s.analytics && !found.length) throw trouble(tr`The key works, but it can't open any website yet.`, "", [{ text: tr`In Search Console, open Settings, then Users and permissions, and add the email address of the service account.`, link: "https://search.google.com/search-console/users" }, { text: tr`For Google Analytics, write the number of the property above.` }]);
     return TOOLS.filter((t) => (t.needs === "analytics" ? s.analytics : found.length)).map(listed);
   },
   async open(secret, connection) {

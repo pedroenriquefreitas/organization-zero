@@ -1,4 +1,5 @@
 // What an employee gets to work with, whichever AI does the thinking. The limits live here, so no agent has to remember them.
+import { later, tr } from "../shared/language.ts";
 import { DEPTHS, type Ai, type Depth } from "../shared/model.ts";
 import type { Kit, Shown } from "./connections.ts";
 
@@ -30,10 +31,10 @@ export type Brain = (ask: Ask) => Promise<{ value: any; costUsd: number; searche
 
 /** Something went wrong after money may have been spent. */
 export class AgentError extends Error {
-  constructor(message: string, readonly costUsd: number) { super(message); }
+  constructor(message: string, readonly costUsd: number) { super(tr(message)); }
 }
 
-export const TOO_EXPENSIVE = "It reached the job's cost limit before finishing. You can raise the limit in the job.";
+export const TOO_EXPENSIVE = later`It reached the job's cost limit before finishing. You can raise the limit in the job.`;
 export const WORDS = {
   progress: "Tells the person which step you are starting.",
   plan: "Tells the person your plan, and opens what you need for as deep as you choose to go.",

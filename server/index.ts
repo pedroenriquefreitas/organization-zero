@@ -28,7 +28,7 @@ const port = Number(process.env.PORT ?? 4000);
 createApp({
   // Practice work is kept apart, so it never mixes with real work.
   companies: resolve(home, process.env.COMPANIES ?? (practicing ? "practice" : "companies")),
-  examples: resolve(root, "examples"), screen: resolve(root, "web/dist"), envFile,
+  examples: resolve(root, "examples"), language: resolve(home, ".language"), screen: resolve(root, "web/dist"), envFile,
   brain: practicing ? practice() : awake(agent), practice: practicing,
   addresses: resolve(home, practicing ? "practice/.databases.json" : ".databases.json"), data: practicing ? practiceData : mongo,
   secrets: resolve(home, practicing ? "practice/.connections.json" : ".connections.json"), tools: practicing ? { mcp: practiceTools, api: practiceTools, email: practiceTools, open: practiceTools, google: practiceTools, blog: practiceTools } : { mcp, api, email, open: sec, google, blog: wordpress },

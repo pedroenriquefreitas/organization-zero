@@ -1,5 +1,6 @@
 // The person types the name of a tool, and an agent finds out on the web how to connect it. The agent never sees a key,
 // and what it finds is only a proposal: the app checks the address, and the person sees whose it is before pasting a key.
+import { tr } from "../shared/language.ts";
 import { ownSite, type Guide } from "../shared/connections.ts";
 import { slug, type Ai } from "../shared/model.ts";
 import type { Ask, Brain } from "./agent.ts";
@@ -28,7 +29,7 @@ const web = (v: unknown) => { const u = str(v, 500); return /^https:\/\/[^\s"<>]
 /** Looks on the web how to connect a tool. */
 export async function findGuide(brain: Brain, wanted: string, o: { ai: Ai; language: string } & Pick<Ask, "signal" | "onActivity">): Promise<Guide> {
   const name = str(wanted, 60);
-  if (name.length < 2) throw new Refused("Write the name of the tool.");
+  if (name.length < 2) throw new Refused(tr`Write the name of the tool.`);
   const read: string[] = [];
   const { value: v } = await brain({
     ai: o.ai, effort: "low", maxCostUsd: 0.15, web: { most: 4 }, signal: o.signal, schema,

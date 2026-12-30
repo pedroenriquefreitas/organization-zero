@@ -1,9 +1,10 @@
 // The plan: what the team will do, when and why. It sits on top of the board, and nothing in it starts before the person says yes.
+import { listed, tr } from "../../shared/language.ts";
 import { useEffect, useState } from "react";
-import { aiFor, below, clock, coordinatorOf, DAYS, headline, leaders, moment, needs, type Company, type Employee, type Plan, type PlanLine } from "../../shared/model.ts";
+import { aiFor, below, clock, coordinatorOf, headline, leaders, moment, needs, type Company, type Employee, type Plan, type PlanLine } from "../../shared/model.ts";
 import { ANY_GOAL, before, closes, leadsTo, lineCost, linesOf, lineState, planCost, planMinutes, progress } from "../../shared/plan.ts";
 import { useOffice } from "./api.ts";
-import { DAY_NAMES, Dialog, Face, Field, Icon, nameOf, usd, when } from "./parts.tsx";
+import { DAY_NAMES, Dialog, Face, Field, Icon, nameOf, usd, when, SHORT_DAYS } from "./parts.tsx";
 import { daysText } from "./routines.tsx";
 import { Write } from "./voice.tsx";
 
@@ -24,15 +25,15 @@ export function Plans({ by }: { /** Who the person wants a plan from. */ by?: st
   const settled = !!running && !linesOf(running).some((l) => ["next", "working", "asks", "later", "problem", "blocked"].includes(lineState(c, running, l).is));
   const starts = asking || !!by || !running;
   return (
-    <section className="planspace" aria-label="Plan">
+    <section className="planspace" aria-label={tr`Plan`}>
       {open_ ? <PlanView key={open_.id} plan={open_} /> : starts && <NewPlan key={by} by={by && lead.includes(by) ? by : coordinatorOf(c) ?? lead[0]} replaces={running} onClose={running ? () => { setAsking(false); if (by) open("board"); } : undefined} />}
       {running && <PlanView key={running.id} plan={running} closed={!!open_} />}
       {settled && !open_ && !starts && <NewPlan key={`after-${running.id}`} by={coordinatorOf(c) ?? lead[0]} next />}
       {(older.length > 0 || (running && !open_ && !starts && !settled)) && <div className="row">
-        {running && !open_ && !starts && !settled && <button className="btn" onClick={() => setAsking(true)}>Make the next plan</button>}
-        {older.length > 0 && <details className="older"><summary>Earlier plans ({older.length})</summary>{older.slice(0, 20).map((p) => <button key={p.id} className="link" onClick={() => setPast(p)}>{p.goal}, {when(c, p.at)}</button>)}</details>}
+        {running && !open_ && !starts && !settled && <button className="btn" onClick={() => setAsking(true)}>{tr`Make the next plan`}</button>}
+        {older.length > 0 && <details className="older"><summary>{tr`Earlier plans (${older.length})`}</summary>{older.slice(0, 20).map((p) => <button key={p.id} className="link" onClick={() => setPast(p)}>{tr(p.goal)}, {when(c, p.at)}</button>)}</details>}
       </div>}
-      {past && <Dialog title="Earlier plan" wide="full" onClose={() => setPast(undefined)}><PlanView plan={past} /></Dialog>}
+      {past && <Dialog title={tr`Earlier plan`} wide="full" onClose={() => setPast(undefined)}><PlanView plan={past} /></Dialog>}
     </section>
   );
 }
@@ -45,26 +46,26 @@ function NewPlan({ by, replaces, next, onClose }: { by: string; replaces?: Plan;
   const able = leaders(c).filter((id) => below(c, id).length);
   return (
     <form className="newplan" onSubmit={async (e) => { e.preventDefault(); setBusy(true); const ok = await act({ type: "plan", by: who, goal }); setBusy(false); if (ok) onClose?.(); }}>
-      <h2>{next ? "What’s next?" : "What should the team get done?"}</h2>
-      <div className="composer"><Write rows={2} value={goal} onText={setGoal} aria-label="What the plan is for" placeholder={`Leave it empty and ${nameOf(c, who)} decides what matters most. Or say what to focus on, such as new customers.`} />
-        <div className="tools"><button className="btn main" disabled={busy}>Make a plan</button>
-          {able.length > 1 && <select className="chip" aria-label="Who plans" value={who} onChange={(e) => setWho(e.target.value)}>{able.map((id) => <option key={id} value={id}>{nameOf(c, id)} plans</option>)}</select>}
-          {onClose && <button type="button" className="btn quiet" onClick={onClose}>Cancel</button>}
-          <small>{replaces ? "The current plan goes on until you approve the new one." : "You read it first. Nobody starts before your yes."}</small></div></div>
+      <h2>{next ? tr`What’s next?` : tr`What should the team get done?`}</h2>
+      <div className="composer"><Write rows={2} value={goal} onText={setGoal} aria-label={tr`What the plan is for`} placeholder={tr`Leave it empty and ${nameOf(c, who)} decides what matters most. Or say what to focus on, such as new customers.`} />
+        <div className="tools"><button className="btn main" disabled={busy}>{tr`Make a plan`}</button>
+          {able.length > 1 && <select className="chip" aria-label={tr`Who plans`} value={who} onChange={(e) => setWho(e.target.value)}>{able.map((id) => <option key={id} value={id}>{tr`${nameOf(c, id)} plans`}</option>)}</select>}
+          {onClose && <button type="button" className="btn quiet" onClick={onClose}>{tr`Cancel`}</button>}
+          <small>{replaces ? tr`The current plan goes on until you approve the new one.` : tr`You read it first. Nobody starts before your yes.`}</small></div></div>
     </form>
   );
 }
 
-const around = (m: number) => (m < 4 ? "a few minutes" : `${Math.round(m / 5) * 5 || 5} minutes`);
+const around = (m: number) => (m < 4 ? tr`a few minutes` : tr`${Math.round(m / 5) * 5 || 5} minutes`);
 /** Nobody watches for a quarter of an hour. So the computer says when something arrives, if the person wants that. */
 function TellMe() {
   const can = typeof Notification !== "undefined";
   const [is, set] = useState(can ? Notification.permission : "denied");
-  if (is === "granted") return <small>Your computer tells you when it’s ready.</small>;
-  return is === "default" ? <button className="btn" onClick={() => Notification.requestPermission().then(set)}>Tell me when it’s ready</button> : null;
+  if (is === "granted") return <small>{tr`Your computer tells you when it’s ready.`}</small>;
+  return is === "default" ? <button className="btn" onClick={() => Notification.requestPermission().then(set)}>{tr`Tell me when it’s ready`}</button> : null;
 }
-const STATE = { routine: "Repeats", off: "Routine deleted", next: "In line", working: "Working", asks: "Needs you", done: "Done", failed: "Couldn’t finish", stopped: "Stopped", problem: "Couldn’t start", ended: "Not started", blocked: "On hold", later: "" };
-const list = (names: string[]) => new Intl.ListFormat("en").format([...new Set(names)]);
+const STATE = { routine: tr`Repeats`, off: tr`Routine deleted`, next: tr`In line`, working: tr`Working`, asks: tr`Needs you`, done: tr`Done`, failed: tr`Couldn’t finish`, stopped: tr`Stopped`, problem: tr`Couldn’t start`, ended: tr`Not started`, blocked: tr`On hold`, later: "" };
+const list = (names: string[]) => listed(new Set(names));
 
 /** The leader says in a few words how it will work. The full list is one click away, and the conversation is below. */
 export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
@@ -95,40 +96,40 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
   const given = asks.map((q, i) => answers[i] ?? q.answer ?? "");
 
   if (busy && (plan.yes || !plan.talk.length)) return (
-    <div className="writing" role="status"><Face e={faceOf(c, plan.by)} size={56} working /><div><h2>{plan.yes ? `${name} is telling everyone what you said` : `${name} is writing the plan`}</h2><p className="soft">{plan.goal}</p>{!plan.yes && <p className="soft">This takes about a minute. Nobody starts before your yes.</p>}</div>
-      <button className="btn" onClick={() => act({ type: "planStop", plan: plan.id })}>Cancel</button></div>
+    <div className="writing" role="status"><Face e={faceOf(c, plan.by)} size={56} working /><div><h2>{plan.yes ? tr`${name} is telling everyone what you said` : tr`${name} is writing the plan`}</h2><p className="soft">{tr(plan.goal)}</p>{!plan.yes && <p className="soft">{tr`This takes about a minute. Nobody starts before your yes.`}</p>}</div>
+      <button className="btn" onClick={() => act({ type: "planStop", plan: plan.id })}>{tr`Cancel`}</button></div>
   );
   return (
     <div className={`theplan ${ready ? "asks" : ""}`}>
       <header><Face e={faceOf(c, plan.by)} size={52} />
-        <div><h2>{name}’s plan</h2><p className="is">{ready ? lines.length ? "Nothing starts before your yes" : unwritten ? "Not written yet" : `${name} needs an answer from you first` : `${plan.endedAt ? "Finished or replaced" : "Approved"} ${when(c, plan.endedAt ?? plan.approvedAt ?? plan.at)}`}</p></div>
-        {approved && p.all > 0 && <div className="far"><b>{p.done} of {p.all} done</b><span className="gauge" aria-hidden="true"><i style={{ width: `${(p.done / p.all) * 100}%` }} /></span></div>}
+        <div><h2>{tr`${name}’s plan`}</h2><p className="is">{ready ? lines.length ? tr`Nothing starts before your yes` : unwritten ? tr`Not written yet` : tr`${name} needs an answer from you first` : `${plan.endedAt ? tr`Finished or replaced` : tr`Approved`} ${when(c, plan.endedAt ?? plan.approvedAt ?? plan.at)}`}</p></div>
+        {approved && p.all > 0 && <div className="far"><b>{tr`${p.done} of ${p.all} done`}</b><span className="gauge" aria-hidden="true"><i style={{ width: `${(p.done / p.all) * 100}%` }} /></span></div>}
       </header>
       {!closed && <>
         {plan.summary && lines.length > 0 && <p className="tweet">{plan.summary}</p>}
-        <p className="asked" title={plan.goal}>{plan.goal === ANY_GOAL ? `You left the choice to ${name}` : `You asked for: ${plan.goal}`}</p>
-        {going && <div className="wait"><p><b>{rest > 0 ? `Ready in about ${around(rest)}.` : "It takes a little longer than usual."}</b> You can do something else meanwhile. Only keep the app open and your computer awake.</p><TellMe /></div>}
-        {results.map(({ l, s }) => <div key={l.id} className="first"><span><b>{s.is !== "asks" ? s.run!.unread ? "Your result is ready." : "Your result." : s.run!.waiting?.kind === "question" ? `${nameOf(c, s.run!.employee)} has a question.` : "Your result is ready for your yes."}</b> {headline(s.run!)}</span><button className="btn main" onClick={() => open(`inbox/${s.run!.id}`)}>{s.run!.waiting?.kind === "question" ? "Answer" : "Read it"}</button></div>)}
-        {plan.error && <p className="banner" role="alert">{plan.error} {ready && <button className="link" onClick={() => act({ type: "planAgain", plan: plan.id })}>Try again</button>}</p>}
-        {ready && lines.length > 0 && <section className="asks3" aria-label="Questions"><h3>What only you know</h3><p className="soft">Your answers make the result fit you better. You can also leave them empty.</p>
-          {asks.map((q, i) => <Field key={q.ask} label={q.ask}><Write rows={1} disabled={busy} value={given[i]} placeholder={`If you don’t say: ${q.assume}`} onText={(t) => setAnswers(asks.map((_, n) => (n === i ? t : given[n])))} /></Field>)}
-          <Field label="Is there anything else they should know?"><Write rows={2} disabled={busy} value={extra} placeholder="For example who it’s for, a budget, a date, or something somebody needs" onText={setExtra} /></Field></section>}
+        <p className="asked" title={tr(plan.goal)}>{plan.goal === ANY_GOAL ? tr`You left the choice to ${name}` : tr`You asked for: ${plan.goal}`}</p>
+        {going && <div className="wait"><p><b>{rest > 0 ? tr`Ready in about ${around(rest)}.` : tr`It takes a little longer than usual.`}</b> {tr`You can do something else meanwhile. Only keep the app open and your computer awake.`}</p><TellMe /></div>}
+        {results.map(({ l, s }) => <div key={l.id} className="first"><span><b>{s.is !== "asks" ? s.run!.unread ? tr`Your result is ready.` : tr`Your result.` : s.run!.waiting?.kind === "question" ? tr`${nameOf(c, s.run!.employee)} has a question.` : tr`Your result is ready for your yes.`}</b> {headline(s.run!)}</span><button className="btn main" onClick={() => open(`inbox/${s.run!.id}`)}>{s.run!.waiting?.kind === "question" ? tr`Answer` : tr`Read it`}</button></div>)}
+        {plan.error && <p className="banner" role="alert">{plan.error} {ready && <button className="link" onClick={() => act({ type: "planAgain", plan: plan.id })}>{tr`Try again`}</button>}</p>}
+        {ready && lines.length > 0 && <section className="asks3" aria-label={tr`Questions`}><h3>{tr`What only you know`}</h3><p className="soft">{tr`Your answers make the result fit you better. You can also leave them empty.`}</p>
+          {asks.map((q, i) => <Field key={q.ask} label={q.ask}><Write rows={1} disabled={busy} value={given[i]} placeholder={tr`If you don’t say: ${q.assume}`} onText={(t) => setAnswers(asks.map((_, n) => (n === i ? t : given[n])))} /></Field>)}
+          <Field label={tr`Is there anything else they should know?`}><Write rows={2} disabled={busy} value={extra} placeholder={tr`For example who it’s for, a budget, a date, or something somebody needs`} onText={setExtra} /></Field></section>}
         {lines.length > 0 && <details className="parts" open={shown} onToggle={(e) => setShown(e.currentTarget.open)}>
-          <summary><b>What each person does</b><span className="faces" aria-hidden="true">{people.slice(0, 6).map((id) => <Face key={id} e={faceOf(c, id)} size={24} />)}</span><small>{lines.length} {lines.length === 1 ? "part" : "parts"}, {people.length} {people.length === 1 ? "person" : "people"}</small></summary>
+          <summary><b>{tr`What each person does`}</b><span className="faces" aria-hidden="true">{people.slice(0, 6).map((id) => <Face key={id} e={faceOf(c, id)} size={24} />)}</span><small>{lines.length === 1 ? tr`1 part` : tr`${lines.length} parts`}, {people.length === 1 ? tr`1 person` : tr`${people.length} people`}</small></summary>
           <Lines plan={plan} lines={lines} free={ready && !busy} />
-          {ready && gone.length > 0 && <p className="soft">You removed {gone.map((l, i) => <span key={l.id}>{i > 0 && ", "}“{l.title}” <button className="link" disabled={busy} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id, back: true })}>Bring back</button></span>)}</p>}
+          {ready && gone.length > 0 && <p className="soft">{tr`You removed`} {gone.map((l, i) => <span key={l.id}>{i > 0 && ", "}“{l.title}” <button className="link" disabled={busy} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id, back: true })}>{tr`Bring back`}</button></span>)}</p>}
         </details>}
-        {!!plan.good?.length && lines.length > 0 && <details className="parts tests"><summary><b>What makes it a good result</b><small>{plan.good.length} {plan.good.length === 1 ? "test" : "tests"} it has to pass</small></summary>
-          {plan.aim && <p>{plan.aim}</p>}<ul>{plan.good.map((g) => <li key={g}>{g}</li>)}</ul>{ready && <p className="soft">Something else matters more to you? Tell {name} below.</p>}</details>}
+        {!!plan.good?.length && lines.length > 0 && <details className="parts tests"><summary><b>{tr`What makes it a good result`}</b><small>{tr`${plan.good.length} ${plan.good.length === 1 ? tr`test` : tr`tests`} it has to pass`}</small></summary>
+          {plan.aim && <p>{plan.aim}</p>}<ul>{plan.good.map((g) => <li key={g}>{g}</li>)}</ul>{ready && <p className="soft">{tr`Something else matters more to you? Tell ${name} below.`}</p>}</details>}
         {ready && <>
-          <div className="decide">{lines.length > 0 && <button className="btn main big" disabled={left || busy} onClick={() => act({ type: "planApprove", plan: plan.id, answers: given, extra })}>Approve the plan</button>}
-            <button className="btn quiet" disabled={busy} onClick={() => act({ type: "planDrop", plan: plan.id })}>Drop it</button>
-            {lines.length > 0 && <p>{free ? "It uses your ChatGPT plan" : <>About {cost.once > 0 && usd(cost.once)}{cost.once > 0 && cost.weekly > 0 && ", and then about "}{cost.weekly > 0 && `${usd(cost.weekly)} a week for what repeats`}</>}{minutes > 0 && `, and ready in about ${around(minutes)}`}.{lost > 0 && ` It replaces the current plan, so ${lost === 1 ? "one thing there that hasn’t started won’t start" : `${lost} things there that haven’t started won’t start`}.`}{ready && !!plan.good?.length && lines.some((l) => closes(plan, l) && needs(l).length > 1) && ` Before the last part, ${name} checks if something is missing, and can add up to two pieces of work.`}{left && " Someone in it left the team, so change that part first."}</p>}</div>
+          <div className="decide">{lines.length > 0 && <button className="btn main big" disabled={left || busy} onClick={() => act({ type: "planApprove", plan: plan.id, answers: given, extra })}>{tr`Approve the plan`}</button>}
+            <button className="btn quiet" disabled={busy} onClick={() => act({ type: "planDrop", plan: plan.id })}>{tr`Drop it`}</button>
+            {lines.length > 0 && <p>{free ? tr`It uses your ChatGPT plan` : <>{tr`About ${cost.once > 0 && usd(cost.once)}${cost.once > 0 && cost.weekly > 0 && tr`, and then about `}${cost.weekly > 0 && tr`${usd(cost.weekly)} a week for what repeats`}`}</>}{minutes > 0 && tr`, and ready in about ${around(minutes)}`}.{lost > 0 && tr` It replaces the current plan, so ${lost === 1 ? tr`one thing there that hasn’t started won’t start` : tr`${lost} things there that haven’t started won’t start`}.`}{ready && !!plan.good?.length && lines.some((l) => closes(plan, l) && needs(l).length > 1) && tr` Before the last part, ${name} checks if something is missing, and can add up to two pieces of work.`}{left && tr` Someone in it left the team, so change that part first.`}</p>}</div>
           {!unwritten && <Talk plan={plan} busy={busy} answers={given} extra={extra} />}
         </>}
-        {approved && (asks.length > 0 || plan.extra) && <details className="older"><summary>What you told {name}</summary><ul>{asks.map((q) => <li key={q.ask}>{q.ask} <b>{q.answer || `You didn’t say. Assumed: ${q.assume}`}</b></li>)}{plan.extra && <li><b>{plan.extra}</b></li>}</ul></details>}
-        {approved && plan.talk.length > 0 && <details className="older"><summary>What you and {name} said</summary><Said plan={plan} /></details>}
-        {approved && !plan.endedAt && p.left > 0 && <button className="link end" onClick={() => act({ type: "planEnd", plan: plan.id })}>End this plan, so the rest won’t start</button>}
+        {approved && (asks.length > 0 || plan.extra) && <details className="older"><summary>{tr`What you told ${name}`}</summary><ul>{asks.map((q) => <li key={q.ask}>{q.ask} <b>{q.answer || tr`You didn’t say. Assumed: ${q.assume}`}</b></li>)}{plan.extra && <li><b>{plan.extra}</b></li>}</ul></details>}
+        {approved && plan.talk.length > 0 && <details className="older"><summary>{tr`What you and ${name} said`}</summary><Said plan={plan} /></details>}
+        {approved && !plan.endedAt && p.left > 0 && <button className="link end" onClick={() => act({ type: "planEnd", plan: plan.id })}>{tr`End this plan, so the rest won’t start`}</button>}
       </>}
     </div>
   );
@@ -138,36 +139,36 @@ function Lines({ plan, lines, free }: { plan: Plan; lines: PlanLine[]; /** The p
   const { c, act, open, now, onPlan } = useOffice();
   const [edit, setEdit] = useState<PlanLine>();
   const today = clock(c.timezone, now).day, approved = plan.status === "approved";
-  const dayText = (day: string) => (day === today ? "Today" : day === dayAfter(today, 1) ? "Tomorrow" : `${DAY_NAMES[new Date(`${day}T12:00:00Z`).getUTCDay()]} ${+day.slice(8)}`);
+  const dayText = (day: string) => (day === today ? tr`Today` : day === dayAfter(today, 1) ? tr`Tomorrow` : `${DAY_NAMES[new Date(`${day}T12:00:00Z`).getUTCDay()]} ${+day.slice(8)}`);
   /** In words, because the work goes from one person to the next, and not by the calendar. */
   const starts = (l: PlanLine): [string, string] => {
     const routine = l.repeats ? c.jobs.find((j) => j.id === l.job)?.schedule : undefined;
-    if (l.repeats) return ["Repeats", `${daysText(l.days)}, ${l.time}${!approved && routine?.on ? `. Replaces ${daysText(routine.days)}, ${routine.time}` : ""}`];
+    if (l.repeats) return [tr`Repeats`, `${daysText(l.days)}, ${l.time}${!approved && routine?.on ? tr`. Replaces ${daysText(routine.days)}, ${routine.time}` : ""}`];
     const first = before(plan, l), dated = l.day && moment(c.timezone, l.day, l.time) > now ? `${dayText(l.day)}, ${l.time}` : "";
-    if (first.length) return [`After ${list(first.map((x) => nameOf(c, x.employee)))}`, `When ${list(first.map((x) => `“${x.title}”`))} ${first.length > 1 ? "are" : "is"} done${dated && `, not before ${dated}`}`];
-    return dated ? [dated, "The day you wanted"] : ["Right away", approved ? "" : "As soon as you say yes"];
+    if (first.length) return [tr`After ${list(first.map((x) => nameOf(c, x.employee)))}`, tr`When ${list(first.map((x) => `“${x.title}”`))} ${first.length > 1 ? tr`are` : tr`is`} done${dated && tr`, not before ${dated}`}`];
+    return dated ? [dated, tr`The day you wanted`] : [tr`Right away`, approved ? "" : tr`As soon as you say yes`];
   };
   return <>
-    <div className="planlines" role="table" aria-label="What is in the plan">
-      <div role="row" className="head"><span role="columnheader">What and why</span><span role="columnheader">Who</span><span role="columnheader">When</span><span role="columnheader">{approved ? "How it’s going" : "About"}</span><span role="columnheader" aria-label="Change or remove" /></div>
+    <div className="planlines" role="table" aria-label={tr`What is in the plan`}>
+      <div role="row" className="head"><span role="columnheader">{tr`What and why`}</span><span role="columnheader">{tr`Who`}</span><span role="columnheader">{tr`When`}</span><span role="columnheader">{approved ? tr`How it’s going` : tr`About`}</span><span role="columnheader" aria-label={tr`Change or remove`} /></div>
       {lines.map((l) => {
         const s = approved ? lineState(c, plan, l) : undefined;
         const cost = lineCost(c, l, plan), [start, more] = starts(l);
         const again = s && !plan.endedAt && ["later", "blocked", "problem", "failed", "stopped"].includes(s.is);
         return (
           <div role="row" key={l.id} className={s?.is}>
-            <span role="cell" className="what"><b>{l.title}</b><small>{l.why}</small>{lines.some((x) => x.gaps?.added?.includes(l.id)) && <small className="added">Added after the first results</small>}{l.gaps?.text && <small>{nameOf(c, plan.by)}: {l.gaps.text}</small>}{l.problem && s?.is === "problem" && <small className="bad">{l.problem}</small>}
-              <details><summary>What {nameOf(c, l.employee)} is asked</summary><p>{l.brief}</p>{!l.job && !approved && <p className="soft">This is new for {nameOf(c, l.employee)}. Your yes adds it to their jobs.</p>}</details></span>
+            <span role="cell" className="what"><b>{l.title}</b><small>{l.why}</small>{lines.some((x) => x.gaps?.added?.includes(l.id)) && <small className="added">{tr`Added after the first results`}</small>}{l.gaps?.text && <small>{nameOf(c, plan.by)}: {l.gaps.text}</small>}{l.problem && s?.is === "problem" && <small className="bad">{l.problem}</small>}
+              <details><summary>{tr`What ${nameOf(c, l.employee)} is asked`}</summary><p>{l.brief}</p>{!l.job && !approved && <p className="soft">{tr`This is new for ${nameOf(c, l.employee)}. Your yes adds it to their jobs.`}</p>}</details></span>
             <span role="cell" className="who"><Face e={faceOf(c, l.employee)} size={28} />{nameOf(c, l.employee)}</span>
             <span role="cell" className="when"><b className={l.repeats ? "again" : ""}>{start}</b>{more && <small>{more}</small>}</span>
             <span role="cell" className="how">{s ? s.run ? <button className={`state ${s.is}`} onClick={() => open(s.is === "asks" ? `inbox/${s.run!.id}` : `work/${s.run!.id}`)}>{s.is === "done" && <Icon name="check" size={15} />}{STATE[s.is]}</button>
-                : s.is === "routine" ? <button className="state" onClick={() => open("routines")}>Repeats</button>
-                  : <span className={`state ${s.is}`}>{s.is === "later" && l.gaps?.open ? `${nameOf(c, plan.by)} checks the results` : s.is === "later" ? (s.after ? `Waits for ${nameOf(c, s.after.employee)}` : "Not yet") : STATE[s.is]}</span>
-              : <span title={cost.guess ? "A guess, because nobody did this before" : "What it cost the last times"}>{onPlan && aiFor(c, l.employee, { closes: closes(plan, l) }) === "chatgpt" ? "On your plan" : usd(cost.usd)}{l.repeats && l.days.length > 1 ? <small>{l.days.length} times a week</small> : null}</span>}
-              {s?.is === "blocked" && <small>“{s.after!.title}” didn’t work out</small>}</span>
-            <span role="cell" className="tools">{!approved && <><button className="icon plain" disabled={!free} title="Change" aria-label={`Change “${l.title}”`} onClick={() => setEdit(l)}><Icon name="pencil" size={16} /></button><button className="icon plain" disabled={!free} title="Remove" aria-label={`Remove “${l.title}”`} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id })}><Icon name="trash" size={16} /></button></>}
-              {again && <button className="link" onClick={() => act({ type: "planStart", plan: plan.id, line: l.id })}>{s!.is === "failed" || s!.is === "stopped" ? "Try again" : "Start now"}</button>}
-              {s && !plan.endedAt && ["later", "blocked", "problem"].includes(s.is) && <button className="icon plain" title="Remove" aria-label={`Remove “${l.title}”`} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id })}><Icon name="trash" size={16} /></button>}</span>
+                : s.is === "routine" ? <button className="state" onClick={() => open("routines")}>{tr`Repeats`}</button>
+                  : <span className={`state ${s.is}`}>{s.is === "later" && l.gaps?.open ? tr`${nameOf(c, plan.by)} checks the results` : s.is === "later" ? (s.after ? tr`Waits for ${nameOf(c, s.after.employee)}` : tr`Not yet`) : STATE[s.is]}</span>
+              : <span title={cost.guess ? tr`A guess, because nobody did this before` : tr`What it cost the last times`}>{onPlan && aiFor(c, l.employee, { closes: closes(plan, l) }) === "chatgpt" ? tr`On your plan` : usd(cost.usd)}{l.repeats && l.days.length > 1 ? <small>{tr`${l.days.length} times a week`}</small> : null}</span>}
+              {s?.is === "blocked" && <small>{tr`“${s.after!.title}” didn’t work out`}</small>}</span>
+            <span role="cell" className="tools">{!approved && <><button className="icon plain" disabled={!free} title={tr`Change`} aria-label={tr`Change “${l.title}”`} onClick={() => setEdit(l)}><Icon name="pencil" size={16} /></button><button className="icon plain" disabled={!free} title={tr`Remove`} aria-label={tr`Remove “${l.title}”`} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id })}><Icon name="trash" size={16} /></button></>}
+              {again && <button className="link" onClick={() => act({ type: "planStart", plan: plan.id, line: l.id })}>{s!.is === "failed" || s!.is === "stopped" ? tr`Try again` : tr`Start now`}</button>}
+              {s && !plan.endedAt && ["later", "blocked", "problem"].includes(s.is) && <button className="icon plain" title={tr`Remove`} aria-label={tr`Remove “${l.title}”`} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id })}><Icon name="trash" size={16} /></button>}</span>
           </div>
         );
       })}
@@ -181,9 +182,9 @@ function Said({ plan, busy }: { plan: Plan; busy?: boolean }) {
   const face = faceOf(c, plan.by), name = nameOf(c, plan.by);
   return (
     <ol className="chat">
-      {plan.talk.map((t, i) => t.by === "you" ? <li key={i} className="mine"><p aria-label={`You: ${t.text}`}>{t.text}</p></li>
+      {plan.talk.map((t, i) => t.by === "you" ? <li key={i} className="mine"><p aria-label={tr`You: ${t.text}`}>{t.text}</p></li>
         : <li key={i} className="theirs"><Face e={face} size={34} /><div><b>{name}</b><p>{t.text}</p></div></li>)}
-      {busy && <li className="theirs" role="status"><Face e={face} size={34} working /><div><b>{name}</b><p className="typing" aria-label={`${name} is changing the plan`}><i /><i /><i /></p></div></li>}
+      {busy && <li className="theirs" role="status"><Face e={face} size={34} working /><div><b>{name}</b><p className="typing" aria-label={tr`${name} is changing the plan`}><i /><i /><i /></p></div></li>}
     </ol>
   );
 }
@@ -197,15 +198,15 @@ function Talk({ plan, busy: writing, answers, extra }: { plan: Plan; busy: boole
     <div className="talk">
       <Said plan={plan} busy={writing} />
       <form className="composer" onSubmit={async (e) => { e.preventDefault(); setSending(true); if (await act({ type: "planTalk", plan: plan.id, text, answers, extra })) setText(""); setSending(false); }}>
-        <Write required rows={2} value={text} onText={setText} aria-label={`Talk with ${name} about the plan`} placeholder={plan.lines.length ? `Ask ${name} why, or say what should change. For example: less writing, more about customers who left` : `Answer ${name}`} />
-        <div className="tools">{writing ? <button type="button" className="btn" onClick={() => act({ type: "planStop", plan: plan.id })}>Cancel</button> : <button className="btn" disabled={sending || !text.trim()}>Send to {name}</button>}</div>
+        <Write required rows={2} value={text} onText={setText} aria-label={tr`Talk with ${name} about the plan`} placeholder={plan.lines.length ? tr`Ask ${name} why, or say what should change. For example: less writing, more about customers who left` : tr`Answer ${name}`} />
+        <div className="tools">{writing ? <button type="button" className="btn" onClick={() => act({ type: "planStop", plan: plan.id })}>{tr`Cancel`}</button> : <button className="btn" disabled={sending || !text.trim()}>{tr`Send to ${name}`}</button>}</div>
       </form>
     </div>
   );
 }
 
 type Mode = "now" | "after" | "day" | "week";
-const MODES: [Mode, string][] = [["now", "Right away"], ["after", "After other work"], ["day", "On a day"], ["week", "Every week"]];
+const MODES: [Mode, string][] = [["now", tr`Right away`], ["after", tr`After other work`], ["day", tr`On a day`], ["week", tr`Every week`]];
 function LineForm({ plan, line, onClose }: { plan: Plan; line: PlanLine; onClose: () => void }) {
   const { c, act, now } = useOffice();
   const [l, set] = useState(line);
@@ -218,18 +219,18 @@ function LineForm({ plan, line, onClose }: { plan: Plan; line: PlanLine; onClose
   const wait = (id: string) => set({ ...l, after: needs(l).includes(id) ? needs(l).filter((x) => x !== id) : [...needs(l), id] });
   const day = (n: number) => set({ ...l, days: l.days.includes(n) ? l.days.filter((x) => x !== n) : [...l.days, n].sort() });
   return (
-    <Dialog title="Change this part of the plan" onClose={onClose}>
+    <Dialog title={tr`Change this part of the plan`} onClose={onClose}>
       <form onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "planLine", plan: plan.id, line: l })) onClose(); }}>
-        <Field label="What"><input required maxLength={120} value={l.title} onChange={(e) => set({ ...l, title: e.target.value })} /></Field>
-        <Field label="Who"><select value={l.employee} onChange={(e) => set({ ...l, employee: e.target.value })}>{!people.some((e) => e.id === l.employee) && <option value={l.employee}>Choose someone</option>}{people.map((e) => <option key={e.id} value={e.id}>{e.name}, {e.role}</option>)}</select></Field>
-        <Field label={`What ${nameOf(c, l.employee)} is asked`}><Write required rows={6} value={l.brief} onText={(brief) => set({ ...l, brief })} /></Field>
-        <fieldset className="routine"><legend>When</legend>
+        <Field label={tr`What`}><input required maxLength={120} value={l.title} onChange={(e) => set({ ...l, title: e.target.value })} /></Field>
+        <Field label={tr`Who`}><select value={l.employee} onChange={(e) => set({ ...l, employee: e.target.value })}>{!people.some((e) => e.id === l.employee) && <option value={l.employee}>{tr`Choose someone`}</option>}{people.map((e) => <option key={e.id} value={e.id}>{e.name}, {e.role}</option>)}</select></Field>
+        <Field label={tr`What ${nameOf(c, l.employee)} is asked`}><Write required rows={6} value={l.brief} onText={(brief) => set({ ...l, brief })} /></Field>
+        <fieldset className="routine"><legend>{tr`When`}</legend>
           <div className="row">{MODES.filter(([m]) => m !== "after" || others.length > 0).map(([m, label]) => <button type="button" key={m} className="chip" aria-pressed={mode === m} onClick={() => mode !== m && pick(m)}>{label}</button>)}</div>
           {mode === "after" && <div className="waits">{others.map((x) => <label key={x.id}><input type="checkbox" checked={needs(l).includes(x.id)} onChange={() => wait(x.id)} /><Face e={faceOf(c, x.employee)} size={24} /><span>{x.title}</span></label>)}</div>}
-          {(mode === "week" || mode === "day") && <div className="row">{mode === "week" ? [1, 2, 3, 4, 5, 6, 0].map((n) => <button type="button" key={n} className="chip" aria-pressed={l.days.includes(n)} onClick={() => day(n)}>{DAYS[n]}</button>)
-            : <input type="date" required aria-label="Day" min={today} max={dayAfter(today, 60)} value={l.day} onChange={(e) => set({ ...l, day: e.target.value })} />}
-            <input type="time" required aria-label="Time" value={l.time} onChange={(e) => set({ ...l, time: e.target.value })} /></div>}</fieldset>
-        <div className="row"><button className="btn main" disabled={(mode === "week" && !l.days.length) || (mode === "after" && !needs(l).length)}>Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
+          {(mode === "week" || mode === "day") && <div className="row">{mode === "week" ? [1, 2, 3, 4, 5, 6, 0].map((n) => <button type="button" key={n} className="chip" aria-pressed={l.days.includes(n)} onClick={() => day(n)}>{SHORT_DAYS[n]}</button>)
+            : <input type="date" required aria-label={tr`Day`} min={today} max={dayAfter(today, 60)} value={l.day} onChange={(e) => set({ ...l, day: e.target.value })} />}
+            <input type="time" required aria-label={tr`Time`} value={l.time} onChange={(e) => set({ ...l, time: e.target.value })} /></div>}</fieldset>
+        <div className="row"><button className="btn main" disabled={(mode === "week" && !l.days.length) || (mode === "after" && !needs(l).length)}>{tr`Save`}</button><button type="button" className="btn" onClick={onClose}>{tr`Cancel`}</button></div>
       </form>
     </Dialog>
   );

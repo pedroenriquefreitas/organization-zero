@@ -1,4 +1,5 @@
 // Runs a company: who works on what, when to stop for the person, and what happens after each answer.
+import { listed, tr } from "../shared/language.ts";
 import { randomBytes } from "node:crypto";
 import { isPrivate, missing, openTools, toolName, toolsOf, type Connection, type Trouble } from "../shared/connections.ts";
 import type { Kit } from "./connections.ts";
@@ -19,6 +20,7 @@ import { ANY_GOAL, before, closes, isDue, leadsTo, linesOf, lineState, purpose }
 
 /** A problem the person can understand and fix. */
 export class Refused extends Error {
+  constructor(message: string) { super(tr(message)); }
   /** When a tool didn't connect: what it said, and what to check. */
   trouble?: Trouble;
   /** The tool answered, but didn't let the app in: because of the key, what the key is allowed to do, or what the account includes. */
@@ -72,12 +74,12 @@ export class Office {
     // After a restart nothing is really working, so say so instead of showing it forever.
     for (const run of this.company().runs.filter((r) => r.status === "working")) {
       run.status = "failed";
-      run.error = "The app was closed while this was running.";
+      run.error = tr`The app was closed while this was running.`;
       run.finishedAt = now();
       run.costs.push({ at: now(), usd: run.onPlan ? 0 : run.maxCostUsd }); // The real cost is unknown, so count the most it could be.
       this.save(run);
     }
-    for (const p of this.company().plans.filter((p) => p.status === "working")) this.savePlan({ ...p, yes: undefined, status: "ready", error: p.yes ? "The app was closed before the work could start. Say yes again." : "The app was closed before the plan was ready.", costs: [...p.costs, { at: now(), usd: p.onPlan ? 0 : PLAN_COST }] });
+    for (const p of this.company().plans.filter((p) => p.status === "working")) this.savePlan({ ...p, yes: undefined, status: "ready", error: p.yes ? tr`The app was closed before the work could start. Say yes again.` : tr`The app was closed before the plan was ready.`, costs: [...p.costs, { at: now(), usd: p.onPlan ? 0 : PLAN_COST }] });
     // A look at the results that never ended doesn't hold up the last part.
     for (const p of this.company().plans.filter((p) => p.lines.some((l) => l.gaps?.open))) this.savePlan({ ...p, lines: p.lines.map((l) => (l.gaps?.open ? { ...l, gaps: { at: l.gaps.at } } : l)), costs: [...p.costs, { at: now(), usd: p.onPlan ? 0 : PLAN_COST }] });
     // Employees used to answer each other in the forum. Answers still in line from then are dropped.
@@ -86,9 +88,9 @@ export class Office {
 
   company(): Company { return readCompany(this.folder.read()); }
   /** The person put this work on their blog. */
-  published(id: string, { url, live }: { url: string; live: boolean }) { const run = need(this.company().runs.find((r) => r.id === id), "This work doesn't exist anymore."); this.save({ ...run, published: { at: now(), url, live } }); }
+  published(id: string, { url, live }: { url: string; live: boolean }) { const run = need(this.company().runs.find((r) => r.id === id), tr`This work doesn't exist anymore.`); this.save({ ...run, published: { at: now(), url, live } }); }
   private save(run: Run) { this.folder.write(`runs/${run.id}.json`, run); }
-  private run(id: unknown): Run { return need(this.company().runs.find((r) => r.id === id), "This work doesn't exist anymore."); }
+  private run(id: unknown): Run { return need(this.company().runs.find((r) => r.id === id), tr`This work doesn't exist anymore.`); }
 
   /** Waits until nobody is working. Used by tests. */
   async quiet() { while (this.jobsDone.length) await Promise.all(this.jobsDone.splice(0)); }
@@ -97,10 +99,10 @@ export class Office {
 
   start(jobId: string, trigger: Trigger = { by: "you" }, request = "", depth = 0, more: Partial<Run> = {}) {
     const c = this.company();
-    const job = need(c.jobs.find((j) => j.id === jobId), "This job doesn't exist.");
-    need(c.employees.some((e) => e.id === job.employee), "Nobody owns this job. Choose an employee for it.");
+    const job = need(c.jobs.find((j) => j.id === jobId), tr`This job doesn't exist.`);
+    need(c.employees.some((e) => e.id === job.employee), tr`Nobody owns this job. Choose an employee for it.`);
     const waits = missing(c, job);
-    need(!waits.length, `This job needs ${named(c, waits)}. Connect it first, under Connections.`);
+    need(!waits.length, tr`This job needs ${named(c, waits)}. Connect it first, under Connections.`);
     if (job.ask && !request) throw new Refused(job.ask);
     // A person can ask a leader for anything, in their own words. Then that is the work, and not the usual planning.
     const own = trigger.by === "you" && request && !job.ask && leaders(c).includes(job.employee) && planOf(c, job.employee)?.id === job.id;
@@ -165,7 +167,7 @@ export class Office {
         const part = next.trigger.reportBack || next.trigger.wrapUp || next.trigger.plan;
         const room = Math.floor((c.dailyLimitUsd - spentToday(c, date) - (next.closes ? 0 : LAST_TEXT)) * 100 + 1e-6) / 100;
         if (!part || room < 0.2 || c.runs.some((r) => r.status === "working")) continue;
-        next.activity.push({ at: now(), kind: "app", text: `Works with at most US$${room.toFixed(2)}, because today’s money doesn’t allow more` });
+        next.activity.push({ at: now(), kind: "app", text: tr`Works with at most US$${room.toFixed(2)}, because today’s money doesn’t allow more` });
         next.maxCostUsd = room;
       }
       next.status = "working";
@@ -181,8 +183,8 @@ export class Office {
 
   private savePlan(plan: Plan) { this.folder.write(`plans/${plan.id}.json`, plan); }
   private plan(id: unknown, status: Plan["status"] = "ready"): Plan {
-    const plan = need(this.company().plans.find((p) => p.id === id), "This plan doesn't exist anymore.");
-    need(plan.status === status, plan.status === "working" ? "The plan is being written. Wait a moment." : status === "ready" ? "This plan was already decided." : "This plan isn't running.");
+    const plan = need(this.company().plans.find((p) => p.id === id), tr`This plan doesn't exist anymore.`);
+    need(plan.status === status, plan.status === "working" ? tr`The plan is being written. Wait a moment.` : status === "ready" ? tr`This plan was already decided.` : tr`This plan isn't running.`);
     return plan;
   }
   /** One round of planning: the first version, or the next one after the person said something. */
@@ -210,7 +212,7 @@ export class Office {
   }
   private planning(plan: Plan) {
     const c = this.company();
-    need(spentToday(c) + PLAN_COST <= c.dailyLimitUsd + 1e-9, "Today's money is used up. You can raise the daily limit in Settings.");
+    need(spentToday(c) + PLAN_COST <= c.dailyLimitUsd + 1e-9, tr`Today's money is used up. You can raise the daily limit in Settings.`);
     this.jobsDone.push(this.writePlan(plan));
   }
   private stopPlan(plan: Plan) {
@@ -219,8 +221,8 @@ export class Office {
   }
   private canStart(plan: Plan) {
     const c = this.company(), chosen = linesOf(plan);
-    need(chosen.length, "There is nothing in this plan yet.");
-    need(chosen.every((l) => c.employees.some((e) => e.id === l.employee)), "Someone in this plan left the team. Change that line first.");
+    need(chosen.length, tr`There is nothing in this plan yet.`);
+    need(chosen.every((l) => c.employees.some((e) => e.id === l.employee)), tr`Someone in this plan left the team. Change that line first.`);
     return c;
   }
   /** Between the yes and the start: what the person just answered goes into the briefs. If that doesn't work out, everyone still gets the answers next to their brief. */
@@ -282,7 +284,7 @@ export class Office {
     this.busy.set(key, stop);
     this.savePlan({ ...plan, lines: plan.lines.map((l) => (l.id === lineId ? { ...l, gaps: { at, open: true } } : l)) });
     const end = (gaps: NonNullable<PlanLine["gaps"]>, usd: number, more: PlanLine[] = [], problem?: string) => {
-      const p = need(this.company().plans.find((x) => x.id === planId), "This plan doesn't exist anymore.");
+      const p = need(this.company().plans.find((x) => x.id === planId), tr`This plan doesn't exist anymore.`);
       // The person may have started, removed or ended it meanwhile. Then nothing gets added.
       const now_ = p.lines.find((l) => l.id === lineId), still = p.status === "approved" && !p.endedAt && now_ && !now_.removed && !now_.run;
       const add = still ? more : [];
@@ -304,7 +306,7 @@ export class Office {
         end({ at }, e instanceof AgentError ? e.costUsd : 0);
       }
     };
-    stop.signal.addEventListener("abort", () => { if (!this.closed) end({ at }, this.spent.get(key) ?? PLAN_COST, [], "You stopped this."); }, { once: true });
+    stop.signal.addEventListener("abort", () => { if (!this.closed) end({ at }, this.spent.get(key) ?? PLAN_COST, [], tr`You stopped this.`); }, { once: true });
     this.jobsDone.push(look().finally(() => { this.busy.delete(key); this.spent.delete(key); this.tick(); }).catch((e) => console.error(e instanceof Error ? e.message : e)));
     return true;
   }
@@ -316,13 +318,13 @@ export class Office {
   private startLine(planId: string, lineId: string) {
     const c = this.company();
     const plan = this.plan(planId, "approved");
-    const line = need(linesOf(plan).find((l) => l.id === lineId && !l.repeats), "This line isn't in the plan anymore.");
+    const line = need(linesOf(plan).find((l) => l.id === lineId && !l.repeats), tr`This line isn't in the plan anymore.`);
     const { got, found } = this.foundFor(c, plan, line);
     const end = closes(plan, line) && got.length > 0, alone = end && !isPrivate(c.jobs.find((j) => j.id === line.job) ?? {});
     const about = [!alone && purpose(plan), line.gaps?.note && `${c.employees.find((e) => e.id === plan.by)?.name ?? "The coordinator"} read all the results first, and thinks:\n${line.gaps.note}\nCheck this against the results. They count more.`].filter(Boolean).map((x) => `\n\n${x}`).join("");
     const save = (x: Partial<PlanLine>) => { const p = this.plan(planId, "approved"); this.savePlan({ ...p, lines: p.lines.map((l) => (l.id === lineId ? { ...l, problem: undefined, ...x } : l)) }); };
     try {
-      need(line.job, "This line has no job.");
+      need(line.job, tr`This line has no job.`);
       // Marked before it starts, so it can never start twice.
       save({ run: "starting" });
       save({ run: this.start(line.job!, { by: "you", plan: planId, line: lineId }, alone ? `${found}${about}`.trim() : `${line.brief}${about}${found}`, 0, { title: line.title, ...(end ? { closes: true } : {}) }) });
@@ -354,7 +356,7 @@ export class Office {
       for (const out of checked.out) run.activity.push({ at: now(), kind: "app", text: out });
       // Whoever asked for a change of one piece has read the others, so those don't move.
       const swapped = run.piece ? swapPiece(was, checked.text, run.piece) : undefined;
-      if (run.piece) run.activity.push({ at: now(), kind: "app", text: swapped ? `Only part ${run.piece} is new. The others stay as they were` : `Part ${run.piece} couldn’t be changed alone, so this is a new version of everything` });
+      if (run.piece) run.activity.push({ at: now(), kind: "app", text: swapped ? tr`Only part ${run.piece} is new. The others stay as they were` : tr`Part ${run.piece} couldn’t be changed alone, so this is a new version of everything` });
       run.used = swapped ? run.used?.filter((n) => n !== run.piece) : undefined;
       run.piece = undefined;
       run.draft = swapped ?? checked.text;
@@ -417,7 +419,7 @@ export class Office {
     const who = plan.by, say = (text: string, kind: "step" | "search" | "read" = "step") => { if (!signal.aborted) { run.activity.push({ at: now(), kind, text, who }); this.save(run); } };
     run.draft = answer.work;
     run.checking = who;
-    say("Checking the most important facts at their source");
+    say(tr`Checking the most important facts at their source`);
     let paid = false;
     try {
       const { value, costUsd } = await this.brain({ ai: ready(aiFor(c, who)), effort: "medium", maxCostUsd: Math.min(CHECK_COST, left), web: { most: 10 }, schema: factsSchema, ...factsPrompt(c, plan, run, answer.work), signal,
@@ -432,19 +434,19 @@ export class Office {
       const work = corrected(answer.work, fixes);
       run.checking = undefined;
       const wrong = run.facts.filter((f) => f.is === "corrected").length;
-      say(`Checked ${run.facts.length + reworded} facts${wrong ? `, corrected ${wrong}` : ""}${reworded ? `, and reworded ${reworded} that nobody could confirm` : ""}`);
+      say(tr`Checked ${run.facts.length + reworded} facts${wrong ? tr`, corrected ${wrong}` : ""}${reworded ? tr`, and reworded ${reworded} that nobody could confirm` : ""}`);
       if (!str(breaks) || spentToday(this.company()) > c.dailyLimitUsd) return { ...answer, work };
       run.draft = work;
       run.review = { by: who, at: now(), asked: str(breaks, 2000) };
       run.redo = true;
-      say(`Asks ${c.employees.find((e) => e.id === run.employee)?.name}: ${str(breaks, 400)}`);
+      say(tr`Asks ${c.employees.find((e) => e.id === run.employee)?.name}: ${str(breaks, 400)}`);
       const next = await this.think(run, signal);
       run.review.answered = next.status !== "question";
       return next;
     } catch (e) {
       if (signal.aborted) return answer;
       if (e instanceof AgentError && !paid) run.costs.push({ at: now(), usd: e.costUsd });
-      run.activity.push({ at: now(), kind: "app", text: paid ? "The new version didn’t work out, so this is the first one" : "The facts couldn’t be checked a second time" });
+      run.activity.push({ at: now(), kind: "app", text: paid ? tr`The new version didn’t work out, so this is the first one` : tr`The facts couldn’t be checked a second time` });
       return answer;
     } finally { run.checking = undefined; }
   }
@@ -459,13 +461,13 @@ export class Office {
     // The check stays inside the money for the day. With too little left it would stop halfway, and cost something for nothing.
     // While this work goes on, its whole limit counts as spent. What it really cost is counted already.
     const left = c.dailyLimitUsd - spentToday(c) + (run.status === "working" ? run.maxCostUsd : 0);
-    if (run.closes && left < CHECK_COST / 2) { run.activity.push({ at: now(), kind: "app", text: "No last check, because today’s money is almost used up" }); this.save(run); return answer; }
+    if (run.closes && left < CHECK_COST / 2) { run.activity.push({ at: now(), kind: "app", text: tr`No last check, because today’s money is almost used up` }); this.save(run); return answer; }
     run.checking = lead;
-    say(`Taking a last look at the work of ${name(run.employee)}`);
+    say(tr`Taking a last look at the work of ${name(run.employee)}`);
     try {
       // What was read in a private tool never goes to DeepSeek here either.
       const pictures = /\]\(visual:/.test(answer.work);
-      const { value, costUsd } = await this.brain({ ...(pictures ? { offline: true, kits: { most: 2, list: [viewer(this.folder, [...(run.visuals ?? []), ...c.runs.flatMap((r) => r.visuals ?? [])], (what) => say(`Looking at ${what}`), signal)] } } : {}), ai: ready(aiFor(c, lead, { data: run.data, uses: run.uses }), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? Math.min(CHECK_COST, left) : pictures ? 0.3 : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run) + beforeIt(c, run)) });
+      const { value, costUsd } = await this.brain({ ...(pictures ? { offline: true, kits: { most: 2, list: [viewer(this.folder, [...(run.visuals ?? []), ...c.runs.flatMap((r) => r.visuals ?? [])], (what) => say(tr`Looking at ${what}`), signal)] } } : {}), ai: ready(aiFor(c, lead, { data: run.data, uses: run.uses }), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? Math.min(CHECK_COST, left) : pictures ? 0.3 : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run) + beforeIt(c, run)) });
       if (signal.aborted) return answer;
       this.spent.delete(run.id);
       run.costs.push({ at: now(), usd: costUsd });
@@ -477,26 +479,26 @@ export class Office {
       if (str(missing) && spentToday(this.company()) <= c.dailyLimitUsd) {
         run.review = { by: lead, at: now(), asked: str(missing, 2000) };
         run.redo = true;
-        say(`Asks ${name(run.employee)}: ${str(missing, 400)}`);
+        say(tr`Asks ${name(run.employee)}: ${str(missing, 400)}`);
         const next = await this.think(run, signal);
         run.review.answered = next.status !== "question";
         return { ...next, handoffs: next.handoffs.length ? next.handoffs : answer.handoffs, posts: next.posts.length ? next.posts : answer.posts, needsYes: answer.needsYes !== false || next.needsYes };
       }
       if (work !== answer.work) run.review.edited = true;
-      say(run.review.edited ? "Improved the text. It’s ready" : "It’s good. It’s ready");
+      say(run.review.edited ? tr`Improved the text. It’s ready` : tr`It’s good. It’s ready`);
       return { ...answer, work };
     } catch (e) {
       if (signal.aborted) return answer;
       // The work itself is there, so a check that failed doesn't take it away.
       if (e instanceof AgentError && run.checking) run.costs.push({ at: now(), usd: e.costUsd });
-      run.activity.push({ at: now(), kind: "app", text: run.checking ? `${name(lead)} couldn't check this one` : `The new version didn't work out, so this is the first one` });
+      run.activity.push({ at: now(), kind: "app", text: run.checking ? tr`${name(lead)} couldn't check this one` : tr`The new version didn't work out, so this is the first one` });
       return answer;
     } finally { run.checking = undefined; }
   }
 
   private async think(run: Run, signal: AbortSignal): Promise<Answer> {
     const c = this.company();
-    need(c.employees.some((e) => e.id === run.employee), "This employee left the company.");
+    need(c.employees.some((e) => e.id === run.employee), tr`This employee left the company.`);
     // Keep the rules exactly as the employee saw them, so "why" stays true after a rule changes.
     const given = rulesFor(c, run.employee).map(({ number, text }) => ({ number, text }));
     run.rules = given;
@@ -509,24 +511,24 @@ export class Office {
     // The connection opens with the first question, and closes when the work ends.
     let desk: Promise<Desk> | undefined;
     const waits = missing(c, run);
-    need(!waits.length, `This job needs ${named(c, waits)}. Connect it first, under Connections.`);
+    need(!waits.length, tr`This job needs ${named(c, waits)}. Connect it first, under Connections.`);
     const kits: Kit[] = [];
     let art: Studio | undefined;
     const ask: Desk["ask"] = async (collection, pipeline) => {
-      desk ??= this.openData ? this.openData(c.database!) : Promise.reject(new Refused("No database is connected."));
+      desk ??= this.openData ? this.openData(c.database!) : Promise.reject(new Refused(tr`No database is connected.`));
       return (await desk).ask(collection, pipeline);
     };
     try {
       // The tools open before the AI starts, so a tool that doesn't answer costs nothing.
       for (const id of run.uses ?? []) {
         const x = c.connections.find((x) => x.id === id)!;
-        try { kits.push(await need(this.openTool, "Tools can't be opened here.")(x)); } catch (e) { throw new Error(`${x.name}: ${e instanceof Error ? e.message : e}${e instanceof Refused && e.trouble ? `${e.trouble.said ? ` Its answer: “${e.trouble.said}”.` : ""} Open Connections, choose ${x.name} and try the connection to see how to fix it.` : ""}`); }
+        try { kits.push(await need(this.openTool, tr`Tools can't be opened here.`)(x)); } catch (e) { throw new Error(`${x.name}: ${e instanceof Error ? e.message : e}${e instanceof Refused && e.trouble ? tr`${e.trouble.said ? tr` Its answer: “${e.trouble.said}”.` : ""} Open Connections, choose ${x.name} and try the connection to see how to fix it.` : ""}`); }
       }
       // Public tools are there for everyone who can use the internet. One that doesn't answer holds nobody up.
       if (!isPrivate(run) && !run.offline && this.openTool) for (const x of openTools(c)) await this.openTool(x).then((k) => kits.push(k), () => {});
       if (c.employees.find((e) => e.id === run.employee)!.draws) kits.push(art = studio({ folder: this.folder, old: run.visuals ?? [], maxUsd: run.maxCostUsd / 2, signal, say: (text) => { if (!signal.aborted) { run.activity.push({ at: now(), kind: "step", text }); this.save(run); } } }));
-      else if (/\]\(visual:/.test(`${run.request}${run.draft}`)) kits.push(viewer(this.folder, c.runs.flatMap((r) => r.visuals ?? []), (what) => { if (!signal.aborted) { run.activity.push({ at: now(), kind: "step", text: `Looking at ${what}` }); this.save(run); } }, signal));
-      if (signal.aborted) throw new Error("Stopped.");
+      else if (/\]\(visual:/.test(`${run.request}${run.draft}`)) kits.push(viewer(this.folder, c.runs.flatMap((r) => r.visuals ?? []), (what) => { if (!signal.aborted) { run.activity.push({ at: now(), kind: "step", text: tr`Looking at ${what}` }); this.save(run); } }, signal));
+      if (signal.aborted) throw new Error(tr`Stopped.`);
       const { value, costUsd, searches } = await this.brain({
         ai: run.ai, effort: atEnd(c, run) ? "high" : "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
         ...(run.data ? { data: { ...webFor(c, run), ask } } : {}), ...(kits.length ? { kits: { ...webFor(c, run), list: kits } } : {}), ...(isPrivate(run) ? {} : run.offline ? { offline: true } : { web: webFor(c, run) }), maxCostUsd: run.maxCostUsd, signal,
@@ -544,7 +546,7 @@ export class Office {
       const seen = new Set(given.map((r) => r.number));
       const decisions = (a.decisions ?? []).slice(0, 8).map((d) => ({ ...d, rules: (d.rules ?? []).filter((n) => seen.has(n)) }));
       run.decisions = run.redo ? decisions : [...run.decisions, ...decisions];
-      if (a.status !== "question" && !a.work?.trim()) throw new Error("It finished without delivering anything.");
+      if (a.status !== "question" && !a.work?.trim()) throw new Error(tr`It finished without delivering anything.`);
       // Only what is in the work is kept. If its lines were forgotten, the pictures stand below.
       const drawn = art?.drawn() ?? [], used = drawn.filter((v) => a.work.includes(`(visual:${v.id})`));
       const keep = used.length || a.status === "question" || /^```visual/m.test(a.work) ? used : drawn;
@@ -572,7 +574,7 @@ export class Office {
     if (!this.toBlog || run.published || isPrivate(run) || forColleague(c, run) || !c.jobs.find((j) => j.id === run.job)?.toBlog || !c.connections.some((x) => x.kind === "blog")) return;
     this.jobsDone.push(this.toBlog(run).catch((e) => {
       const now_ = this.run(run.id);
-      now_.activity.push({ at: now(), kind: "app", text: `Couldn’t put the draft on your blog: ${e instanceof Error ? e.message : e}` });
+      now_.activity.push({ at: now(), kind: "app", text: tr`Couldn’t put the draft on your blog: ${e instanceof Error ? e.message : e}` });
       this.save(now_);
     }));
   }
@@ -594,12 +596,12 @@ export class Office {
   private nextUp(c: Company, run: Run): { begin?: () => void; stopped?: string }[] {
     const passOn = (job: Job | undefined, request: string, back?: string, more?: Partial<Run>) => {
       const name = c.employees.find((e) => e.id === job?.employee)?.name;
-      const problem = !job || !name ? "that job doesn't exist"
-        : job.employee === run.employee ? "it was for the same employee"
-          : !canTalk(c, run.employee, job.employee) ? `the org chart doesn't connect them`
-            : run.depth + 2 > maxChain(c) ? "this chain of work got too long" // There must be room to put the results together.
-              : missing(c, job).length ? `the job needs ${named(c, missing(c, job))} first` : "";
-      return problem ? { stopped: `The app stopped a handoff${name ? ` to ${name}` : ""}, because ${problem}` }
+      const problem = !job || !name ? tr`that job doesn't exist`
+        : job.employee === run.employee ? tr`it was for the same employee`
+          : !canTalk(c, run.employee, job.employee) ? tr`the org chart doesn't connect them`
+            : run.depth + 2 > maxChain(c) ? tr`this chain of work got too long` // There must be room to put the results together.
+              : missing(c, job).length ? tr`the job needs ${named(c, missing(c, job))} first` : "";
+      return problem ? { stopped: tr`The app stopped a handoff${name ? tr` to ${name}` : ""}, because ${problem}` }
         : { begin: () => { this.start(job!.id, { by: "employee", employee: run.employee, run: run.id, reportBack: true, ...(back ? { back } : {}) }, request, run.depth + 1, more); } };
     };
     // A colleague's work can go back once, so checking can't become an endless loop.
@@ -652,7 +654,7 @@ export class Office {
   private change(c: Company, after: Group, agreed: unknown, save: () => void) {
     const { people, runs, plans } = stopsWith(c, after);
     const stops = [...runs, ...plans].map((x) => x.id);
-    if (stops.some((id) => !Array.isArray(agreed) || !agreed.includes(id))) throw Object.assign(new Refused("Someone in this change is working. Say first if their work should stop."), { stops });
+    if (stops.some((id) => !Array.isArray(agreed) || !agreed.includes(id))) throw Object.assign(new Refused(tr`Someone in this change is working. Say first if their work should stop.`), { stops });
     this.together(() => {
       for (const p of plans) this.stopPlan(p);
       for (const r of runs) this.end(r);
@@ -683,14 +685,14 @@ export class Office {
     const all = put(c.employees, some(a.employees), some(a.leaving));
     const ids = all.map((e) => e.id);
     const changed = some(a.employees).map((e): Employee => {
-      need(typeof e?.id === "string" && slug(e.id) === e.id, "This employee's file name isn't valid.");
-      return { id: e.id, name: need(str(e.name, 60), "Every employee needs a name."), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), ...(e.leads ? { leads: true } : {}), ...(e.offline ? { offline: true } : {}), ...(e.draws ? { draws: true } : {}), ...(ids.includes(e.manager) && e.manager !== e.id ? { manager: e.manager } : {}) };
+      need(typeof e?.id === "string" && slug(e.id) === e.id, tr`This employee's file name isn't valid.`);
+      return { id: e.id, name: need(str(e.name, 60), tr`Every employee needs a name.`), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), ...(e.leads ? { leads: true } : {}), ...(e.offline ? { offline: true } : {}), ...(e.draws ? { draws: true } : {}), ...(ids.includes(e.manager) && e.manager !== e.id ? { manager: e.manager } : {}) };
     });
     const employees = put(c.employees, changed, some(a.leaving));
-    need(employees.length, "A company needs at least one employee.");
+    need(employees.length, tr`A company needs at least one employee.`);
     const settings = cleanSettings({ ...c, coordinator: undefined, director: undefined, ...a.shape }, employees);
     const ready = some(a.jobs).map((j): Job => {
-      need(typeof j?.id === "string" && slug(j.id) === j.id && j.id !== "forum", "This job's file name isn't valid.");
+      need(typeof j?.id === "string" && slug(j.id) === j.id && j.id !== "forum", tr`This job's file name isn't valid.`);
       return { ...dated(cleanJob(j, employees), c.jobs.find((x) => x.id === j.id)), id: j.id };
     });
     const jobs = put(c.jobs, ready, some(a.endingJobs)).filter((j) => employees.some((e) => e.id === j.employee));
@@ -708,7 +710,7 @@ export class Office {
 
   /** What should change, and in which piece of the result. */
   private onePiece(run: Run, a: any) {
-    const text = need(str(a.text), "Say what should change."), piece = piecesOf(run.draft)?.pieces.find((p) => p.n === a.piece);
+    const text = need(str(a.text), tr`Say what should change.`), piece = piecesOf(run.draft)?.pieces.find((p) => p.n === a.piece);
     run.piece = piece?.n;
     return piece ? `Change only part ${piece.n}, “${piece.title}”: ${text}\nDeliver the whole text with the same numbered parts. All other parts stay word for word. If one of them doesn't agree with the change anymore, say so in part ${piece.n} in one sentence.` : text;
   }
@@ -716,7 +718,7 @@ export class Office {
     const run = this.run(a.run);
     // A finished result can still be changed, as long as it's the person who has it.
     if (run.status === "done" && a.answer === "change") {
-      need(isResult(this.company(), run) && !run.published, "This work is already used somewhere, so it can't be changed anymore. Ask for a new one instead.");
+      need(isResult(this.company(), run) && !run.published, tr`This work is already used somewhere, so it can't be changed anymore. Ask for a new one instead.`);
       run.draft = run.result ?? run.draft; // With what the person filled in.
       run.talk.push({ by: "you", at: now(), text: this.onePiece(run, a) });
       if (a.saveAsRule) this.addRule({ text: str(a.text), appliesTo: [run.employee], by: "you", status: "active" });
@@ -724,18 +726,18 @@ export class Office {
       this.save(run);
       return this.tick();
     }
-    const kind = need(run.status === "waiting" && run.waiting, "This was already answered.").kind;
+    const kind = need(run.status === "waiting" && run.waiting, tr`This was already answered.`).kind;
     const text = str(a.text);
     if (a.answer === "stop") return this.stop(run.id);
     if (text) run.talk.push({ by: "you", at: now(), text: a.answer === "change" ? this.onePiece(run, a) : text });
     const byHand = str(a.work, 100000);
     let finished = false;
     if (a.answer === "change" && (kind === "check" || kind === "review")) {
-      need(text, "Say what should change.");
+      need(text, tr`Say what should change.`);
       run.redo = true;
-    } else if (kind === "question") need(text, "Write your answer first.");
+    } else if (kind === "question") need(text, tr`Write your answer first.`);
     else if (kind === "prepare" || kind === "human") {
-      run.draft = need(byHand, "Add your work first.");
+      run.draft = need(byHand, tr`Add your work first.`);
       run.resultBy = "you";
       finished = true;
     } else if (a.answer === "approve") {
@@ -745,7 +747,7 @@ export class Office {
       }
       if (kind === "check") run.checked = true;
       else finished = true;
-    } else throw new Refused("Choose an answer first.");
+    } else throw new Refused(tr`Choose an answer first.`);
     if (text && a.saveAsRule) this.addRule({ text, appliesTo: [run.employee], by: "you", status: "active" });
     run.waiting = undefined;
     if (finished) return this.finish(run, run.resultBy ?? "employee");
@@ -783,7 +785,7 @@ export class Office {
   /** Ends what runs, and deletes the company. The person types its name first, so it can't happen by accident. */
   destroy(typed: unknown) {
     const c = this.company();
-    need(str(typed) === c.name.trim(), `Type “${c.name}” exactly as it's written here.`);
+    need(str(typed) === c.name.trim(), tr`Type “${c.name}” exactly as it's written here.`);
     this.closed = true;
     this.stopAll();
     for (const stop of this.busy.values()) stop.abort();
@@ -826,12 +828,12 @@ export class Office {
   }
   private saveRule(a: any) {
     const c = this.company();
-    const text = need(str(a.text, 1000), "Write the rule first.");
+    const text = need(str(a.text, 1000), tr`Write the rule first.`);
     const ids = Array.isArray(a.appliesTo) ? a.appliesTo.filter((i: string) => c.employees.some((e) => e.id === i)) : [];
-    if (a.appliesTo !== "everyone") need(ids.length, "Choose who follows this rule.");
+    if (a.appliesTo !== "everyone") need(ids.length, tr`Choose who follows this rule.`);
     const appliesTo = a.appliesTo === "everyone" ? "everyone" as const : ids;
     if (!a.number) return this.addRule({ text, appliesTo, by: "you", status: "active" });
-    const rule = need(c.rules.find((r) => r.number === a.number), "This rule doesn't exist.");
+    const rule = need(c.rules.find((r) => r.number === a.number), tr`This rule doesn't exist.`);
     if (rule.text !== text) rule.history.push({ text: rule.text, until: now() });
     this.folder.write(`rules/${String(rule.number).padStart(3, "0")}.json`, { ...rule, text, appliesTo, status: a.status ?? rule.status });
   }
@@ -866,9 +868,9 @@ export class Office {
       case "picture": {
         // The screen makes it smaller first, so what arrives is an ordinary photo.
         const data = Buffer.from(str(a.data, 2_000_000), "base64"), size = (n: unknown) => Math.min(Math.max(Math.round(Number(n)) || 1, 1), 4000);
-        if (!typeOf(data)) throw new Refused("This isn't a picture the app can use.");
+        if (!typeOf(data)) throw new Refused(tr`This isn't a picture the app can use.`);
         const all = this.company().pictures;
-        if (all.length >= 24) throw new Refused("That are 24 pictures already. Take one out first.");
+        if (all.length >= 24) throw new Refused(tr`That are 24 pictures already. Take one out first.`);
         const id = randomBytes(4).toString("hex");
         this.folder.keepPhoto(id, data);
         this.folder.write("pictures.json", [...all, { id, name: str(a.name, 80) || "Picture", width: size(a.width), height: size(a.height) }]);
@@ -886,14 +888,14 @@ export class Office {
         return this.start(r.job, { by: "you", ...(plan ? { plan, line } : {}) }, r.request, 0, plan ? { title: r.title } : {});
       }
       case "plan": {
-        const by = need(leaders(c).find((id) => id === a.by) ?? coordinatorOf(c), "Someone has to lead the team to make a plan. Choose a coordinator on the Team page.");
-        need(below(c, by).length, "There is nobody on this team yet.");
-        need(!c.plans.some((p) => p.status === "working" || p.status === "ready"), "There is already a plan waiting for you. Decide about that one first.");
+        const by = need(leaders(c).find((id) => id === a.by) ?? coordinatorOf(c), tr`Someone has to lead the team to make a plan. Choose a coordinator on the Team page.`);
+        need(below(c, by).length, tr`There is nobody on this team yet.`);
+        need(!c.plans.some((p) => p.status === "working" || p.status === "ready"), tr`There is already a plan waiting for you. Decide about that one first.`);
         const plan: Plan = { id: stamp(), at: now(), by, goal: str(a.goal, 4000) || ANY_GOAL, summary: "", lines: [], status: "working", talk: [], costs: [] };
         this.planning(plan);
         return plan.id;
       }
-      case "planTalk": { const p = this.plan(a.plan); return this.planning({ ...answered(p, a.answers, a.extra), talk: [...p.talk, { by: "you", at: now(), text: need(str(a.text, 4000), "Write what should change.") }] }); }
+      case "planTalk": { const p = this.plan(a.plan); return this.planning({ ...answered(p, a.answers, a.extra), talk: [...p.talk, { by: "you", at: now(), text: need(str(a.text, 4000), tr`Write what should change.`) }] }); }
       case "planAgain": return this.planning(this.plan(a.plan));
       case "planStop": return this.stopPlan(this.plan(a.plan, "working"));
       case "planDrop": return this.savePlan({ ...this.plan(a.plan), status: "dropped" });
@@ -908,30 +910,30 @@ export class Office {
       }
       case "planLine": {
         const p = this.plan(a.plan);
-        const old = need(p.lines.find((l) => l.id === a.line?.id), "This line isn't in the plan anymore.");
+        const old = need(p.lines.find((l) => l.id === a.line?.id), tr`This line isn't in the plan anymore.`);
         // A job belongs to one person, so a line that goes to somebody else needs another one. A routine does its job the way it's written, so other words need another one too.
         const same = !a.line.employee || a.line.employee === old.employee, reworded = !!a.line.repeats && str(a.line.brief) !== old.brief;
         const [line] = cleanLines(c, p.by, [{ ...old, ...a.line, after: [], job: same && !reworded ? old.job : undefined }]);
-        need(line, a.line.repeats && leaders(c).includes(a.line.employee) ? "A manager's work can't repeat by itself. Choose an employee, or let it happen once." : "Say what should be done, and by whom.");
+        need(line, a.line.repeats && leaders(c).includes(a.line.employee) ? tr`A manager's work can't repeat by itself. Choose an employee, or let it happen once.` : tr`Say what should be done, and by whom.`);
         const wants = Array.isArray(a.line.after) ? a.line.after : needs(old);
         const first = line.repeats ? [] : linesOf(p).filter((l) => wants.includes(l.id) && !l.repeats && !leadsTo(p, l, old.id));
         const kept = first.find((l) => !mayPass(c, l, line));
-        if (kept) throw new Refused(`“${kept.title}” reads a connected tool, so its result can only go to a manager, or to somebody who reads one too.`);
+        if (kept) throw new Refused(tr`“${kept.title}” reads a connected tool, so its result can only go to a manager, or to somebody who reads one too.`);
         return this.savePlan({ ...p, lines: p.lines.map((l) => (l === old ? { ...line, id: old.id, ...(old.edited || line.brief !== old.brief ? { edited: true } : {}), ...(first.length ? { after: first.map((x) => x.id) } : {}) } : line.repeats && needs(l).includes(old.id) ? { ...l, after: needs(l).filter((x) => x !== old.id) } : l)) });
       }
       // While the plan runs, only what hasn't started can still go.
       case "planRemove": {
-        const p = need(c.plans.find((x) => x.id === a.plan && (x.status === "ready" || x.status === "approved")), "This plan doesn't exist anymore.");
-        const line = need(p.lines.find((l) => l.id === a.line), "This line isn't in the plan anymore.");
-        need(p.status === "ready" || (!line.run && !line.repeats) || a.back, "This already started. Stop it on the board, or change the routine on the Routines page.");
+        const p = need(c.plans.find((x) => x.id === a.plan && (x.status === "ready" || x.status === "approved")), tr`This plan doesn't exist anymore.`);
+        const line = need(p.lines.find((l) => l.id === a.line), tr`This line isn't in the plan anymore.`);
+        need(p.status === "ready" || (!line.run && !line.repeats) || a.back, tr`This already started. Stop it on the board, or change the routine on the Routines page.`);
         this.savePlan({ ...p, lines: p.lines.map((l) => (l === line ? { ...l, removed: a.back ? undefined : true } : l)) });
         return this.tick();
       }
       // What already runs goes on, and so do the routines.
       case "planEnd": { this.savePlan({ ...this.plan(a.plan, "approved"), endedAt: now() }); for (const [key, stop] of this.busy) if (key.startsWith(`${a.plan}/`)) stop.abort(); return; }
-      case "planStart": { const s = this.plan(a.plan, "approved"); const l = need(s.lines.find((x) => x.id === a.line), "This line isn't in the plan anymore."); const is = lineState(c, s, l).is;
+      case "planStart": { const s = this.plan(a.plan, "approved"); const l = need(s.lines.find((x) => x.id === a.line), tr`This line isn't in the plan anymore.`); const is = lineState(c, s, l).is;
         // The text at the end can be written again from the same findings, which is much cheaper than the whole plan.
-        need(["later", "blocked", "problem", "failed", "stopped"].includes(is) || (is === "done" && closes(s, l)), "This is already running."); return this.startLine(s.id, l.id); }
+        need(["later", "blocked", "problem", "failed", "stopped"].includes(is) || (is === "done" && closes(s, l)), tr`This is already running.`); return this.startLine(s.id, l.id); }
       case "respond": return this.respond(a);
       case "stop": return a.run === "all" ? this.stopAll() : this.stop(str(a.run));
       case "read": {
@@ -939,28 +941,28 @@ export class Office {
         return;
       }
       case "fill": {
-        const r = need(c.runs.find((x) => x.id === a.run && x.status === "done" && x.result), "This result isn't there anymore.");
+        const r = need(c.runs.find((x) => x.id === a.run && x.status === "done" && x.result), tr`This result isn't there anymore.`);
         const values = Object.fromEntries(Object.entries(a.values && typeof a.values === "object" ? a.values : {}).map(([gap, v]) => [gap, str(v, 500).replace(/\s+/g, " ")]));
         const result = fillGaps(r.result!, values);
-        need(result !== r.result, "Fill in at least one of them.");
+        need(result !== r.result, tr`Fill in at least one of them.`);
         return this.save({ ...r, result });
       }
       case "used": {
-        const r = need(c.runs.find((x) => x.id === a.run && x.status === "done" && x.result), "This result isn't there anymore.");
-        need(piecesOf(r.result!)?.pieces.some((p) => p.n === a.piece), "This part isn't there anymore.");
+        const r = need(c.runs.find((x) => x.id === a.run && x.status === "done" && x.result), tr`This result isn't there anymore.`);
+        need(piecesOf(r.result!)?.pieces.some((p) => p.n === a.piece), tr`This part isn't there anymore.`);
         const others = (r.used ?? []).filter((n) => n !== a.piece);
         return this.save({ ...r, used: a.on ? [...others, a.piece] : others });
       }
       case "saveRule": return this.saveRule(a);
-      case "post": return this.post("you", need(str(a.text), "Write the message first.")).id;
+      case "post": return this.post("you", need(str(a.text), tr`Write the message first.`)).id;
       case "makeRule": {
-        const same = this.makeRule(need(c.posts.find((x) => x.id === a.post), "This message doesn't exist."));
-        if (same) throw new Refused(`Rule ${same.number} already says this.`);
+        const same = this.makeRule(need(c.posts.find((x) => x.id === a.post), tr`This message doesn't exist.`));
+        if (same) throw new Refused(tr`Rule ${same.number} already says this.`);
         return;
       }
       case "saveEmployee": {
         const e = a.employee as Employee;
-        need(str(e?.name), "Give the employee a name.");
+        need(str(e?.name), tr`Give the employee a name.`);
         const id = c.employees.some((x) => x.id === e.id) ? e.id : slug(e.name, c.employees.map((x) => x.id));
         const manager = e.manager && c.employees.some((x) => x.id === e.manager && x.id !== id) ? e.manager : undefined;
         const saved: Employee = { id, name: str(e.name, 60), role: str(e.role, 80), color: slug(str(e.color)), shape: slug(str(e.shape)), instructions: str(e.instructions), ...(e.leads ? { leads: true } : {}), ...(e.offline ? { offline: true } : {}), ...(e.draws ? { draws: true } : {}), manager };
@@ -972,17 +974,17 @@ export class Office {
         return id;
       }
       case "move": {
-        need(c.employees.some((x) => x.id === a.id) && (a.boss === "you" || c.employees.some((x) => x.id === a.boss)), "This employee doesn't exist.");
-        need(canMove(c, a.id, a.boss), "They can't report to this person.");
+        need(c.employees.some((x) => x.id === a.id) && (a.boss === "you" || c.employees.some((x) => x.id === a.boss)), tr`This employee doesn't exist.`);
+        need(canMove(c, a.id, a.boss), tr`They can't report to this person.`);
         const after = moveUnder(c, a.id, a.boss);
         return this.change(c, after, a.stop, () => this.arrange(c, after, a.takes));
       }
       case "applyTeam": return this.applyTeam(a);
       case "removeEmployee": {
-        const e = need(c.employees.find((x) => x.id === a.id), "This employee doesn't exist.");
-        need(c.employees.length > 1, "A company needs at least one employee.");
+        const e = need(c.employees.find((x) => x.id === a.id), tr`This employee doesn't exist.`);
+        need(c.employees.length > 1, tr`A company needs at least one employee.`);
         if (c.coordinator === e.id && ["coordinator", "director"].includes(c.structure) || c.director === e.id && c.structure === "director") {
-          throw new Refused(`${e.name} leads the team. Change the structure first.`);
+          throw new Refused(tr`${e.name} leads the team. Change the structure first.`);
         }
         // Their people move up to whoever they reported to.
         const employees = c.employees.filter((x) => x !== e).map((x) => (x.manager === e.id ? { ...x, manager: e.manager } : x));
@@ -995,7 +997,7 @@ export class Office {
       case "saveJob": {
         const job = dated(cleanJob(a.job, c.employees), c.jobs.find((j) => j.id === a.job.id));
         if (leaders(c).includes(job.employee) && c.jobs.find((j) => j.id === a.job.id)?.employee !== job.employee) {
-          throw new Refused(`${c.employees.find((e) => e.id === job.employee)!.name} is a manager, and managers don't have jobs. Give it to an employee.`);
+          throw new Refused(tr`${c.employees.find((e) => e.id === job.employee)!.name} is a manager, and managers don't have jobs. Give it to an employee.`);
         }
         const id = c.jobs.some((j) => j.id === a.job.id) ? a.job.id : slug(job.title, ["forum", ...c.jobs.map((j) => j.id)]);
         this.folder.write(`jobs/${id}.json`, job);
@@ -1003,32 +1005,32 @@ export class Office {
         return id;
       }
       case "saveRoutine": {
-        const { id, ...job } = need(c.jobs.find((j) => j.id === a.job), "This job doesn't exist.");
-        if (job.ask) throw new Refused("This job needs something from you each time, so it can't start by itself.");
+        const { id, ...job } = need(c.jobs.find((j) => j.id === a.job), tr`This job doesn't exist.`);
+        if (job.ask) throw new Refused(tr`This job needs something from you each time, so it can't start by itself.`);
         this.folder.write(`jobs/${id}.json`, dated(cleanJob({ ...job, schedule: { on: true, days: a.days, time: a.time } }, c.employees), job));
         return this.tick();
       }
       // Only the routine goes. The job stays, and the routine can come back for some days.
       case "removeRoutine": {
-        const { id, schedule, ...job } = need(c.jobs.find((j) => j.id === a.job && j.schedule?.on), "This routine doesn't exist anymore.");
+        const { id, schedule, ...job } = need(c.jobs.find((j) => j.id === a.job && j.schedule?.on), tr`This routine doesn't exist anymore.`);
         this.oldRoutines([{ job: id, title: job.title, days: schedule!.days, time: schedule!.time, at: now() }, ...c.oldRoutines]);
         return this.folder.write(`jobs/${id}.json`, job);
       }
       case "restoreRoutine": {
-        const old = need(c.oldRoutines.find((x) => x.job === a.job && x.at === a.at), "This routine isn't in the bin anymore.");
-        const job = need(c.jobs.find((j) => j.id === old.job), "The job of this routine was deleted, so it can't start anymore.");
-        need(!job.schedule?.on, `“${job.title}” already has another routine. Delete that one first.`);
+        const old = need(c.oldRoutines.find((x) => x.job === a.job && x.at === a.at), tr`This routine isn't in the bin anymore.`);
+        const job = need(c.jobs.find((j) => j.id === old.job), tr`The job of this routine was deleted, so it can't start anymore.`);
+        need(!job.schedule?.on, tr`“${job.title}” already has another routine. Delete that one first.`);
         this.do({ type: "saveRoutine", job: old.job, days: old.days, time: old.time });
         return this.oldRoutines(c.oldRoutines.filter((x) => x !== old));
       }
       case "skipRoutine": {
-        const { id, ...job } = need(c.jobs.find((j) => j.id === a.job && j.schedule?.on), "This routine doesn't exist anymore.");
+        const { id, ...job } = need(c.jobs.find((j) => j.id === a.job && j.schedule?.on), tr`This routine doesn't exist anymore.`);
         const { skip = [], ...schedule } = job.schedule!;
-        need(/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(a.slot) && a.slot.endsWith(schedule.time), "This time isn't part of the routine anymore.");
+        need(/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(a.slot) && a.slot.endsWith(schedule.time), tr`This time isn't part of the routine anymore.`);
         const day = clock(c.timezone, new Date()).day, now = [...skip.filter((x) => x !== a.slot && x >= day), ...(a.on ? [a.slot] : [])]; // What is over can go.
         return this.folder.write(`jobs/${id}.json`, { ...job, schedule: { ...schedule, ...(now.length ? { skip: now } : {}) } });
       }
-      case "removeJob": return this.folder.remove(`jobs/${need(c.jobs.find((j) => j.id === a.id), "This job doesn't exist.").id}.json`);
+      case "removeJob": return this.folder.remove(`jobs/${need(c.jobs.find((j) => j.id === a.id), tr`This job doesn't exist.`).id}.json`);
       case "saveCompany": {
         const { about, ...changes } = a.changes ?? {};
         const settings = cleanSettings({ ...c, ...changes }, c.employees);
@@ -1039,12 +1041,12 @@ export class Office {
           this.arrange(c, after, a.takes);
         });
       }
-      default: throw new Refused("The app doesn't know this action.");
+      default: throw new Refused(tr`The app doesn't know this action.`);
     }
   }
 }
 
-const named = (c: Company, ids: string[]) => new Intl.ListFormat("en").format(ids.map((id) => (id === "database" ? "your database" : toolName(c, id))));
+const named = (c: Company, ids: string[]) => listed(ids.map((id) => (id === "database" ? tr`your database` : toolName(c, id))));
 /** The AI that does the work: the chosen one, or another that is connected. What is private never moves to DeepSeek, and neither does anything else by itself. */
 export function ready(ai: Ai, secret = false): Ai {
   const has = (x: Ai) => (x === "chatgpt" ? !!chatgptBy(secret) : !!process.env[x === "deepseek" ? "DEEPSEEK_API_KEY" : "ANTHROPIC_API_KEY"]);
@@ -1070,18 +1072,18 @@ function dated<T extends Omit<Job, "id">>(job: T, old?: Pick<Job, "schedule">): 
 }
 
 export function cleanJob(j: any, employees: { id: string }[]): Omit<Job, "id"> {
-  const instructions = need(str(j?.instructions), "Write what the employee should do.");
-  need(employees.some((e) => e.id === j.employee), "Choose who does this job.");
+  const instructions = need(str(j?.instructions), tr`Write what the employee should do.`);
+  need(employees.some((e) => e.id === j.employee), tr`Choose who does this job.`);
   const uses = [...new Set((Array.isArray(j.uses) ? j.uses : []).filter((u: unknown) => typeof u === "string" && slug(u) === u))].slice(0, 5) as string[];
   const s = j.schedule;
   if (s?.on) {
-    need(/^([01]\d|2[0-3]):[0-5]\d$/.test(s.time) && Array.isArray(s.days) && s.days.length, "Choose the days and the time for the routine.");
-    if (str(j.ask)) throw new Refused("A job that needs something from you can't run on a schedule.");
+    need(/^([01]\d|2[0-3]):[0-5]\d$/.test(s.time) && Array.isArray(s.days) && s.days.length, tr`Choose the days and the time for the routine.`);
+    if (str(j.ask)) throw new Refused(tr`A job that needs something from you can't run on a schedule.`);
   }
   return {
     title: str(j.title, 120) || titleFrom(instructions), employee: j.employee, instructions,
     autonomy: ["auto", "review", "always", "prepare", "human"].includes(j.autonomy) ? j.autonomy : "review",
-    maxCostUsd: money(j.maxCostUsd ?? 0.5, "The cost limit must be between US$0.01 and US$100."),
+    maxCostUsd: money(j.maxCostUsd ?? 0.5, tr`The cost limit must be between US$0.01 and US$100.`),
     ...(j.toBlog && !j.data && !uses.length ? { toBlog: true } : {}), ...(j.data ? { data: true } : {}), ...(uses.length ? { uses } : {}),
     ...(str(j.ask) ? { ask: str(j.ask, 300) } : {}),
     ...(s?.time ? { schedule: { on: !!s.on, time: str(s.time, 5), days: (s.days ?? []).filter((d: unknown) => Number.isInteger(d) && (d as number) >= 0 && (d as number) < 7), ...(str(s.since) ? { since: str(s.since, 40) } : {}), ...(Array.isArray(s.skip) && s.skip.length ? { skip: s.skip.slice(0, 20).map((x: unknown) => str(x, 20)) } : {}) } } : {}),
@@ -1091,12 +1093,12 @@ export function cleanJob(j: any, employees: { id: string }[]): Omit<Job, "id"> {
 export function cleanSettings(c: any, employees: { id: string }[]): Settings {
   const has = (id: unknown) => employees.some((e) => e.id === id);
   const structure = ["direct", "open", "coordinator", "director"].includes(c.structure) ? c.structure : "direct";
-  if (structure === "coordinator" || structure === "director") need(has(c.coordinator), "Choose who coordinates the team.");
-  if (structure === "director") need(has(c.director) && c.director !== c.coordinator, "Choose a director who isn't the coordinator.");
-  try { new Intl.DateTimeFormat("en", { timeZone: c.timezone }); } catch { throw new Refused("This time zone doesn't exist."); }
+  if (structure === "coordinator" || structure === "director") need(has(c.coordinator), tr`Choose who coordinates the team.`);
+  if (structure === "director") need(has(c.director) && c.director !== c.coordinator, tr`Choose a director who isn't the coordinator.`);
+  try { new Intl.DateTimeFormat("en", { timeZone: c.timezone }); } catch { throw new Refused(tr`This time zone doesn't exist.`); }
   return {
-    name: need(str(c.name, 80), "Give the company a name."), timezone: c.timezone, language: str(c.language, 60) || "English",
-    dailyLimitUsd: money(c.dailyLimitUsd, "The daily limit must be between US$0.01 and US$100."),
+    name: need(str(c.name, 80), tr`Give the company a name.`), timezone: c.timezone, language: str(c.language, 60) || "English",
+    dailyLimitUsd: money(c.dailyLimitUsd, tr`The daily limit must be between US$0.01 and US$100.`),
     structure, ...(has(c.coordinator) ? { coordinator: c.coordinator } : {}), ...(has(c.director) ? { director: c.director } : {}),
     approveRules: c.approveRules !== false, ai: c.ai in AIS ? c.ai : "deepseek", leadAi: c.leadAi in AIS ? c.leadAi : "claude",
   };

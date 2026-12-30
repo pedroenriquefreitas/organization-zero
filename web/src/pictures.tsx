@@ -1,4 +1,5 @@
 // The company's own photos and its logo. Whoever makes visuals can use them.
+import { tr } from "../../shared/language.ts";
 import { useRef, useState } from "react";
 import { useOffice } from "./api.ts";
 import { Icon } from "./parts.tsx";
@@ -26,23 +27,23 @@ export function Pictures() {
   const add = async (files: FileList | null) => {
     setState("");
     for (const f of files ?? []) {
-      try { if ((await act({ type: "picture", name: f.name.replace(/\.\w+$/, "").replace(/[_-]+/g, " "), ...await smaller(f) })) === undefined) return; } catch { setState(`The app couldn’t open ${f.name}. Try a JPEG or PNG.`); }
+      try { if ((await act({ type: "picture", name: f.name.replace(/\.\w+$/, "").replace(/[_-]+/g, " "), ...await smaller(f) })) === undefined) return; } catch { setState(tr`The app couldn’t open ${f.name}. Try a JPEG or PNG.`); }
     }
     if (input.current) input.current.value = "";
   };
   return (
     <section className="pictures" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files); }}>
-      <h3>Your photos and logo</h3>
-      <p className="soft">Employees who make visuals use them in ads and posts. Name each one, so they know what it shows.</p>
+      <h3>{tr`Your photos and logo`}</h3>
+      <p className="soft">{tr`Employees who make visuals use them in ads and posts. Name each one, so they know what it shows.`}</p>
       <div className="shots">
         {c.pictures.map((p) => (
           <figure key={p.id}>
             <img src={`/api/photos/${id}/${p.id}`} alt={p.name} />
-            <input aria-label="What it shows" defaultValue={p.name} maxLength={80} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={(e) => { if (e.target.value.trim() && e.target.value !== p.name) act({ type: "pictureName", id: p.id, name: e.target.value }); }} />
-            <button type="button" className="out" aria-label={`Take out ${p.name}`} onClick={() => act({ type: "pictureOut", id: p.id })}><Icon name="trash" size={14} /></button>
+            <input aria-label={tr`What it shows`} defaultValue={p.name} maxLength={80} onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} onBlur={(e) => { if (e.target.value.trim() && e.target.value !== p.name) act({ type: "pictureName", id: p.id, name: e.target.value }); }} />
+            <button type="button" className="out" aria-label={tr`Take out ${p.name}`} onClick={() => act({ type: "pictureOut", id: p.id })}><Icon name="trash" size={14} /></button>
           </figure>
         ))}
-        <button type="button" className="add" onClick={() => input.current?.click()}>Add pictures</button>
+        <button type="button" className="add" onClick={() => input.current?.click()}>{tr`Add pictures`}</button>
       </div>
       <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => add(e.target.files)} />
       {state && <p role="alert">{state}</p>}

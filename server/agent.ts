@@ -1,4 +1,5 @@
 // The only place that talks to the AI: what an employee is told, and the form its answer comes back in.
+import { later, tr } from "../shared/language.ts";
 import { photosIn, VISUALS } from "../shared/visual.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -313,12 +314,12 @@ export function webFor(c: Company, run: Run) {
 
 const problems: Record<string, string> = {
   error_max_budget_usd: TOO_EXPENSIVE,
-  error_max_turns: "It took too many turns and was stopped.",
-  error_max_structured_output_retries: "The answer came back in a form the app couldn't read. Trying again usually helps.",
+  error_max_turns: later`It took too many turns and was stopped.`,
+  error_max_structured_output_retries: later`The answer came back in a form the app couldn't read. Trying again usually helps.`,
 };
 export const explain = (error: string, ai: Ai = "claude") =>
-  /authenti|signed in|log ?in|api key/i.test(error) ? (ai !== "deepseek" ? "The app couldn't sign in to Claude. Check your Anthropic key in Settings." : "The app couldn't sign in to DeepSeek. Check your DeepSeek key in Settings.")
-    : /credit balance|billing|insufficient balance/i.test(error) ? (ai !== "deepseek" ? "Your Anthropic account has no credit left. Add some in the Claude Console." : "Your DeepSeek account has no credit left. Add some on the DeepSeek platform.")
+  /authenti|signed in|log ?in|api key/i.test(error) ? (ai !== "deepseek" ? later`The app couldn't sign in to Claude. Check your Anthropic key in Settings.` : later`The app couldn't sign in to DeepSeek. Check your DeepSeek key in Settings.`)
+    : /credit balance|billing|insufficient balance/i.test(error) ? (ai !== "deepseek" ? later`Your Anthropic account has no credit left. Add some in the Claude Console.` : later`Your DeepSeek account has no credit left. Add some on the DeepSeek platform.`)
       : error;
 
 /** US$ per million tokens, from https://api-docs.deepseek.com/quick_start/pricing (December 2026). Busy hours cost double. Searches are free. */
@@ -333,7 +334,7 @@ const CLAUDE_PRICES: Record<"claude" | "opus", { input: number; output: number; 
 /** DeepSeek understands the same requests as Claude, at its own address. The Agent SDK gets its prices, so the cost limit stays true. */
 function deepseek() {
   const key = process.env.DEEPSEEK_API_KEY;
-  if (!key) throw new AgentError("Add your DeepSeek key in Settings first.", 0);
+  if (!key) throw new AgentError(tr`Add your DeepSeek key in Settings first.`, 0);
   const { model } = AIS.deepseek;
   // Nothing meant for Claude goes along, above all not its key.
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC_|DEEPSEEK_|OPENAI_|OPENROUTER_)/.test(k)));
@@ -396,7 +397,7 @@ export const agent: Brain = async (ask) => {
       });
       return [kit.id, { type: "sdk" as const, name: kit.id, instance }];
     }));
-    if (signal?.aborted) throw new Error("Stopped.");
+    if (signal?.aborted) throw new Error(tr`Stopped.`);
     for await (const m of query({
       prompt,
       options: {
@@ -458,7 +459,7 @@ export const agent: Brain = async (ask) => {
     signal?.removeEventListener("abort", stop);
     rmSync(folder, { recursive: true, force: true });
   }
-  if (signal?.aborted) throw new AgentError("Stopped.", costUsd);
+  if (signal?.aborted) throw new AgentError(tr`Stopped.`, costUsd);
   if (outcome?.value) return { value: outcome.value, costUsd, searches: used.searches };
-  throw new AgentError(outcome?.error || "It stopped before finishing.", costUsd);
+  throw new AgentError(outcome?.error || tr`It stopped before finishing.`, costUsd);
 };

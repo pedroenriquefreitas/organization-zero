@@ -1,4 +1,5 @@
 // What makes a finished text a report: charts, sources next to what they prove, and a check that nothing in it was made up.
+import { tr } from "./language.ts";
 import type { Source } from "./model.ts";
 
 /** Numbers the way people write them: 1,234.5 and 1.234,5 and −3. */
@@ -65,11 +66,11 @@ export function honest(text: string, given: string) {
     const { title, rows } = read(code);
     const odd = unfounded(rows.slice(1).map((r) => r.slice(1).join(" | ")).join("\n"), given, true);
     if (!odd.length) return all;
-    out.push(`Left out the chart “${title}”, because ${odd.slice(0, 3).join(", ")} ${odd.length === 1 ? "isn’t" : "aren’t"} in what the team found`);
+    out.push(tr`Left out the chart “${title}”, because ${odd.slice(0, 3).join(", ")} ${odd.length === 1 ? tr`isn’t` : tr`aren’t`} in what the team found`);
     return "";
   }).replace(LINK, (all, words, url) => {
     if (given.includes(url)) return all;
-    out.push(`Took out a link that nobody on the team had found: ${url}`);
+    out.push(tr`Took out a link that nobody on the team had found: ${url}`);
     return words;
   });
   return { text: clean.replace(/\n{3,}/g, "\n\n"), out };

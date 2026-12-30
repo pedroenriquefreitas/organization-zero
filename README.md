@@ -50,6 +50,7 @@ The app comes with two [example companies](examples), and you create your own ne
 - **Different structures:** One coordinator, managers on several levels, everyone talking to everyone, or only you.
 - **Editable agents:** Each one has its own instructions, jobs and rules, and you choose if it can use the internet.
 - **Your choice of AI:** Use the model that works best for you. Claude, ChatGPT and DeepSeek are ready to use, and you can [add any other](CONTRIBUTING.md#add-another-ai) in your own copy.
+- **In your language:** Use the app and get the team's work in English, Brazilian Portuguese, Spanish, French or German, and [add your own](CONTRIBUTING.md#add-a-language).
 
 ### Put it to work
 

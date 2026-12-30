@@ -1,4 +1,5 @@
 // Creating a company: checks what the person put together, and writes it as files.
+import { tr } from "../shared/language.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { settle, slug, writeCard, type Draft, type Files, type Group } from "../shared/model.ts";
@@ -9,13 +10,13 @@ import { cleanJob, cleanSettings, Refused } from "./office.ts";
 const withPlans = (g: Group) => settle(g, g);
 
 export function createCompany(root: string, d: Draft) {
-  if (!Array.isArray(d.employees) || !d.employees.length) throw new Refused("Add at least one employee.");
+  if (!Array.isArray(d.employees) || !d.employees.length) throw new Refused(tr`Add at least one employee.`);
   const ids = new Set(d.employees.map((e) => e.id));
-  if (ids.size !== d.employees.length || [...ids].some((i) => slug(i) !== i)) throw new Refused("Two employees can't have the same name.");
-  if (d.employees.some((e) => !e.name?.trim())) throw new Refused("Every employee needs a name.");
+  if (ids.size !== d.employees.length || [...ids].some((i) => slug(i) !== i)) throw new Refused(tr`Two employees can't have the same name.`);
+  if (d.employees.some((e) => !e.name?.trim())) throw new Refused(tr`Every employee needs a name.`);
   const settings = cleanSettings(d, d.employees);
   const jobs = withPlans({ ...d, ...settings }).jobs.map((j) => ({ id: j.id, job: cleanJob(j, d.employees) }));
-  if (jobs.some((j) => slug(j.id) !== j.id) || new Set(jobs.map((j) => j.id)).size !== jobs.length) throw new Refused("Two jobs can't have the same name.");
+  if (jobs.some((j) => slug(j.id) !== j.id) || new Set(jobs.map((j) => j.id)).size !== jobs.length) throw new Refused(tr`Two jobs can't have the same name.`);
 
   let id = slug(d.name);
   for (let n = 2; existsSync(join(root, id)); n++) id = `${slug(d.name)}-${n}`;

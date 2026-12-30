@@ -1,4 +1,5 @@
 // Shows when something lands in the inbox, wherever the person is in the app.
+import { tr } from "../../shared/language.ts";
 import { useEffect, useRef, useState } from "react";
 import { headline, inbox, toRead, type Company, type Run } from "../../shared/model.ts";
 import { useOffice } from "./api.ts";
@@ -15,7 +16,7 @@ export function useArrivals(c: Company, open: (view: string) => void): Run[] {
     const came = seen.current ? now.filter((r) => !seen.current!.has(key(r))) : [];
     seen.current = new Set([...(seen.current ?? []), ...now.map(key)]);
     if (came.length && document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
-      const r = came[0], note = new Notification(r.status === "waiting" ? waitingFor(c, r) : r.status === "failed" ? `${nameOf(c, r.employee)} couldn’t finish` : `${nameOf(c, r.employee)} finished`, { body: headline(r), tag: r.id });
+      const r = came[0], note = new Notification(r.status === "waiting" ? waitingFor(c, r) : r.status === "failed" ? tr`${nameOf(c, r.employee)} couldn’t finish` : tr`${nameOf(c, r.employee)} finished`, { body: headline(r), tag: r.id });
       note.onclick = () => { focus(); open(`inbox/${r.id}`); note.close(); };
     }
     if (came.length && came.length < 4) setFresh((old) => [...came, ...old.filter((r) => !came.some((x) => x.id === r.id))].slice(0, 3));
@@ -31,8 +32,8 @@ export function Arrivals({ runs }: { runs: Run[] }) {
     <div className="landed" role="status">{runs.map((r) => (
       <button key={r.id} onClick={() => { open(`inbox/${r.id}`); if (r.unread) act({ type: "read", run: r.id }); }}>
         <span className="pic"><Face e={c.employees.find((e) => e.id === r.employee)} size={40} /><i className={r.status === "done" ? "ok" : ""}><Icon name={r.status === "done" ? "check" : "mail"} size={13} /></i></span>
-        <span><b>{r.status === "done" ? `${nameOf(c, r.employee)} finished` : r.status === "failed" ? `${nameOf(c, r.employee)} couldn’t finish` : waitingFor(c, r)}</b><small>{headline(r)}</small></span>
-        <em>{r.status === "done" ? "Read it" : r.status === "failed" ? "See why" : "Open"}</em>
+        <span><b>{r.status === "done" ? tr`${nameOf(c, r.employee)} finished` : r.status === "failed" ? tr`${nameOf(c, r.employee)} couldn’t finish` : waitingFor(c, r)}</b><small>{headline(r)}</small></span>
+        <em>{r.status === "done" ? tr`Read it` : r.status === "failed" ? tr`See why` : tr`Open`}</em>
       </button>
     ))}</div>
   );

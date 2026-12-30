@@ -1,5 +1,6 @@
 // Lets employees read the person's other tools. The app is the one that connects: it knows the key, keeps the list of
 // what may be used, and passes on only that. Employees never see a key, and never reach a tool by themselves.
+import { later, tr } from "../shared/language.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { mailAt, MAILS, mailOf, serviceOf, toolName, type Connection, type Fix, type Lookup, type Trouble } from "../shared/connections.ts";
@@ -73,10 +74,10 @@ export function choose(offered: Offered[], service?: string): Lookup[] {
 
 export function cleanUrl(text: string) {
   let url: URL;
-  try { url = new URL(text.trim()); } catch { throw new Refused("This doesn't look like an address. It starts with https://."); }
+  try { url = new URL(text.trim()); } catch { throw new Refused(tr`This doesn't look like an address. It starts with https://.`); }
   // A key must not travel in the open. On this computer it doesn't travel.
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && /^(localhost|127\.0\.0\.1)$/.test(url.hostname))) throw new Refused("The address must start with https://.");
-  if (url.username || url.password) throw new Refused("Leave the user name and password out of the address, and put the key in its own field.");
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && /^(localhost|127\.0\.0\.1)$/.test(url.hostname))) throw new Refused(tr`The address must start with https://.`);
+  if (url.username || url.password) throw new Refused(tr`Leave the user name and password out of the address, and put the key in its own field.`);
   return url;
 }
 
@@ -117,10 +118,10 @@ export function helped(e: unknown, known: Fix[] = [], tried: string[] = []): unk
 
 const PLAN = /entitlement|\bplan\b|subscription|upgrade|not included/i;
 const KEY_FIXES: Fix[] = [
-  { text: "Copy the whole key again, without spaces. Some tools show it only once, so you may need a new one." },
-  { text: "The key needs permission to read. Look at what it’s allowed to do where you created it.", when: /permission|scope|capabilit|forbidden/i },
-  { text: "In some tools an administrator first has to allow keys, or AI agents, for the whole company." },
-  { text: "Some tools offer this only in a paid plan. Look at what yours includes.", when: PLAN },
+  { text: later`Copy the whole key again, without spaces. Some tools show it only once, so you may need a new one.` },
+  { text: later`The key needs permission to read. Look at what it’s allowed to do where you created it.`, when: /permission|scope|capabilit|forbidden/i },
+  { text: later`In some tools an administrator first has to allow keys, or AI agents, for the whole company.` },
+  { text: later`Some tools offer this only in a paid plan. Look at what yours includes.`, when: PLAN },
 ];
 
 /** Words of a tool that doesn't let the app in, for tools that say it without the usual code. */
@@ -133,19 +134,19 @@ export function explain(e: any, secret: Extract<Secret, { url: string }>): Refus
   // Only what the tool itself wrote. Its key is taken out before the text is cut, so no half of it stays.
   const said = answered || (code < 0 && code !== -32000 && code !== -32001) ? words(hide(raw.replace(/^[\s\S]*?(Error POSTing to endpoint: |MCP error -?\d+: )/, ""), secret)) : "";
   const hasKey = Object.values(secret.headers).some(Boolean);
-  if (/Redirect .*not followed/.test(raw)) return trouble("This address sends the app on to another website. The app doesn't follow, so your key stays safe. Use the new address if you trust it.", said);
+  if (/Redirect .*not followed/.test(raw)) return trouble(tr`This address sends the app on to another website. The app doesn't follow, so your key stays safe. Use the new address if you trust it.`, said);
   if (code === 401 || code === 403 || (REFUSED.test(said) && code < 500)) {
-    if (!hasKey) return trouble("It wants a key, or a sign-in in the browser. The app can only use a key for now. Look for “API key” or “token” in the settings of the tool.", said);
-    if (PLAN.test(said)) return Object.assign(trouble("The key isn't the problem. The tool says that your account doesn't include this.", said, [KEY_FIXES[3], KEY_FIXES[2]]), { denied: "plan" as const });
+    if (!hasKey) return trouble(tr`It wants a key, or a sign-in in the browser. The app can only use a key for now. Look for “API key” or “token” in the settings of the tool.`, said);
+    if (PLAN.test(said)) return Object.assign(trouble(tr`The key isn't the problem. The tool says that your account doesn't include this.`, said, [KEY_FIXES[3], KEY_FIXES[2]]), { denied: "plan" as const });
     const access = code === 403 || (code !== 401 && /permission|capabilit/i.test(said));
-    return Object.assign(trouble(access ? "It didn't allow this key to connect." : "It didn't accept this key.", said, KEY_FIXES), { denied: access ? "access" as const : "key" as const });
+    return Object.assign(trouble(access ? tr`It didn't allow this key to connect.` : tr`It didn't accept this key.`, said, KEY_FIXES), { denied: access ? "access" as const : "key" as const });
   }
   const text = `${e?.name} ${raw} ${e?.cause?.code ?? ""}`;
-  if (code === 429) return trouble("It says that there were too many requests. Try again later.", said);
-  if (code >= 500) return trouble(`The tool itself has a problem right now (code ${code}). Try again later.`, said);
-  if (!answered && /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|fetch failed/i.test(text)) return new Refused("Nothing answered at this address. Check it, and your internet connection.");
-  if (!answered && /timed? ?out|abort/i.test(text)) return new Refused("It took too long to answer. Try again in a moment.");
-  return trouble(`This address answered${code >= 400 ? ` with code ${code}` : ""}, but not in the way the app needs. If you typed the address, check that it's the tool's MCP address.`, said);
+  if (code === 429) return trouble(tr`It says that there were too many requests. Try again later.`, said);
+  if (code >= 500) return trouble(tr`The tool itself has a problem right now (code ${code}). Try again later.`, said);
+  if (!answered && /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|fetch failed/i.test(text)) return new Refused(tr`Nothing answered at this address. Check it, and your internet connection.`);
+  if (!answered && /timed? ?out|abort/i.test(text)) return new Refused(tr`It took too long to answer. Try again in a moment.`);
+  return trouble(tr`This address answered${code >= 400 ? tr` with code ${code}` : ""}, but not in the way the app needs. If you typed the address, check that it's the tool's MCP address.`, said);
 }
 
 async function connect(secret: Extract<Secret, { url: string }>) {
@@ -169,7 +170,7 @@ async function connect(secret: Extract<Secret, { url: string }>) {
 }
 
 /** For the employee, who sees only the message. */
-const spoken = (e: Refused) => (e.trouble?.said ? new Refused(`${e.message} It said: ${e.trouble.said}`) : e);
+const spoken = (e: Refused) => (e.trouble?.said ? new Refused(tr`${e.message} It said: ${e.trouble.said}`) : e);
 
 /** How much a refusal explains. "Not in this region" says the least. */
 const weight = (e: unknown) => (!(e instanceof Refused) || !e.denied ? 0 : e.denied === "plan" ? 4 : /region/i.test(e.trouble?.said ?? "") ? 1 : e.denied === "key" ? 2 : 3);
@@ -195,15 +196,15 @@ export async function lookAround(source: ToolSource, secret: Secret, connection:
 
 export const mcp: ToolSource = {
   async look(secret, service) {
-    if (!("url" in secret)) throw new Refused("The address is missing.");
+    if (!("url" in secret)) throw new Refused(tr`The address is missing.`);
     const { client, offered } = await connect(secret);
     await client.close().catch(() => {});
     const list = choose(offered, service);
-    if (!list.length) throw trouble(offered.length ? "This tool can only change things. The app needs something that reads." : "The key works, but this tool didn't offer anything to read.", "", KEY_FIXES.slice(1));
+    if (!list.length) throw trouble(offered.length ? tr`This tool can only change things. The app needs something that reads.` : tr`The key works, but this tool didn't offer anything to read.`, "", KEY_FIXES.slice(1));
     return list;
   },
   async open(secret, connection) {
-    if (!("url" in secret)) throw new Refused("The address is missing.");
+    if (!("url" in secret)) throw new Refused(tr`The address is missing.`);
     const { client, offered } = await connect(secret);
     // Both are checked again each time, because a tool can change what it offers.
     const on = new Set(connection.tools.filter((t) => t.on).map((t) => t.name));
@@ -240,56 +241,56 @@ export function fromForm(d: any, there: Pick<Connection, "id" | "kind" | "accoun
   const s = serviceOf(str(d.service));
   if (s?.kind === "email") {
     const user = str(d.user, 200), password = str(d.password, 200);
-    if (!/^\S+@\S+\.\S+$/.test(user)) throw new Refused("Write the email address of the inbox.");
-    if (!password) throw new Refused("Paste the app password.");
+    if (!/^\S+@\S+\.\S+$/.test(user)) throw new Refused(tr`Write the email address of the inbox.`);
+    if (!password) throw new Refused(tr`Paste the app password.`);
     const mail = MAILS.find((m) => m.id === d.mail) ?? mailOf(user);
     if (mail?.cannot) throw new Refused(mail.cannot);
     const [host, port] = (str(d.host, 200) || mail?.imap || "").split(":");
-    if (!/^[\w-]+(\.[\w-]+)*$/.test(host)) throw new Refused("Write the address of the mail server, such as imap.example.com.");
+    if (!/^[\w-]+(\.[\w-]+)*$/.test(host)) throw new Refused(tr`Write the address of the mail server, such as imap.example.com.`);
     // Google shows its app passwords in groups of four, and the spaces aren't part of them.
     // The first inbox is what "email" means in a job. Each one after that gets a name of its own, and the same address stays the same connection.
     const at = mail && mail.imap === host ? mail : mailAt(host);
     const same = there.find((x) => x.kind === "email" && (x.id === d.id || x.account?.toLowerCase() === user.toLowerCase()));
     const id = same?.id ?? (there.some((x) => x.id === "email") ? slug(at?.id ?? user.split("@")[1], there.map((x) => x.id)) : "email");
-    return { connection: { id, name: at?.name ?? `Email at ${user.split("@")[1]}`, kind: "email", account: user, ...(at ? { mail: at.id } : {}) }, secret: { host, port: Number(port) || 993, user, password: /^([a-z]{4} ){3}[a-z]{4}$/.test(password) ? password.replaceAll(" ", "") : password } };
+    return { connection: { id, name: at?.name ?? tr`Email at ${user.split("@")[1]}`, kind: "email", account: user, ...(at ? { mail: at.id } : {}) }, secret: { host, port: Number(port) || 993, user, password: /^([a-z]{4} ){3}[a-z]{4}$/.test(password) ? password.replaceAll(" ", "") : password } };
   }
   if (s?.kind === "open") {
     const email = str(d.extra, 200);
-    if (email && !/^[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+$/.test(email)) throw new Refused("This isn't an email address. Correct it, or leave it empty.");
+    if (email && !/^[^\s@<>()]+@[^\s@<>()]+\.[^\s@<>()]+$/.test(email)) throw new Refused(tr`This isn't an email address. Correct it, or leave it empty.`);
     return { connection: { id: s.id, name: s.name, kind: s.kind }, secret: { url: s.places![0][1], headers: email ? { "user-agent": `Organization Zero ${email}` } : {} } };
   }
   if (s?.kind === "blog") {
     const user = str(d.user, 200), password = str(d.password, 200), typed = str(d.extra, 300), url = cleanUrl(/^https?:/.test(typed) ? typed : `https://${typed}`);
-    if (!user || !password) throw new Refused("Write your user name, and paste the application password.");
+    if (!user || !password) throw new Refused(tr`Write your user name, and paste the application password.`);
     const base = `${url.origin}${url.pathname.replace(/\/(wp-admin|wp-login\.php).*$/, "").replace(/\/$/, "")}`;
     return { connection: { id: s.id, name: s.name, kind: s.kind, account: base.replace(/^https?:\/\//, "") }, secret: { url: base, headers: { Authorization: `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}` } } };
   }
   if (s?.kind === "google") {
     const property = str(d.extra, 40).replace(/^properties\//, "");
-    if (property && !/^\d+$/.test(property)) throw new Refused("The number of the property has only digits. The one that begins with G- is another one.");
+    if (property && !/^\d+$/.test(property)) throw new Refused(tr`The number of the property has only digits. The one that begins with G- is another one.`);
     return { connection: { id: s.id, name: s.name, kind: s.kind }, secret: { url: property ? `https://analyticsdata.googleapis.com/v1beta/properties/${property}` : "", headers: keyFrom(str(d.key, 8000)) } };
   }
   const key = str(d.key, 4000);
-  if (/[\r\n]/.test(key)) throw new Refused("The key has more than one line. Copy only the key.");
+  if (/[\r\n]/.test(key)) throw new Refused(tr`The key has more than one line. Copy only the key.`);
   if (s?.kind === "mcp" || s?.kind === "api") {
     const extra = str(d.extra, 100);
-    if (!key) throw new Refused(`Paste the key from ${s.name}.`);
-    if (s.starts && !key.startsWith(s.starts)) throw trouble(`This is another kind of key. The one the app needs begins with ${s.starts}.`, "", [{ text: s.steps![0][0], link: s.steps![0][1] }]);
-    if (s.extra && !/^[\w-]+$/.test(extra)) throw new Refused(`${s.extra.label} is missing. ${s.extra.hint}`);
+    if (!key) throw new Refused(tr`Paste the key from ${tr(s.name)}.`);
+    if (s.starts && !key.startsWith(s.starts)) throw trouble(tr`This is another kind of key. The one the app needs begins with ${s.starts}.`, "", [{ text: s.steps![0][0], link: s.steps![0][1] }]);
+    if (s.extra && !/^[\w-]+$/.test(extra)) throw new Refused(tr`${tr(s.extra.label)} is missing. ${tr(s.extra.hint)}`);
     const [, url] = s.places![0];
     return { connection: { id: s.id, name: s.name, kind: s.kind }, secret: { url: url.replace("{extra}", extra), headers: { ...s.headers, [s.header!]: s.header === "Authorization" ? `Bearer ${key}` : key } } };
   }
   const name = str(d.name, 40);
-  if (!name) throw new Refused("Give this tool a name.");
+  if (!name) throw new Refused(tr`Give this tool a name.`);
   // A job can already wait for this tool under an id of its own.
   const id = typeof d.id === "string" && d.id && slug(d.id) === d.id ? d.id : slug(name);
-  if (serviceOf(id) || id === "desk") throw new Refused(`Choose another name. “${toolName({}, id)}” is already used by the app.`);
-  if (/[{}]/.test(str(d.url))) throw new Refused("Fill in the missing part of the address first.");
+  if (serviceOf(id) || id === "desk") throw new Refused(tr`Choose another name. “${toolName({}, id)}” is already used by the app.`);
+  if (/[{}]/.test(str(d.url))) throw new Refused(tr`Fill in the missing part of the address first.`);
   const headers: Record<string, string> = {};
   for (const k of (Array.isArray(d.keys) ? d.keys : [{ header: d.header, value: key }]).slice(0, 4)) {
     const header = str(k?.header, 60) || "Authorization", value = str(k?.value, 4000), prefix = str(k?.prefix, 20);
-    if (!/^[\w-]+$/.test(header)) throw new Refused("The name of the header can only have letters, numbers and dashes.");
-    if (/[\r\n]/.test(value)) throw new Refused("The key has more than one line. Copy only the key.");
+    if (!/^[\w-]+$/.test(header)) throw new Refused(tr`The name of the header can only have letters, numbers and dashes.`);
+    if (/[\r\n]/.test(value)) throw new Refused(tr`The key has more than one line. Copy only the key.`);
     const start = prefix || (header.toLowerCase() === "authorization" ? "Bearer" : "");
     if (value) headers[header] = start && !/^\w+ /.test(value) ? `${start} ${value}` : value;
   }

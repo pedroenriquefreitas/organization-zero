@@ -1,5 +1,6 @@
 // The web server. It only answers this computer's own page.
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { later, tr, translated } from "../shared/language.ts";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import { extname, join, normalize, sep } from "node:path";
@@ -14,6 +15,8 @@ import { fromForm, lookAround, type Secret, type ToolSource } from "./connection
 import { Addresses, cleanDatabase, type DataSource } from "./database.ts";
 import { Office, ready, Refused } from "./office.ts";
 import { createCompany } from "./onboarding.ts";
+import { Folder } from "./folder.ts";
+import { chooseLanguage, rememberedLanguage } from "./language.ts";
 import { findGuide } from "./guide.ts";
 import { photosFor, see, typeOf } from "./studio.ts";
 import { pageOf } from "../shared/visual.ts";
@@ -29,7 +32,7 @@ export type Options = {
   /** Where the addresses of databases are kept. */
   addresses: string; data: DataSource;
   /** Where the keys of connected tools are kept. */
-  secrets: string; /** Where the sign-in to ChatGPT is kept. */ signIn: string; tools: Record<Connection["kind"], ToolSource>;
+  secrets: string; /** Where the language of the screens is kept. Without it, the app speaks English. */ language?: string; /** Where the sign-in to ChatGPT is kept. */ signIn: string; tools: Record<Connection["kind"], ToolSource>;
   /** Sends a report to the person, from an inbox they connected. */
   mail: Sender; /** Puts a finished text on the blog, only when the person presses the button. */ publish: Publisher;
 };
@@ -39,17 +42,17 @@ async function body(req: IncomingMessage) {
   let text = "";
   for await (const chunk of req) {
     text += chunk;
-    if (text.length > 2_000_000) throw new Refused("This is too long.");
+    if (text.length > 2_000_000) throw new Refused(tr`This is too long.`);
   }
-  try { return JSON.parse(text || "{}"); } catch { throw new Refused("The app couldn't read this."); }
+  try { return JSON.parse(text || "{}"); } catch { throw new Refused(tr`The app couldn't read this.`); }
 }
 
 /** The key each AI needs. Keys look alike, so a mistake is caught before it lands at the wrong company. */
 const KEYS = {
-  claude: { name: "ANTHROPIC_API_KEY", ok: /^sk-ant-[\w-]{10,}$/, no: "This doesn't look like an Anthropic key. It starts with sk-ant-." },
-  chatgpt: { name: "OPENAI_API_KEY", ok: /^sk-(?!ant-|or-|[0-9a-f]{32}$)[\w-]{20,}$/, no: "This doesn't look like an OpenAI key. It usually starts with sk-proj-." },
-  deepseek: { name: "DEEPSEEK_API_KEY", ok: /^sk-(?!ant-|or-|proj-|svcacct-|admin-)[\w-]{10,}$/, no: "This doesn't look like a DeepSeek key. It starts with sk-." },
-  photos: { name: "OPENROUTER_API_KEY", ok: /^sk-or-[\w-]{20,}$/, no: "This doesn't look like an OpenRouter key. It starts with sk-or-." },
+  claude: { name: "ANTHROPIC_API_KEY", ok: /^sk-ant-[\w-]{10,}$/, no: later`This doesn't look like an Anthropic key. It starts with sk-ant-.` },
+  chatgpt: { name: "OPENAI_API_KEY", ok: /^sk-(?!ant-|or-|[0-9a-f]{32}$)[\w-]{20,}$/, no: later`This doesn't look like an OpenAI key. It usually starts with sk-proj-.` },
+  deepseek: { name: "DEEPSEEK_API_KEY", ok: /^sk-(?!ant-|or-|proj-|svcacct-|admin-)[\w-]{10,}$/, no: later`This doesn't look like a DeepSeek key. It starts with sk-.` },
+  photos: { name: "OPENROUTER_API_KEY", ok: /^sk-or-[\w-]{20,}$/, no: later`This doesn't look like an OpenRouter key. It starts with sk-or-.` },
 };
 
 /** Puts each example next to the person's companies, once. A folder that is already there is never touched, and a deleted example doesn't come back. */
@@ -60,12 +63,18 @@ function addExamples(companies: string, examples: string) {
   try { const x = JSON.parse(readFileSync(list, "utf8")); if (Array.isArray(x)) known = x; } catch { /* The first start, or a list that can't be read. */ }
   const fresh = existsSync(examples) ? readdirSync(examples).filter((id) => !known.includes(id) && existsSync(join(examples, id, "company.json"))) : [];
   if (!fresh.length) return;
-  for (const id of fresh) if (!existsSync(join(companies, id))) cpSync(join(examples, id), join(companies, id), { recursive: true });
+  for (const id of fresh) if (!existsSync(join(companies, id))) {
+    const to = new Folder(join(companies, id));
+    for (const [path, text] of Object.entries(translated(new Folder(join(examples, id)).read()))) to.write(path, text);
+  }
   writeFileSync(list, JSON.stringify([...known, ...fresh]));
 }
 
 export function createApp(o: Options) {
-  addExamples(o.companies, o.examples);
+  // The examples come in the person's language, so on the very first start they wait for it.
+  let chosen = o.language && rememberedLanguage(o.language);
+  if (chosen || !o.language) addExamples(o.companies, o.examples);
+  else mkdirSync(o.companies, { recursive: true });
   keepSignInAt(o.signIn);
   const addresses = new Addresses(o.addresses);
   const secrets = new Addresses<Record<string, Secret>>(o.secrets);
@@ -76,17 +85,17 @@ export function createApp(o: Options) {
     const { folder } = offices.get(id)!;
     const all = readCompany(folder.read()).connections;
     const known = (x: Connection) => { const s = secrets.get(id)?.[x.id]; return x.kind === "email" && !x.account && s && "host" in s ? s : undefined; };
-    if (all.some(known)) folder.write("connections.json", all.map((x) => { const s = known(x), at = s && mailAt(s.host); return s ? { ...x, account: s.user, name: at?.name ?? `Email at ${s.user.split("@")[1]}`, ...(at ? { mail: at.id } : {}) } : x; }));
+    if (all.some(known)) folder.write("connections.json", all.map((x) => { const s = known(x), at = s && mailAt(s.host); return s ? { ...x, account: s.user, name: at?.name ?? tr`Email at ${s.user.split("@")[1]}`, ...(at ? { mail: at.id } : {}) } : x; }));
   };
   const publishing = new Set<string>();
   /** Only a finished text, only on the blog the person connected, and only once. */
   const toBlog = async (id: string, runId: unknown, { title, about, live }: { title: string; about: string; live: boolean }) => {
     const c = office(id).company(), run = c.runs.find((r) => r.id === runId), work = run && articleOf(workOf(run).text);
-    if (!run || run.status !== "done" || !work?.text) throw new Refused("Only finished work that you said yes to can go on the blog.");
-    if (run.published || publishing.has(run.id)) throw new Refused("This is already on your blog.");
+    if (!run || run.status !== "done" || !work?.text) throw new Refused(tr`Only finished work that you said yes to can go on the blog.`);
+    if (run.published || publishing.has(run.id)) throw new Refused(tr`This is already on your blog.`);
     const blog = c.connections.find((x) => x.kind === "blog"), secret = blog && secrets.get(id)?.[blog.id];
-    if (!secret) throw new Refused("Connect your blog first, under Connections.");
-    if (!title) throw new Refused("Give it a title.");
+    if (!secret) throw new Refused(tr`Connect your blog first, under Connections.`);
+    if (!title) throw new Refused(tr`Give it a title.`);
     publishing.add(run.id);
     try {
       const { folder } = office(id), pictures: { id: string; title: string; png: Buffer }[] = [];
@@ -100,14 +109,14 @@ export function createApp(o: Options) {
     } finally { publishing.delete(run.id); }
   };
   const office = (id: string) => {
-    if (!ids().includes(id)) throw new Refused("This company doesn't exist.");
+    if (!ids().includes(id)) throw new Refused(tr`This company doesn't exist.`);
     if (!offices.has(id)) offices.set(id, new Office(join(o.companies, id), o.brain, (d) => {
       const address = addresses.get(id);
-      if (!address) throw new Refused("The address of the database is missing. Connect it again in Settings.");
+      if (!address) throw new Refused(tr`The address of the database is missing. Connect it again in Settings.`);
       return o.data.open(address, d);
     }, (x) => {
       const secret = secrets.get(id)?.[x.id];
-      if (!secret) throw new Refused(`The key is missing. Connect ${x.name} again under Connections.`);
+      if (!secret) throw new Refused(tr`The key is missing. Connect ${x.name} again under Connections.`);
       return o.tools[x.kind].open(secret, x);
     }, (run) => { const { title, about } = articleOf(workOf(run).text); return toBlog(id, run.id, { title: title || run.title, about, live: false }); }));
     named(id);
@@ -130,12 +139,12 @@ export function createApp(o: Options) {
     try {
       // Other websites could otherwise read your company or spend your money.
       const host = req.headers.host ?? "";
-      if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) return send(403, { error: "Open the app at localhost." });
+      if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)) return send(403, { error: tr`Open the app at localhost.` });
       const url = new URL(req.url ?? "/", `http://${host}`);
       const [, api, area, id, action] = url.pathname.split("/");
 
       if (req.method === "POST") {
-        if (req.headers.origin !== `http://${host}`) return send(403, { error: "This request came from another website." });
+        if (req.headers.origin !== `http://${host}`) return send(403, { error: tr`This request came from another website.` });
         const data = await body(req);
         const live = () => {
           const stop = new AbortController();
@@ -143,6 +152,13 @@ export function createApp(o: Options) {
           res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store" });
           return { stop, line: (x: object) => { if (!res.writableEnded) res.write(`${JSON.stringify(x)}\n`); } };
         };
+        if (area === "language") {
+          if (o.language) {
+            chosen = chooseLanguage(o.language, (Array.isArray(data.prefers) ? data.prefers : []).map(String));
+            addExamples(o.companies, o.examples);
+          }
+          return send(200, { language: chosen ?? "en" });
+        }
         if (area === "key") {
           const key = String(data.key ?? "").trim();
           const { name, ok, no } = KEYS[Object.hasOwn(KEYS, data.ai) ? data.ai as keyof typeof KEYS : "claude"];
@@ -156,7 +172,7 @@ export function createApp(o: Options) {
           if (data.type === "start") return send(200, { url: startSignIn(host.split(":")[1] ?? "80", `http://${host}/${/^#[\w/-]*$/.test(data.back) ? data.back : ""}`) });
           if (data.type === "secret") allowSecret(data.on === true);
           else if (data.type === "out") return send(200, { told: await signOut() });
-          else throw new Refused("The app doesn't know this action.");
+          else throw new Refused(tr`The app doesn't know this action.`);
           return send(200, {});
         }
         const now: Now = { structure: "direct", employees: [], jobs: [], rules: [], ...data.team };
@@ -165,7 +181,7 @@ export function createApp(o: Options) {
         if (area === "prompt") return send(200, { prompt: promptForOwnAi(now, wish) });
         if (area === "paste") return send(200, { team: readAnswer(str(data.text, 200_000), now) });
         if (area === "suggest") {
-          if (wish.wants.length < 10) throw new Refused("Say a little more about what you want.");
+          if (wish.wants.length < 10) throw new Refused(tr`Say a little more about what you want.`);
           // The answer is sent line by line, so the screen can show the team while it's being put together.
           const { stop, line } = live();
           let last = "";
@@ -175,7 +191,7 @@ export function createApp(o: Options) {
               const now = JSON.stringify(soFar);
               if (now !== last) { last = now; line({ soFar }); }
             } }) });
-          } catch (e) { line({ error: e instanceof Error ? e.message : "Something went wrong." }); }
+          } catch (e) { line({ error: e instanceof Error ? e.message : tr`Something went wrong.` }); }
           return void res.end();
         }
         if (area === "companies" && !id) return send(201, { id: createCompany(o.companies, data as Draft) });
@@ -197,7 +213,7 @@ export function createApp(o: Options) {
           else {
             const typed = String(data.address ?? "").trim();
             const address = typed || addresses.get(id);
-            if (!address) throw new Refused("Paste the address of your database first.");
+            if (!address) throw new Refused(tr`Paste the address of your database first.`);
             const found = await o.data.look(address, data.db ? String(data.db) : undefined);
             if (!("map" in found)) return send(200, found);
             const old = office(id).company().database;
@@ -216,17 +232,17 @@ export function createApp(o: Options) {
           const c = office(id).company();
           if (data.type === "save") {
             const email = str(data.email, 200);
-            if (!/^[^\s@<>,;:"]+@[^\s@<>,;:"]+\.[^\s@<>,;:"]+$/.test(email)) throw new Refused("Write your email address, such as ana@example.com.");
-            if (data.from !== "app" && !c.connections.some((x) => x.id === data.from && canSend(x))) throw new Refused("Choose how the reports should reach you.");
+            if (!/^[^\s@<>,;:"]+@[^\s@<>,;:"]+\.[^\s@<>,;:"]+$/.test(email)) throw new Refused(tr`Write your email address, such as ana@example.com.`);
+            if (data.from !== "app" && !c.connections.some((x) => x.id === data.from && canSend(x))) throw new Refused(tr`Choose how the reports should reach you.`);
             office(id).folder.write("you.json", { email, from: data.from } satisfies Me);
             return send(200, {});
           }
           // Only to the address in Settings. Nothing in the request can name another one.
           const run = c.runs.find((r) => r.id === data.run), work = run && workOf(run);
-          if (!run || !work?.text) throw new Refused("There is no report to send yet.");
+          if (!run || !work?.text) throw new Refused(tr`There is no report to send yet.`);
           const from = c.connections.find((x) => x.id === c.me?.from && canSend(x)), secret = from && secrets.get(id)?.[from.id];
-          if (!c.me || !from || !secret) throw new Refused("The inbox that sends your reports isn't connected anymore. Choose another way in Settings.");
-          await o.mail(secret, from.mail, { to: c.me.email, subject: `${headline(run)} (${c.name})`, ...work, foot: `Made by ${c.employees.find((e) => e.id === run.employee)?.name ?? "an employee"}, an AI employee at ${c.name}. You asked the app to send you this.` });
+          if (!c.me || !from || !secret) throw new Refused(tr`The inbox that sends your reports isn't connected anymore. Choose another way in Settings.`);
+          await o.mail(secret, from.mail, { to: c.me.email, subject: `${headline(run)} (${c.name})`, ...work, foot: tr`Made by ${c.employees.find((e) => e.id === run.employee)?.name ?? tr`an employee`}, an AI employee at ${c.name}. You asked the app to send you this.` });
           return send(200, { to: c.me.email });
         }
         if (area === "companies" && action === "publish") {
@@ -242,7 +258,7 @@ export function createApp(o: Options) {
               // Kept, so opening it again costs nothing.
               folder.write("guides.json", [guide, ...office(id).company().guides.filter((g: Guide) => g.id !== guide.id)].slice(0, 30));
               line({ guide });
-            } catch (e) { line({ error: e instanceof Error ? e.message : "Something went wrong." }); }
+            } catch (e) { line({ error: e instanceof Error ? e.message : tr`Something went wrong.` }); }
             return void res.end();
           }
           const all = office(id).company().connections;
@@ -250,7 +266,7 @@ export function createApp(o: Options) {
           const old = all.find((x) => x.id === data.id);
           if (data.type === "connect" || data.type === "refresh") {
             const known = old && secrets.get(id)?.[old.id];
-            if (data.type === "refresh" && !known) throw new Refused("The key is missing. Connect it again.");
+            if (data.type === "refresh" && !known) throw new Refused(tr`The key is missing. Connect it again.`);
             const { connection, secret: typed } = data.type === "refresh" ? { connection: old!, secret: known! } : fromForm(data, all);
             const { secret, tools } = await lookAround(o.tools[connection.kind], typed, connection, office(id).company().guides.find((g) => g.id === connection.id)?.problems);
             // Nothing is kept until it worked. What the person switched on or off stays that way, and new things start switched off.
@@ -264,7 +280,7 @@ export function createApp(o: Options) {
             const place = secret !== typed && "url" in secret && "url" in typed && secret.url !== typed.url ? serviceOf(now.id)?.places?.find(([, url]) => url === secret.url)?.[0] : undefined;
             return send(200, { id: now.id, ...(place ? { place } : {}) });
           }
-          if (!old) throw new Refused("This isn't connected anymore.");
+          if (!old) throw new Refused(tr`This isn't connected anymore.`);
           if (data.type === "disconnect") {
             const { [old.id]: _, ...rest } = secrets.get(id) ?? {};
             secrets.set(id, Object.keys(rest).length ? rest : undefined);
@@ -272,9 +288,9 @@ export function createApp(o: Options) {
           } else if (data.type === "tools") {
             const on: unknown[] = Array.isArray(data.on) ? data.on : [];
             const tools = old.tools.map((t) => ({ ...t, on: on.includes(t.name) }));
-            if (!tools.some((t) => t.on)) throw new Refused("Leave at least one switched on, or disconnect it.");
+            if (!tools.some((t) => t.on)) throw new Refused(tr`Leave at least one switched on, or disconnect it.`);
             save(all.map((x) => (x === old ? { ...x, tools } : x)));
-          } else throw new Refused("The app doesn't know this action.");
+          } else throw new Refused(tr`The app doesn't know this action.`);
           return send(200, {});
         }
         return send(404, { error: "Not found." });
@@ -283,14 +299,15 @@ export function createApp(o: Options) {
       if (url.pathname === "/auth/callback") {
         let back: string;
         try { back = await finishSignIn(url.searchParams); } catch (e) {
-          const said = e instanceof Error ? e.message : "Something went wrong.";
+          const said = e instanceof Error ? e.message : tr`Something went wrong.`;
           res.writeHead(200, { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer" });
-          return void res.end(`<!doctype html><title>Organization Zero</title><p style="font:18px system-ui;max-width:34em;margin:15vh auto;padding:0 20px">${said.replace(/[<&]/g, "")}<br><br><a href="/">Back to the app</a></p>`);
+          return void res.end(`<!doctype html><title>Organization Zero</title><p style="font:18px system-ui;max-width:34em;margin:15vh auto;padding:0 20px">${said.replace(/[<&]/g, "")}<br><br><a href="/">${tr`Back to the app`}</a></p>`);
         }
         res.writeHead(302, { location: back, "referrer-policy": "no-referrer" });
         return void res.end();
       }
       if (api === "api") {
+        if (area === "language") return send(200, { language: o.language ? chosen : "en" });
         if (area === "companies" && !id) {
           const companies = ids().map((id) => {
             try {
@@ -323,7 +340,7 @@ export function createApp(o: Options) {
     } catch (e) {
       if (!(e instanceof Refused)) console.error(e);
       // A refusal is a normal answer with one plain sentence. The browser would show any other code to the person as a failure.
-      send(e instanceof Refused ? 200 : 500, { error: e instanceof Error ? e.message : "Something went wrong.", ...(e instanceof Refused && e.trouble ? { trouble: e.trouble } : {}), ...(e instanceof Refused && e.stops ? { stops: e.stops } : {}) });
+      send(e instanceof Refused ? 200 : 500, { error: e instanceof Error ? e.message : tr`Something went wrong.`, ...(e instanceof Refused && e.trouble ? { trouble: e.trouble } : {}), ...(e instanceof Refused && e.stops ? { stops: e.stops } : {}) });
     }
   });
   server.on("close", () => clearInterval(timer));

@@ -1,6 +1,7 @@
 // What a company is made of. A company is a set of text files, and this file turns them into data.
 // The server reads the files from disk. The screen gets the same files.
 
+import { tr } from "./language.ts";
 import { isPrivate, missing, type Connection, type Guide } from "./connections.ts";
 import { linksIn, withTables } from "./report.ts";
 import type { Visual } from "./visual.ts";
@@ -168,7 +169,7 @@ export const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 /** Reads the "key: value" lines between the --- marks, and the text after them. */
 export function parseCard(source: string) {
   const match = source.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-  if (!match) throw new Error("it needs a header between two --- lines");
+  if (!match) throw new Error(tr`it needs a header between two --- lines`);
   const fields: Record<string, string> = {};
   for (const line of match[1].split(/\r?\n/)) {
     const colon = line.indexOf(":");
@@ -205,13 +206,13 @@ export function titleFrom(instructions: string) {
 export function readCompany(files: Files): Company {
   const read = <T>(path: string, how: (text: string) => T): T => {
     try { return how(files[path]); } catch (e) {
-      throw new Error(`The file ${path} can't be read: ${e instanceof Error ? e.message : e}`);
+      throw new Error(tr`The file ${path} can't be read: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
   const all = <T>(folder: string, ext: string, how: (text: string, id: string) => T) =>
     Object.keys(files).filter((p) => p.startsWith(`${folder}/`) && p.endsWith(ext)).sort()
       .map((p) => read(p, (text) => how(text, p.slice(folder.length + 1, -ext.length))));
-  if (!files["company.json"]) throw new Error("This folder has no company.json.");
+  if (!files["company.json"]) throw new Error(tr`This folder has no company.json.`);
   return {
     ai: "deepseek", leadAi: "claude", structure: "direct", approveRules: true, language: "English", timezone: "UTC",
     dailyLimitUsd: 3,
@@ -294,10 +295,11 @@ export const leaders = (c: Chart) => { const { lead, director } = top(c); return
 export type Group = Pick<Company, "structure" | "coordinator" | "director" | "employees" | "jobs">;
 /** What lets a leader start: by a routine, when the person asks, or when a colleague gives them work. It's kept like a job, but isn't shown as one. */
 export const leadJob = (e: { id: string }): Omit<Job, "id"> => ({
-  title: "Lead the team", employee: e.id, autonomy: "auto", maxCostUsd: 0.5,
-  instructions: "If you were asked for something, decide who on your team does which part. If nobody asked for anything, decide what matters most for your team today, using what is already done. Give each person a clear piece of work and ask them to report back. Then check what they bring, and deliver one complete result.",
+  title: tr`Lead the team`, employee: e.id, autonomy: "auto", maxCostUsd: 0.5,
+  instructions: tr`If you were asked for something, decide who on your team does which part. If nobody asked for anything, decide what matters most for your team today, using what is already done. Give each person a clear piece of work and ask them to report back. Then check what they bring, and deliver one complete result.`,
 });
-const standing = (j: Job) => /^(plan the day|lead the team)$/i.test(j.title);
+/** These names are what the app itself gives, also in a language that was chosen before. */
+const standing = (j: Job) => /^(plan the day|lead the team|planejar o dia|liderar a equipe|planificar el día|liderar el equipo|planifier la journée|diriger l’équipe|den tag planen|das team leiten)$/i.test(j.title) || [tr`Plan the day`, tr`Lead the team`].includes(j.title);
 /** How a leader plans. Older companies, and other languages, have their own name for it. */
 export const planOf = (c: Pick<Company, "jobs">, id: string) => {
   const mine = c.jobs.filter((j) => j.employee === id);
@@ -451,8 +453,8 @@ export const workOf = (run: Run) => {
 };
 /** The same for places that show no formatting, such as an email program: links with their address behind them, and the sources at the end. */
 export const plain = ({ text, sources }: ReturnType<typeof tidy>) => [
-  withTables(text).replace(/!\[([^\]]+)\]\(visual:[^)]*\)/g, "[Picture: $1. Open it in the app.]").replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)").replace(/^#{1,6}\s+/gm, "").replace(/\*\*([^*\n]+)\*\*/g, "$1"),
-  ...(sources.length ? [`Sources\n${sources.map((s) => `- ${s.title || siteOf(s.url)}: ${s.url}`).join("\n")}`] : []),
+  withTables(text).replace(/!\[([^\]]+)\]\(visual:[^)]*\)/g, `[${tr`Picture: $1. Open it in the app.`}]`).replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1 ($2)").replace(/^#{1,6}\s+/gm, "").replace(/\*\*([^*\n]+)\*\*/g, "$1"),
+  ...(sources.length ? [`${tr`Sources`}\n${sources.map((s) => `- ${s.title || siteOf(s.url)}: ${s.url}`).join("\n")}`] : []),
 ].join("\n\n");
 
 /** What a piece of work is about: its first heading, or the job's name. */

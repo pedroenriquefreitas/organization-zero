@@ -1,4 +1,5 @@
 // Practice mode: made-up answers instead of the AI. It's free, needs no key, and lets you try every screen.
+import { tr } from "../shared/language.ts";
 import { titleFrom } from "../shared/model.ts";
 import { trouble, type ToolSource } from "./connections.ts";
 import type { DataSource } from "./database.ts";
@@ -112,7 +113,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
   ] as [string, string, string?][]) { onActivity?.(kind as "step", text, detail); await wait(1500); }
   const jobs = [...system.matchAll(/^- ([\w-]+): "(.*)", done by (.*)$/gm)];
   const back = prompt.includes("Everyone you asked has finished");
-  const plans = /plan|lead the team/i.test(title);
+  const plans = /plan|lead the team/i.test(title) || title === tr`Lead the team`;
   const missing = back && !prompt.includes("What you wrote before") ? prompt.match(/work id: ([^)]+)/)?.[1] : undefined;
   const next = plans && !prompt.includes("Don't give new work now") ? jobs[back ? 1 : 0] : undefined;
   const changed = /Deliver a new version|Your colleague needs more|coordinates the team, looked at/.test(prompt);

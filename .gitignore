@@ -5,6 +5,7 @@ web/dist
 .connections.json
 .chatgpt.json
 .chatgpt.json.new
+.language
 /companies
 /practice
 .DS_Store

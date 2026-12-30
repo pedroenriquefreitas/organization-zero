@@ -1,4 +1,5 @@
 // A picture an employee made. It's drawn in a closed frame, so it can't run or load anything.
+import { tr } from "../../shared/language.ts";
 import { useEffect, useRef, useState } from "react";
 import { pageOf, photosIn, type Visual } from "../../shared/visual.ts";
 import { useOffice } from "./api.ts";
@@ -65,8 +66,8 @@ export function VisualView({ id }: { id: string }) {
       <span className="frame" ref={box} style={{ aspectRatio: `${v.width} / ${v.height}` }}>
         {scale > 0 && photos && <iframe title={v.title} sandbox="" srcDoc={pageOf(v, photos)} width={v.width} height={v.height} style={{ transform: `scale(${scale})` }} tabIndex={-1} />}
       </span>
-      <span className="under"><span><b>{v.title}</b><small>{v.width} × {v.height}{photosIn(v.html).length ? ", with an AI photo" : ""}</small></span><button type="button" className="btn iconed" onClick={save}><Icon name="save" size={15} /> Download</button></span>
-      {failed && <small role="alert">This browser can’t save the picture. Try Chrome.</small>}
+      <span className="under"><span><b>{v.title}</b><small>{v.width} × {v.height}{photosIn(v.html).length ? tr`, with an AI photo` : ""}</small></span><button type="button" className="btn iconed" onClick={save}><Icon name="save" size={15} /> {tr`Download`}</button></span>
+      {failed && <small role="alert">{tr`This browser can’t save the picture. Try Chrome.`}</small>}
     </span>
   );
 }

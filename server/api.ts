@@ -1,5 +1,6 @@
 // Tools the app reads through their normal API, because their MCP server isn't open to everyone.
 // To add one: give it kind "api" in shared/connections.ts, and write here what it can look up.
+import { tr } from "../shared/language.ts";
 import type { Lookup } from "../shared/connections.ts";
 import { cut, explain, hide, trouble, words, type Secret, type ToolSource } from "./connections.ts";
 import { Refused } from "./office.ts";
@@ -18,7 +19,7 @@ const form = (properties: Record<string, object>, required: string[] = []) => ({
 
 const accounts = async (ask: Ask): Promise<{ id: number; name: string }[]> => {
   const list = (await ask({ query: "{ actor { accounts { id name } } }" }))?.actor?.accounts ?? [];
-  if (!list.length) throw Object.assign(trouble("The key works, but it can't open any account.", ""), { denied: "key" });
+  if (!list.length) throw Object.assign(trouble(tr`The key works, but it can't open any account.`, ""), { denied: "key" });
   return list;
 };
 /** Only questions pass. NRQL also has a word that removes data. */
@@ -60,11 +61,11 @@ const newRelic: Reader = {
 };
 
 const READERS: Record<string, Reader> = { "new-relic": newRelic };
-const readerOf = (id = "") => { const r = READERS[id]; if (!r) throw new Refused("The app doesn't know how to read this tool."); return r; };
+const readerOf = (id = "") => { const r = READERS[id]; if (!r) throw new Refused(tr`The app doesn't know how to read this tool.`); return r; };
 
 /** Sends one question, always to the address the app itself knows for this tool. */
 const asking = (secret: Secret): Ask => async (body) => {
-  if (!("url" in secret)) throw new Refused("The address is missing.");
+  if (!("url" in secret)) throw new Refused(tr`The address is missing.`);
   try {
     const res = await fetch(secret.url, { method: "POST", redirect: "error", signal: AbortSignal.timeout(45_000), headers: { "content-type": "application/json", ...secret.headers }, body: JSON.stringify(body) });
     const text = await res.text();

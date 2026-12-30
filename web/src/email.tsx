@@ -1,4 +1,5 @@
 // Sends a report to the person's own address. The first time, it asks where to and how.
+import { tr } from "../../shared/language.ts";
 import { useState } from "react";
 import { canSend, toolName } from "../../shared/connections.ts";
 import { headline, plain, workOf, type Company, type Run } from "../../shared/model.ts";
@@ -16,7 +17,9 @@ function openApp(to: string, run: Run, c: Company) {
   let text = plain(workOf(run));
   if (encodeURIComponent(text).length > 7000) {
     while (encodeURIComponent(text).length > 6900) text = text.slice(0, -100);
-    text += "…\n\n[The rest is in the app.]";
+    text += tr`…
+
+[The rest is in the app.]`;
   }
   location.href = `mailto:${encodeURIComponent(to).replace("%40", "@")}?subject=${encodeURIComponent(`${headline(run)} (${c.name})`)}&body=${encodeURIComponent(text)}`;
 }
@@ -27,16 +30,16 @@ export function EmailMe({ run }: { run: Run }) {
   const [state, setState] = useState<{ busy?: boolean; done?: string; error?: string }>({});
   if (!(run.result ?? run.draft)) return null;
   const send = async (me: Company["me"]) => {
-    if (me!.from === "app") { openApp(me!.email, run, c); return setState({ done: "Your email app has it. Press send there." }); }
+    if (me!.from === "app") { openApp(me!.email, run, c); return setState({ done: tr`Your email app has it. Press send there.` }); }
     setState({ busy: true });
-    try { const { to } = await call(`companies/${here()}/me`, { type: "send", run: run.id }); setState({ done: `Sent to ${to}` }); } catch (e) { setState({ error: (e as Error).message }); }
+    try { const { to } = await call(`companies/${here()}/me`, { type: "send", run: run.id }); setState({ done: tr`Sent to ${to}` }); } catch (e) { setState({ error: (e as Error).message }); }
   };
   return (
     <>
-      <button className="btn iconed" disabled={state.busy} onClick={() => (isReady(c) ? send(c.me) : setSetup(true))}><Icon name="mail" /> {state.busy ? "Sending" : "Email me this"}</button>
+      <button className="btn iconed" disabled={state.busy} onClick={() => (isReady(c) ? send(c.me) : setSetup(true))}><Icon name="mail" /> {state.busy ? tr`Sending` : tr`Email me this`}</button>
       {state.done && <span role="status" className="sent"><Icon name="check" size={16} /> {state.done}</span>}
       {state.error && <p className="banner" role="alert">{state.error}</p>}
-      {setup && <EmailSetup action="Save and send" onClose={() => setSetup(false)} onSaved={(me) => { setSetup(false); send(me); }} />}
+      {setup && <EmailSetup action={tr`Save and send`} onClose={() => setSetup(false)} onSaved={(me) => { setSetup(false); send(me); }} />}
     </>
   );
 }
@@ -49,19 +52,19 @@ export function EmailSetup({ action, onClose, onSaved }: { action: string; onClo
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return (
-    <Dialog title="Where should your reports go?" onClose={onClose}>
+    <Dialog title={tr`Where should your reports go?`} onClose={onClose}>
       <form onSubmit={async (e) => {
         e.preventDefault(); e.stopPropagation(); setBusy(true); setError("");
         try { const me = { email: email.trim(), from }; await call(`companies/${here()}/me`, { type: "save", ...me }); onSaved(me); } catch (x) { setError((x as Error).message); setBusy(false); }
       }}>
-        <Field label="Your email address" hint="Reports only ever go to this address, and only when you press the button."><input type="email" required autoFocus autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
-        <Choice label="How to send them" value={from} onChange={setFrom} options={[
-          ...can.map((x): [string, string, string] => [x.id, `From ${toolName(c, x.id)}, in one click`, `You connected ${x.account ?? "this inbox"} so employees can read it. If you choose this, the app also uses its app password to send you reports. Employees still can’t send anything.`]),
-          ["app", "With my own email app", "The app opens a new email with the report in it, and you press send."],
+        <Field label={tr`Your email address`} hint={tr`Reports only ever go to this address, and only when you press the button.`}><input type="email" required autoFocus autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        <Choice label={tr`How to send them`} value={from} onChange={setFrom} options={[
+          ...can.map((x): [string, string, string] => [x.id, tr`From ${toolName(c, x.id)}, in one click`, tr`You connected ${x.account ?? tr`this inbox`} so employees can read it. If you choose this, the app also uses its app password to send you reports. Employees still can’t send anything.`]),
+          ["app", tr`With my own email app`, tr`The app opens a new email with the report in it, and you press send.`],
         ]} />
-        {!can.length && <p className="soft">Want it in one click? <button type="button" className="link" onClick={() => { onClose(); open("connections"); }}>Connect an inbox</button> such as Gmail first. It’s free.</p>}
+        {!can.length && <p className="soft">{tr`Want it in one click?`} <button type="button" className="link" onClick={() => { onClose(); open("connections"); }}>{tr`Connect an inbox`}</button> {tr`such as Gmail first. It’s free.`}</p>}
         {error && <p className="banner" role="alert">{error}</p>}
-        <div className="row"><button className="btn main" disabled={busy}>{action}</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
+        <div className="row"><button className="btn main" disabled={busy}>{action}</button><button type="button" className="btn" onClick={onClose}>{tr`Cancel`}</button></div>
       </form>
     </Dialog>
   );
@@ -74,11 +77,11 @@ export function YourEmail() {
   const from = c.me && inboxes(c).find((x) => x.id === c.me!.from);
   return (
     <>
-      <h3>Your email</h3>
-      <p className="soft">For “Email me this” on every report. The address stays in a file on this computer, and employees don’t see it.</p>
-      <div className="row">{c.me && <span><b>{c.me.email}</b> <span className="soft">{from ? `Sent from ${toolName(c, from.id)}` : c.me.from === "app" ? "Sent with your own email app" : "The inbox that sent them isn’t connected anymore"}</span></span>}
-        <button type="button" className="btn" onClick={() => setEdit(true)}>{c.me ? "Change" : "Add your email"}</button></div>
-      {edit && <EmailSetup action="Save" onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />}
+      <h3>{tr`Your email`}</h3>
+      <p className="soft">{tr`For “Email me this” on every report. The address stays in a file on this computer, and employees don’t see it.`}</p>
+      <div className="row">{c.me && <span><b>{c.me.email}</b> <span className="soft">{from ? tr`Sent from ${toolName(c, from.id)}` : c.me.from === "app" ? tr`Sent with your own email app` : tr`The inbox that sent them isn’t connected anymore`}</span></span>}
+        <button type="button" className="btn" onClick={() => setEdit(true)}>{c.me ? tr`Change` : tr`Add your email`}</button></div>
+      {edit && <EmailSetup action={tr`Save`} onClose={() => setEdit(false)} onSaved={() => setEdit(false)} />}
     </>
   );
 }

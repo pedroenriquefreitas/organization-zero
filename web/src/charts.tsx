@@ -1,4 +1,5 @@
 // Draws the small charts an employee puts in a report. The numbers come from its text, and the same numbers are always there as a table.
+import { tr } from "../../shared/language.ts";
 import { chartOf, type Chart } from "../../shared/report.ts";
 
 /** Round steps for the scale at the side: 0, 20, 40. */
@@ -20,7 +21,7 @@ export function ChartView({ code }: { code: string }) {
       <figcaption>{c.title}</figcaption>
       {c.series.length > 1 && <ul className="ch-legend" aria-hidden="true">{c.series.map((s, i) => <li key={i}><i className={`s${i + 1}`} />{s}</li>)}</ul>}
       {c.kind === "bars" ? <Bars c={c} /> : <Line c={c} />}
-      <details className={c.kind === "bars" ? "unseen" : ""}><summary>See the numbers</summary>
+      <details className={c.kind === "bars" ? "unseen" : ""}><summary>{tr`See the numbers`}</summary>
         <div className="scroll"><table><thead><tr><th />{c.series.map((s, i) => <th key={i}>{s}</th>)}</tr></thead><tbody>{c.rows.map((r, i) => <tr key={i}><th scope="row">{r.label}</th>{r.cells.map((x, n) => <td key={n}>{x.text}</td>)}</tr>)}</tbody></table></div></details>
     </figure>
   );
@@ -50,7 +51,7 @@ function Line({ c }: { c: Chart }) {
   // As many labels below as fit, and always the first and the last.
   const every = Math.ceil(last / 5) || 1;
   return (
-    <div className="ch-line" role="img" aria-label={`${c.title}. ${c.series.map((s, i) => `${s}: from ${c.rows[0].cells[i].text} to ${c.rows[last].cells[i].text}`).join("; ")}`}>
+    <div className="ch-line" role="img" aria-label={`${c.title}. ${c.series.map((s, i) => tr`${s}: from ${c.rows[0].cells[i].text} to ${c.rows[last].cells[i].text}`).join("; ")}`}>
       <div className="ch-plot">
         {ticks.map((t) => <span key={t} className="ch-grid" style={{ top: `${y(t)}%` }}><small>{unit(t)}</small></span>)}
         <svg viewBox="0 0 100 100" preserveAspectRatio="none">{c.series.map((_, i) => {

@@ -1,22 +1,23 @@
 // The org chart: who talks to whom, and what is moving between them right now.
+import { tr } from "../../shared/language.ts";
 import { useEffect, useRef, useState } from "react";
 import { canMove, coordinatorOf, leaders, levels, links, reports, type Employee, type Structure } from "../../shared/model.ts";
 import { colorOf, Face, Icon, You } from "./parts.tsx";
 
 export type Team = { employees: Employee[]; structure: Structure; coordinator?: string; director?: string };
 export const STRUCTURES: [Structure, string, string][] = [
-  ["coordinator", "One coordinator", "You talk to one employee, who organizes the others. One conversation for you, but if the coordinator misunderstands, everyone does."],
-  ["direct", "You talk to each one", "Nothing gets lost on the way to you. As the team grows, you become the bottleneck."],
-  ["open", "Everyone talks", "Colleagues solve things together without waiting. It's livelier, and harder to follow."],
-  ["director", "A director on top", "A director sets priorities and a coordinator organizes the work. You stay out of the details, but news takes longer to reach you."],
+  ["coordinator", tr`One coordinator`, tr`You talk to one employee, who organizes the others. One conversation for you, but if the coordinator misunderstands, everyone does.`],
+  ["direct", tr`You talk to each one`, tr`Nothing gets lost on the way to you. As the team grows, you become the bottleneck.`],
+  ["open", tr`Everyone talks`, tr`Colleagues solve things together without waiting. It's livelier, and harder to follow.`],
+  ["director", tr`A director on top`, tr`A director sets priorities and a coordinator organizes the work. You stay out of the details, but news takes longer to reach you.`],
 ];
 
 /** What someone is in the team, with an icon and a sentence for whoever points at it. */
 function kindOf(t: Team, id: string): [icon: "compass" | "flag" | "people" | "one", name: string, meaning: string] {
-  return !leaders(t).includes(id) ? ["one", "Employee", "Does the jobs and hands in the results."]
-    : id === coordinatorOf(t) ? ["compass", "Coordinator", "Plans the work, gives it to the team and checks the results."]
-      : t.structure === "director" && id === t.director ? ["flag", "Director", "Sets the priorities. The coordinator organizes the work."]
-        : ["people", "Manager", "Leads their own people: plans, gives out work and checks it."];
+  return !leaders(t).includes(id) ? ["one", tr`Employee`, tr`Does the jobs and hands in the results.`]
+    : id === coordinatorOf(t) ? ["compass", tr`Coordinator`, tr`Plans the work, gives it to the team and checks the results.`]
+      : t.structure === "director" && id === t.director ? ["flag", tr`Director`, tr`Sets the priorities. The coordinator organizes the work.`]
+        : ["people", tr`Manager`, tr`Leads their own people: plans, gives out work and checks it.`];
 }
 /** The icon of that role. Its explanation opens when someone points at it, clicks it or reaches it with the keyboard. */
 export function Kind({ team, id, size = 15, inside }: { team: Team; id: string; size?: number; /** It's part of a bigger button, so it can't be one itself. */ inside?: boolean }) {
@@ -137,14 +138,14 @@ export function OrgChart({ team, chosen, onChoose, onMove, onYou, marks = {}, ne
       {arriving.filter(([, a]) => at[a]).map(([run, a], n) => (
         <span key={run} className="letter" aria-hidden="true" style={{ color: colorOf(team.employees.find((e) => e.id === a)), animationDelay: `${n * .35}s`, "--x1": `${at[a][0]}%`, "--y1": `${at[a][1]}%`, "--x2": `${at.you[0]}%`, "--y2": `${at.you[1]}%` } as React.CSSProperties}><Icon name="mail" size={26} /></span>
       ))}
-      <button className={`node ${drag?.over === "you" ? "target" : ""} ${arriving.length ? "gets" : ""}`} data-who="you" style={{ left: `${at.you[0]}%`, top: `${at.you[1]}%` }} onClick={onYou} disabled={!onYou && !onMove} aria-label={needsYou ? `You. ${needsYou} waiting for you` : news ? `You. ${news} to read` : "You"}>
+      <button className={`node ${drag?.over === "you" ? "target" : ""} ${arriving.length ? "gets" : ""}`} data-who="you" style={{ left: `${at.you[0]}%`, top: `${at.you[1]}%` }} onClick={onYou} disabled={!onYou && !onMove} aria-label={needsYou ? tr`You. ${needsYou} waiting for you` : news ? tr`You. ${news} to read` : tr`You`}>
         <span className="pic"><You size={small ? 44 : 64} />{needsYou > 0 ? <em>{needsYou}</em> : news > 0 && <em className="new">{news}</em>}</span>
       </button>
       {team.employees.map((e) => (
         <button key={e.id} data-who={e.id} onPointerDown={grab(e.id)}
           className={`node ${working.includes(e.id) ? "busy" : ""} ${free(e.id) ? "free" : ""} ${drag?.id === e.id ? "held" : ""} ${drag?.over === e.id ? "target" : ""}`}
           style={{ ...(rows[Math.round(at[e.id][1])] === 1 ? { "--row": 1 } : {}), left: `${at[e.id][0]}%`, top: `${at[e.id][1]}%`, ...(drag?.id === e.id ? { translate: `${drag.x}px ${drag.y}px` } : {}) } as React.CSSProperties} aria-pressed={chosen === e.id} onClick={() => { if (!moved.current) onChoose?.(e.id); }} disabled={!onChoose && !onMove}>
-          <span className="pic"><Face e={e} size={small ? 44 : 68} working={working.includes(e.id)} />{ready.includes(e.id) && !working.includes(e.id) && <em className="ready" title="Worked on a result in your inbox"><Icon name="check" size={14} /></em>}{["new", "changed"].includes(marks[e.id]) && <em className="mark">{marks[e.id] === "new" ? "New" : "Changes"}</em>}</span>
+          <span className="pic"><Face e={e} size={small ? 44 : 68} working={working.includes(e.id)} />{ready.includes(e.id) && !working.includes(e.id) && <em className="ready" title={tr`Worked on a result in your inbox`}><Icon name="check" size={14} /></em>}{["new", "changed"].includes(marks[e.id]) && <em className="mark">{marks[e.id] === "new" ? tr`New` : tr`Changes`}</em>}</span>
           <b><Kind inside team={team} id={e.id} size={small ? 13 : 15} /><span>{e.name}</span></b><small>{e.role}</small>
         </button>
       ))}
