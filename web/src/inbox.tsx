@@ -36,7 +36,7 @@ export function Inbox({ id }: { id?: string }) {
         {waiting.map((i) => (
           <button key={i.id} aria-current={i.id === shown} onClick={() => go(i.id)}>
             <Who c={c} id={i.run?.employee ?? i.plan?.by ?? i.rule!.by} size={34} />
-            <span><b>{i.run ? headline(i.run) : i.plan ? i.plan.goal : i.rule!.text}</b><small>{i.run ? waitingFor(c, i.run) : i.plan ? `${nameOf(c, i.plan.by)}’s plan needs your yes` : `${nameOf(c, i.rule!.by)} suggests this rule`}</small></span>
+            <span><b>{i.run ? headline(i.run) : i.plan ? i.plan.goal : i.rule!.text}</b><small>{i.run ? waitingFor(c, i.run) : i.plan ? i.plan.lines.length ? `${nameOf(c, i.plan.by)}’s plan needs your yes` : i.plan.error ? `${nameOf(c, i.plan.by)} couldn’t write the plan` : `${nameOf(c, i.plan.by)} has a question about the plan` : `${nameOf(c, i.rule!.by)} suggests this rule`}</small></span>
           </button>
         ))}
         {!waiting.length && <p className="soft">Nothing waits for your answer.</p>}

@@ -466,3 +466,16 @@ test("what the person answers right before the yes goes into the briefs, and not
   o.do({ type: "planApprove", plan: plan().id, extra: "Quiet place" }); await o.quiet();
   assert.deepEqual([fits.length, plan().status, plan().lines[0].brief], [2, "approved", "Brief 1"]);
 });
+
+test("the same routine in a later plan changes the one that runs, and never adds a second", async (t) => {
+  let time = "10:00";
+  const { o, plan } = office(t, () => ({ lines: [line("1", { title: "Player questions", employee: "teo", job: "", brief: `At ${time}`, repeats: true, days: ["Mon"], time })] }));
+  for (time of ["10:00", "11:00"]) {
+    o.do({ type: "plan", goal: "Questions" });
+    await o.quiet();
+    o.do({ type: "planApprove", plan: plan().id });
+    await o.quiet();
+  }
+  const routines = o.company().jobs.filter((j) => j.title === "Player questions");
+  assert.deepEqual(routines.map((j) => [j.schedule!.time, j.instructions]), [["11:00", "At 11:00"]]);
+});

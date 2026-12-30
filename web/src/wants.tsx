@@ -67,15 +67,15 @@ export function OwnAi({ setting, wants, onTeam, onClose }: { setting: Setting; w
 }
 
 /** The big box, with the paid and the free way. */
-export function Wants({ value, onText, connected, onAsk, onOwn, label, placeholder, children }: {
-  value: string; onText: (t: string) => void; /** Claude or ChatGPT is connected. */ connected: boolean; onAsk: () => void; onOwn: () => void; label: string; placeholder: string; children?: ReactNode;
+export function Wants({ value, onText, connected, onAsk, onKey, onOwn, label, placeholder, children }: {
+  value: string; onText: (t: string) => void; /** Claude or ChatGPT is connected. */ connected: boolean; onAsk: () => void; /** Shows where to connect one. */ onKey?: () => void; onOwn: () => void; label: string; placeholder: string; children?: ReactNode;
 }) {
   return (
     <>
       <Field label={label} hint="Say it or write it, as long as you like. You don’t need to know which employees you need. The app works that out.">
         <Write required minLength={10} maxLength={20000} rows={9} value={value} placeholder={placeholder} onText={onText} /></Field>
       <div className="ways">
-        <div><button className="btn main big" disabled={!connected} onClick={(e) => { if (e.currentTarget.form!.reportValidity()) { e.preventDefault(); onAsk(); } }}>Propose a team</button>
+        <div><button className="btn main big" disabled={!connected && !onKey} onClick={(e) => { if (!connected) { e.preventDefault(); onKey?.(); } else if (e.currentTarget.form!.reportValidity()) { e.preventDefault(); onAsk(); } }}>Propose a team</button>
           <small>{connected ? "Usually costs about 5 cents of a dollar, or nothing on a ChatGPT plan." : "Connect Claude or ChatGPT for this. The free way needs nothing."}</small></div>
         <div><button type="button" className="btn big" onClick={(e) => { if (e.currentTarget.form!.reportValidity()) onOwn(); }}>Use my own Claude or ChatGPT</button><small>Free with your own account. Takes a few more minutes.</small></div>
       </div>

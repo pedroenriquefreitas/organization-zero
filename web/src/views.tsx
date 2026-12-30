@@ -196,6 +196,7 @@ export function Board({ item }: { item?: string }) {
   const columns: [string, Run["status"][]][] = [["Up next", ["next"]], ["Working", ["working"]], ["Needs you", ["waiting"]], ["Done", ["done", "failed", "stopped"]]];
   return (
     <><Plans by={item?.startsWith("plan-") ? item.slice(5) : undefined} />
+    {!leaders(c).length && !c.runs.length && <div className="planspace"><p className="soft">Nothing has started yet. You start a job on the person who does it.</p><div className="row"><button className="btn main" onClick={() => open("team")}>Go to the team</button></div></div>}
     <div className="board">
       {columns.map(([name, statuses]) => {
         const runs = c.runs.filter((r) => statuses.includes(r.status)).slice(0, name === "Done" ? 25 : 100);
@@ -217,7 +218,7 @@ export function Board({ item }: { item?: string }) {
                 </button>
               );
             })}
-            {!runs.length && <p className="soft none">{{ "Up next": "Nothing in line", Working: "Everyone is free", "Needs you": "Nothing needs you", Done: "No finished work yet" }[name]}</p>}
+            {!runs.length && <p className="soft none">{{ "Up next": "Nothing in line", Working: "Everyone is free", "Needs you": c.plans.some((p) => p.status === "ready") ? "The plan above needs you" : "Nothing needs you", Done: "No finished work yet" }[name]}</p>}
           </section>
         );
       })}
@@ -304,7 +305,7 @@ export function Forum({ id }: { id?: string }) {
           );
         })}
       </div>
-      {!c.posts.length && <div className="empty"><p>Nobody has written yet. Employees write here when they learn something that helps the others.</p></div>}
+      {!c.posts.length && <p className="soft">Nobody has written yet. Employees write here when they learn something that helps the others.</p>}
     </div>
   );
 }
@@ -362,7 +363,7 @@ export function Settings({ id, home, onKey }: { id: string; home: Home; onKey: (
       </form>
       <YourEmail />
       {!practice && <><h3>Your AI accounts</h3><p className="soft">One is enough. Keys stay in a file on this computer and are never shown here.</p><ConnectAi home={home} onChange={onKey} /></>}
-      <h3>Connections</h3><p className="soft">PostHog, Gmail, a database and other tools have their own page now.</p><div className="row"><button className="btn" onClick={() => open("connections")}>Open Connections</button></div>
+      <h3>Connections</h3><p className="soft">Give employees PostHog, Gmail, a database or another tool to work with.</p><div className="row"><button className="btn" onClick={() => open("connections")}>Open Connections</button></div>
       <DangerZone id={id} />
     </div>
   );

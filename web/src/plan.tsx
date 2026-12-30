@@ -1,6 +1,6 @@
 // The plan: what the team will do, when and why. It sits on top of the board, and nothing in it starts before the person says yes.
 import { useEffect, useState } from "react";
-import { aiFor, below, clock, coordinatorOf, DAYS, leaders, moment, needs, type Company, type Employee, type Plan, type PlanLine } from "../../shared/model.ts";
+import { aiFor, below, clock, coordinatorOf, DAYS, headline, leaders, moment, needs, type Company, type Employee, type Plan, type PlanLine } from "../../shared/model.ts";
 import { ANY_GOAL, before, closes, leadsTo, lineCost, linesOf, lineState, planCost, planMinutes, progress } from "../../shared/plan.ts";
 import { useOffice } from "./api.ts";
 import { DAY_NAMES, Dialog, Face, Field, Icon, nameOf, usd, when } from "./parts.tsx";
@@ -27,7 +27,7 @@ export function Plans({ by }: { /** Who the person wants a plan from. */ by?: st
     <section className="planspace" aria-label="Plan">
       {open_ ? <PlanView key={open_.id} plan={open_} /> : starts && <NewPlan key={by} by={by && lead.includes(by) ? by : coordinatorOf(c) ?? lead[0]} replaces={running} onClose={running ? () => { setAsking(false); if (by) open("board"); } : undefined} />}
       {running && <PlanView key={running.id} plan={running} closed={!!open_} />}
-      {settled && !open_ && !starts && <NewPlan key={running.id} by={coordinatorOf(c) ?? lead[0]} next />}
+      {settled && !open_ && !starts && <NewPlan key={`after-${running.id}`} by={coordinatorOf(c) ?? lead[0]} next />}
       {(older.length > 0 || (running && !open_ && !starts && !settled)) && <div className="row">
         {running && !open_ && !starts && !settled && <button className="btn" onClick={() => setAsking(true)}>Make the next plan</button>}
         {older.length > 0 && <details className="older"><summary>Earlier plans ({older.length})</summary>{older.slice(0, 20).map((p) => <button key={p.id} className="link" onClick={() => setPast(p)}>{p.goal}, {when(c, p.at)}</button>)}</details>}
@@ -88,25 +88,27 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
   const minutes = planMinutes(c, plan), rest = Math.ceil(minutes - (+now - +new Date(plan.approvedAt ?? now)) / 60_000);
 
   const asks = plan.questions ?? [];
+  /** Something went wrong before the leader could say anything, so there is nothing to talk about. */
+  const unwritten = !!plan.error && !plan.lines.length && !plan.talk.length;
   const [answers, setAnswers] = useState<string[]>([]);
   const [extra, setExtra] = useState(plan.extra ?? "");
   const given = asks.map((q, i) => answers[i] ?? q.answer ?? "");
 
   if (busy && (plan.yes || !plan.talk.length)) return (
-    <div className="writing" role="status"><Face e={faceOf(c, plan.by)} size={56} working /><div><h2>{plan.yes ? `${name} is telling everyone what you said` : `${name} is writing the plan`}</h2><p className="soft">{plan.goal}</p></div>
+    <div className="writing" role="status"><Face e={faceOf(c, plan.by)} size={56} working /><div><h2>{plan.yes ? `${name} is telling everyone what you said` : `${name} is writing the plan`}</h2><p className="soft">{plan.goal}</p>{!plan.yes && <p className="soft">This takes about a minute. Nobody starts before your yes.</p>}</div>
       <button className="btn" onClick={() => act({ type: "planStop", plan: plan.id })}>Cancel</button></div>
   );
   return (
     <div className={`theplan ${ready ? "asks" : ""}`}>
       <header><Face e={faceOf(c, plan.by)} size={52} />
-        <div><h2>{name}’s plan</h2><p className="is">{ready ? lines.length ? "Nothing starts before your yes" : `${name} needs an answer from you first` : `${plan.endedAt ? "Finished or replaced" : "Approved"} ${when(c, plan.endedAt ?? plan.approvedAt ?? plan.at)}`}</p></div>
+        <div><h2>{name}’s plan</h2><p className="is">{ready ? lines.length ? "Nothing starts before your yes" : unwritten ? "Not written yet" : `${name} needs an answer from you first` : `${plan.endedAt ? "Finished or replaced" : "Approved"} ${when(c, plan.endedAt ?? plan.approvedAt ?? plan.at)}`}</p></div>
         {approved && p.all > 0 && <div className="far"><b>{p.done} of {p.all} done</b><span className="gauge" aria-hidden="true"><i style={{ width: `${(p.done / p.all) * 100}%` }} /></span></div>}
       </header>
       {!closed && <>
         {plan.summary && lines.length > 0 && <p className="tweet">{plan.summary}</p>}
         <p className="asked" title={plan.goal}>{plan.goal === ANY_GOAL ? `You left the choice to ${name}` : `You asked for: ${plan.goal}`}</p>
         {going && <div className="wait"><p><b>{rest > 0 ? `Ready in about ${around(rest)}.` : "It takes a little longer than usual."}</b> You can do something else meanwhile. Only keep the app open and your computer awake.</p><TellMe /></div>}
-        {results.map(({ l, s }) => <div key={l.id} className="first"><span><b>{s.is !== "asks" ? s.run!.unread ? "Your result is ready." : "Your result." : s.run!.waiting?.kind === "question" ? `${nameOf(c, s.run!.employee)} has a question.` : "Your result is ready for your yes."}</b> {s.run!.title}</span><button className="btn main" onClick={() => open(`inbox/${s.run!.id}`)}>{s.run!.waiting?.kind === "question" ? "Answer" : "Read it"}</button></div>)}
+        {results.map(({ l, s }) => <div key={l.id} className="first"><span><b>{s.is !== "asks" ? s.run!.unread ? "Your result is ready." : "Your result." : s.run!.waiting?.kind === "question" ? `${nameOf(c, s.run!.employee)} has a question.` : "Your result is ready for your yes."}</b> {headline(s.run!)}</span><button className="btn main" onClick={() => open(`inbox/${s.run!.id}`)}>{s.run!.waiting?.kind === "question" ? "Answer" : "Read it"}</button></div>)}
         {plan.error && <p className="banner" role="alert">{plan.error} {ready && <button className="link" onClick={() => act({ type: "planAgain", plan: plan.id })}>Try again</button>}</p>}
         {ready && lines.length > 0 && <section className="asks3" aria-label="Questions"><h3>What only you know</h3><p className="soft">Your answers make the result fit you better. You can also leave them empty.</p>
           {asks.map((q, i) => <Field key={q.ask} label={q.ask}><Write rows={1} disabled={busy} value={given[i]} placeholder={`If you don’t say: ${q.assume}`} onText={(t) => setAnswers(asks.map((_, n) => (n === i ? t : given[n])))} /></Field>)}
@@ -122,7 +124,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
           <div className="decide">{lines.length > 0 && <button className="btn main big" disabled={left || busy} onClick={() => act({ type: "planApprove", plan: plan.id, answers: given, extra })}>Approve the plan</button>}
             <button className="btn quiet" disabled={busy} onClick={() => act({ type: "planDrop", plan: plan.id })}>Drop it</button>
             {lines.length > 0 && <p>{free ? "It uses your ChatGPT plan" : <>About {cost.once > 0 && usd(cost.once)}{cost.once > 0 && cost.weekly > 0 && ", and then about "}{cost.weekly > 0 && `${usd(cost.weekly)} a week for what repeats`}</>}{minutes > 0 && `, and ready in about ${around(minutes)}`}.{lost > 0 && ` It replaces the current plan, so ${lost === 1 ? "one thing there that hasn’t started won’t start" : `${lost} things there that haven’t started won’t start`}.`}{ready && !!plan.good?.length && lines.some((l) => closes(plan, l) && needs(l).length > 1) && ` Before the last part, ${name} checks if something is missing, and can add up to two pieces of work.`}{left && " Someone in it left the team, so change that part first."}</p>}</div>
-          <Talk plan={plan} busy={busy} answers={given} extra={extra} />
+          {!unwritten && <Talk plan={plan} busy={busy} answers={given} extra={extra} />}
         </>}
         {approved && (asks.length > 0 || plan.extra) && <details className="older"><summary>What you told {name}</summary><ul>{asks.map((q) => <li key={q.ask}>{q.ask} <b>{q.answer || `You didn’t say. Assumed: ${q.assume}`}</b></li>)}{plan.extra && <li><b>{plan.extra}</b></li>}</ul></details>}
         {approved && plan.talk.length > 0 && <details className="older"><summary>What you and {name} said</summary><Said plan={plan} /></details>}

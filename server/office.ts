@@ -246,6 +246,9 @@ export class Office {
     for (const line of chosen) {
       c = this.company();
       let job = c.jobs.find((j) => j.id === line.job && j.employee === line.employee);
+      // The same routine from an earlier plan is changed, so it never runs twice.
+      const same = !job && line.repeats && c.jobs.find((j) => j.employee === line.employee && j.title === line.title && j.schedule?.on);
+      if (same) { job = { ...same, instructions: line.brief }; line.job = same.id; }
       if (!job) {
         const id = slug(line.title, ["forum", ...c.jobs.map((j) => j.id)]);
         this.folder.write(`jobs/${id}.json`, cleanJob({ title: line.title, instructions: line.brief, employee: line.employee, autonomy: "review" }, c.employees));
