@@ -530,7 +530,7 @@ export class Office {
       else if (/\]\(visual:/.test(`${run.request}${run.draft}`)) kits.push(viewer(this.folder, c.runs.flatMap((r) => r.visuals ?? []), (what) => { if (!signal.aborted) { run.activity.push({ at: now(), kind: "step", text: `Looking at ${what}` }); this.save(run); } }, signal));
       if (signal.aborted) throw new Error("Stopped.");
       const { value, costUsd, searches } = await this.brain({
-        ai: run.ai, effort: atEnd(c, run) ? "xhigh" : "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
+        ai: run.ai, effort: atEnd(c, run) ? "high" : "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
         ...(run.data ? { data: { ...webFor(c, run), ask } } : {}), ...(kits.length ? { kits: { ...webFor(c, run), list: kits } } : {}), ...(isPrivate(run) ? {} : run.offline ? { offline: true } : { web: webFor(c, run) }), maxCostUsd: run.maxCostUsd, signal,
         onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); },
         colleagues: () => coveredNow(this.company(), run),

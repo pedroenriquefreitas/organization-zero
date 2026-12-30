@@ -232,7 +232,7 @@ test("the end of a plan gets the finished work of a manager's team, all of it, a
   assert.match(last[0].prompt, /What the person asked for:\n\nReport\n/);
   assert.doesNotMatch(`${last[0].prompt}${last[0].system}`, /Brief 2|You may give work to|forum:/, "the person's own words, and not what the plan made of them");
   assert.deepEqual([last[0].ai, last[0].web, last[0].offline], ["opus", { most: 10 }, undefined], "the strongest AI writes the end, and can check what everything stands on");
-  assert.deepEqual([last[0].effort, looks.length], ["xhigh", 0]);
+  assert.deepEqual([last[0].effort, looks.length], ["high", 0]);
   const [report] = toRead(o.company());
   assert.ok(report.maxCostUsd > o.company().jobs.find((j) => j.id === report.job)!.maxCostUsd && report.maxCostUsd <= 2, "the last text gets more room than its job");
   assert.ok(report.closes && /bars: Growth/.test(report.result!) && !/Invented|made\.up/.test(report.result!), "what nobody found is taken out");
