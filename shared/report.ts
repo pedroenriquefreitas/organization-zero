@@ -113,3 +113,27 @@ export function gapsIn(text: string): string[] {
 }
 /** The text with what the person wrote in its gaps, everywhere they stand. An empty one stays. */
 export const fillGaps = (text: string, values: Record<string, string>) => outsideCode(text, (t) => t.replace(GAP, (all, gap: string) => (Object.hasOwn(values, gap.trim()) && values[gap.trim()].trim()) || all));
+
+export type Piece = { n: number; title: string; text: string };
+/** A big result comes in finished pieces, each under a heading with its number: "## 1. The email to the landlord". What stands before and after them belongs to all. */
+export function piecesOf(text: string): { intro: string; pieces: Piece[]; rest: string } | undefined {
+  const pieces: Piece[] = [], intro: string[] = [], rest: string[] = [];
+  let inside = false, now = intro;
+  for (const line of text.split("\n")) {
+    if (/^\s*```/.test(line)) inside = !inside;
+    const [, n, title] = (!inside && line.match(/^## +(\d{1,2})[.):] +(\S.*)$/)) || [];
+    // Only numbers that go on from the last one. Anything else is a heading like others.
+    if (title && +n === pieces.length + 1 && now !== rest) { pieces.push({ n: +n, title: title.replace(/[*_`#]/g, "").trim(), text: "" }); continue; }
+    if (!inside && pieces.length && /^##? +\S/.test(line)) now = rest;
+    if (pieces.length && now !== rest) pieces.at(-1)!.text += `${line}\n`;
+    else now.push(line);
+  }
+  if (pieces.length < 2 || pieces.some((p) => !p.text.trim())) return;
+  return { intro: intro.join("\n").trim(), pieces: pieces.map((p) => ({ ...p, text: p.text.trim() })), rest: rest.join("\n").trim() };
+}
+/** The old text with one piece from the new one. Undefined if the new one doesn't have it. */
+export function swapPiece(old: string, anew: string, n: number): string | undefined {
+  const was = piecesOf(old), next = piecesOf(anew)?.pieces.find((p) => p.n === n);
+  if (!was?.pieces.some((p) => p.n === n) || !next) return;
+  return [was.intro, ...was.pieces.map((p) => (p.n === n ? next : p)).map((p) => `## ${p.n}. ${p.title}\n\n${p.text}`), was.rest].filter(Boolean).join("\n\n");
+}

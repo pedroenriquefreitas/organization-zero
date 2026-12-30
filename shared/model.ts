@@ -90,6 +90,10 @@ export type Run = {
   createdAt: string; startedAt?: string; finishedAt?: string;
   /** redo: the person asked for a change. checked: the person said yes halfway, so the employee goes on. */
   redo?: boolean; checked?: boolean;
+  /** The person wants only this piece of the result changed. All others stay as they are. */
+  piece?: number;
+  /** The pieces of the result that the person has used. */
+  used?: number[];
   /** The coordinator who is looking at it right now, before the person gets it. */
   checking?: string;
   /** What the coordinator said about work the person asked an employee for directly. */

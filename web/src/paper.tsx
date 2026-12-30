@@ -1,19 +1,42 @@
 // The finished work, the way the person reads it and takes it along: the text, a way to copy it, and who worked on it.
 import { useState } from "react";
 import { headline, siteOf, workOf, type Run } from "../../shared/model.ts";
-import { gapsIn, partsOf } from "../../shared/report.ts";
+import { gapsIn, partsOf, piecesOf, type Piece } from "../../shared/report.ts";
 import { teamBehind, type Helper } from "../../shared/plan.ts";
 import { useOffice } from "./api.ts";
 import { ToBlog } from "./blog.tsx";
 import { EmailMe } from "./email.tsx";
 import { Face, Icon, nameOf, Text } from "./parts.tsx";
+import { Change } from "./run.tsx";
 
-export function Paper({ run }: { run: Run }) {
+const Body = ({ text }: { text: string }) => <>{partsOf(text).map((p, i) => (p.title ? <details key={i} className="fold"><summary>{p.title}</summary><Text>{p.text}</Text></details> : <Text key={i}>{p.text}</Text>))}</>;
+
+/** One finished piece of a bigger result. It can be taken along, changed and ticked off without the others. */
+function PieceView({ run, piece: { n, title, text }, onDone }: { run: Run; piece: Piece; onDone?: (did: string) => void }) {
+  const { act } = useOffice();
+  const [changing, setChanging] = useState(false);
+  const id = `piece-${run.id}-${n}`, done = run.status === "done", used = done && !!run.used?.includes(n);
+  const open = !run.published && (done || (run.status === "waiting" && ["review", "check"].includes(run.waiting!.kind)));
+  return (
+    <section className={used ? "piece used" : "piece"} aria-label={`Part ${n}: ${title}`}>
+      <div id={id}><h2><span className="nr">{n}</span> {title}</h2><Body text={text} /></div>
+      {changing ? <Change run={run} piece={n} onDone={onDone} onBack={() => setChanging(false)} />
+        : <div className="row takes"><Copy from={id} words="Copy this part" />{open && <button className="btn" onClick={() => setChanging(true)}>Change only this</button>}
+          {done && <label className="tick"><input type="checkbox" checked={used} onChange={(e) => act({ type: "used", run: run.id, piece: n, on: e.target.checked })} />Used it</label>}</div>}
+    </section>
+  );
+}
+
+export function Paper({ run, onDone }: { run: Run; onDone?: (did: string) => void }) {
   const { text, sources } = workOf(run);
   if (!text) return null;
+  const big = piecesOf(text);
   return (
     <div className="result">
-      <article className="paper" id={`paper-${run.id}`}>{partsOf(text).map((p, i) => (p.title ? <details key={i} className="fold"><summary>{p.title}</summary><Text>{p.text}</Text></details> : <Text key={i}>{p.text}</Text>))}</article>
+      <article className="paper" id={`paper-${run.id}`}>{big ? <>
+        {big.intro && <Body text={big.intro} />}
+        {big.pieces.map((p) => <PieceView key={p.n} run={run} piece={p} onDone={onDone} />)}
+        {big.rest && <Body text={big.rest} />}</> : <Body text={text} />}</article>
       {sources.length > 0 && <details className="sources" open={sources.length < 6}><summary>{/\]\(https?:/.test(text) ? `${sources.length} more ${sources.length === 1 ? "page" : "pages"} they used` : sources.length === 1 ? "1 source" : `${sources.length} sources`}</summary>
         <ul>{sources.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.title || siteOf(s.url)}</a>{s.title && !s.title.includes(siteOf(s.url)) && <small>{siteOf(s.url)}</small>}</li>)}</ul></details>}
     </div>
@@ -57,13 +80,15 @@ export function Team({ run }: { run: Run }) {
 }
 
 /** Copies what is on the page, without the title on top, which only says what this is. It keeps its form in a document, and is plain text everywhere else. */
-function Copy({ run }: { run: Run }) {
+function Copy({ from, words }: { /** The id of what gets copied. */ from: string; words: string }) {
   const [state, setState] = useState("");
   const copy = async () => {
-    const paper = document.getElementById(`paper-${run.id}`)?.cloneNode(true) as HTMLElement | undefined;
+    const paper = document.getElementById(from)?.cloneNode(true) as HTMLElement | undefined;
     if (!paper) return;
-    const top = paper.querySelector(".work > :first-child");
+    const top = paper.querySelector("h2:has(.nr)") && from.startsWith("piece-") ? paper.querySelector("h2") : paper.querySelector(".work > :first-child");
     if (top && /^H[1-3]$/.test(top.tagName) && top.nextElementSibling) top.remove();
+    // Buttons and numbers are only for the screen.
+    for (const x of paper.querySelectorAll(".takes, .answer, .nr")) x.remove();
     // What is folded away comes along, with its title.
     for (const fold of paper.querySelectorAll("details.fold")) { const title = document.createElement("h2"); title.textContent = fold.querySelector("summary")!.textContent; fold.querySelector("summary")!.remove(); fold.replaceWith(title, ...fold.childNodes); }
     // A picture made of boxes means nothing elsewhere, so the copy has its numbers.
@@ -80,8 +105,8 @@ function Copy({ run }: { run: Run }) {
     } catch { setState("The browser didn’t allow copying"); }
     setTimeout(() => setState(""), 3000);
   };
-  return <button className="btn iconed" onClick={copy}><Icon name={state === "Copied" ? "check" : "copy"} /> <span role="status">{state || "Copy the text"}</span></button>;
+  return <button className="btn iconed" aria-label={state || words} onClick={copy}><Icon name={state === "Copied" ? "check" : "copy"} /> <span role="status">{state || words}</span></button>;
 }
 
 /** What to do with finished work. The app can't post or send it anywhere, so these are the ways out. */
-export const Take = ({ run }: { run: Run }) => (workOf(run).text ? <><Copy run={run} /><EmailMe run={run} /><ToBlog run={run} /></> : null);
+export const Take = ({ run }: { run: Run }) => (workOf(run).text ? <><Copy from={`paper-${run.id}`} words="Copy the text" /><EmailMe run={run} /><ToBlog run={run} /></> : null);

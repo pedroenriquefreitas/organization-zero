@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { askerOf, inbox, leaders, readCompany, spentToday, toRead, wayDown } from "../shared/model.ts";
 import { logOf } from "../shared/log.ts";
 import { lineState, planMinutes, progress, teamBehind } from "../shared/plan.ts";
-import { chartOf, fillGaps, gapsIn, numberIn, unfounded, withTables } from "../shared/report.ts";
+import { chartOf, fillGaps, gapsIn, numberIn, piecesOf, unfounded, withTables } from "../shared/report.ts";
 import { AgentError, answerSchema, factsSchema, lastLookSchema, promptFor, type Ask } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
 import { cleanLines, fitSchema, gapsSchema, planPrompt, planSchema } from "../server/plan.ts";
@@ -397,6 +397,29 @@ test("the facts the end stands on are looked up once more, corrected, and shown 
   const n = jobs.length;
   o.do({ type: "planStart", plan: plan().id, line: "2" }); await o.quiet();
   assert.deepEqual([jobs.length - n, checks.length, o.company().runs.find((r) => r.closes)!.result], [2, 2, "# Plan B"]);
+});
+
+test("a big result comes in pieces, and each can be changed and ticked off alone", async (t) => {
+  const text = (one: string, two: string) => `# Trip\n\nUnder 100 euros.\n\n## 1. The **message**\n\n${one}\n\n### Smaller\n\n\`\`\`\n## 2. not this\n\`\`\`\n\n## 2. The list\n\n1. ${two}\n\n## Good to know\n\n## 3. too late`;
+  const p = piecesOf(text("Hi", "Pack"))!;
+  assert.deepEqual([p.intro, p.pieces.map((x) => `${x.n} ${x.title}`), p.rest], ["# Trip\n\nUnder 100 euros.", ["1 The message", "2 The list"], "## Good to know\n\n## 3. too late"]);
+  assert.equal(piecesOf("## 1. Only one\n\nText"), undefined);
+  assert.equal(piecesOf("## 2. Second\n\nA\n\n## 3. Third\n\nB"), undefined);
+  let n = 0;
+  const { o, plan, jobs } = office(t, () => ({ lines: [line("1")] }), () => ({ work: n === 2 ? "I can't do that" : text(n ? "Hello [name]" : "Hi [name]", n++ ? "Changed too" : "Pack"), needsYes: false }));
+  o.do({ type: "plan", goal: "Trip" }); await o.quiet();
+  o.do({ type: "planApprove", plan: plan().id }); await o.quiet();
+  const run = () => o.company().runs.find((r) => r.trigger.plan === plan().id)!;
+  o.do({ type: "fill", run: run().id, values: { name: "Ana" } });
+  for (const piece of [1, 2]) o.do({ type: "used", run: run().id, piece, on: true });
+  assert.throws(() => o.do({ type: "used", run: run().id, piece: 3, on: true }), /isn't there/);
+  o.do({ type: "respond", run: run().id, answer: "change", piece: 1, text: "Warmer" }); await o.quiet();
+  assert.match(jobs.at(-1)!.prompt, /Hi Ana[\s\S]*Change only part 1, “The message”: Warmer/);
+  assert.deepEqual(piecesOf(run().result!)!.pieces.map((x) => x.text.split("\n")[0]), ["Hello [name]", "1. Pack"], "the other part stays, whatever the new text says");
+  assert.deepEqual([run().used, run().piece], [[2], undefined]);
+  o.do({ type: "respond", run: run().id, answer: "change", piece: 1, text: "Again" }); await o.quiet();
+  assert.deepEqual([run().result, run().used], ["I can't do that", undefined], "without that part, the new text counts, and the log says so");
+  assert.ok(run().activity.some((a) => /couldn’t be changed alone/.test(a.text)));
 });
 
 test("gaps that only the person can fill are found, and filled in everywhere at once", async (t) => {

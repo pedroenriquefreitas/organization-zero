@@ -12,7 +12,7 @@ import { AgentError, answerSchema, atEnd, factsPrompt, factsSchema, lastLook, la
 import { Folder } from "./folder.ts";
 import { beforeIt, coveredFor, coveredNow } from "./covered.ts";
 import { canFit, cleanLines, fitPrompt, fitSchema, gapsPrompt, gapsSchema, mayPass, MORE, planPrompt, planSchema } from "./plan.ts";
-import { fillGaps, honest, linksIn } from "../shared/report.ts";
+import { fillGaps, honest, linksIn, piecesOf, swapPiece } from "../shared/report.ts";
 import { takeVisuals, visualLine } from "../shared/visual.ts";
 import { studio, typeOf, viewer, type Studio } from "./studio.ts";
 import { ANY_GOAL, before, closes, isDue, leadsTo, linesOf, lineState, purpose } from "../shared/plan.ts";
@@ -331,6 +331,7 @@ export class Office {
   private async work(run: Run) {
     const stop = new AbortController();
     this.busy.set(run.id, stop);
+    const was = run.draft;
     try {
       // The pictures stay here, and the text goes on with one line for each. So nobody pays for reading or copying a drawing.
       const kept = (a: Answer): Answer => { const { text, visuals } = takeVisuals(str(a.work, 400_000), () => randomBytes(4).toString("hex")); if (visuals.length) run.visuals = [...(run.visuals ?? []), ...visuals].slice(-24); return visuals.length ? { ...a, work: text } : a; };
@@ -348,7 +349,12 @@ export class Office {
       // Who looked nothing up can only know what they were given. So what isn't there doesn't pass.
       const checked = looksUp(run) ? { text, out: [] } : honest(text, givenTo(run) + beforeIt(this.company(), run));
       for (const out of checked.out) run.activity.push({ at: now(), kind: "app", text: out });
-      run.draft = checked.text;
+      // Whoever asked for a change of one piece has read the others, so those don't move.
+      const swapped = run.piece ? swapPiece(was, checked.text, run.piece) : undefined;
+      if (run.piece) run.activity.push({ at: now(), kind: "app", text: swapped ? `Only part ${run.piece} is new. The others stay as they were` : `Part ${run.piece} couldn’t be changed alone, so this is a new version of everything` });
+      run.used = swapped ? run.used?.filter((n) => n !== run.piece) : undefined;
+      run.piece = undefined;
+      run.draft = swapped ?? checked.text;
       run.covered = str(answer.covered, 400) || undefined;
       const all = [...linksIn(run.draft), ...sources];
       run.sources = all.length ? all.filter((s, i) => all.findIndex((x) => x.url === s.url) === i).slice(0, 40) : this.partsBelow(run).flatMap((r) => r.sources ?? []).slice(0, 40);
@@ -697,12 +703,19 @@ export class Office {
 
   // ---- The person's answers
 
+  /** What should change, and in which piece of the result. */
+  private onePiece(run: Run, a: any) {
+    const text = need(str(a.text), "Say what should change."), piece = piecesOf(run.draft)?.pieces.find((p) => p.n === a.piece);
+    run.piece = piece?.n;
+    return piece ? `Change only part ${piece.n}, “${piece.title}”: ${text}\nDeliver the whole text with the same numbered parts. All other parts stay word for word. If one of them doesn't agree with the change anymore, say so in part ${piece.n} in one sentence.` : text;
+  }
   private respond(a: any) {
     const run = this.run(a.run);
     // A finished result can still be changed, as long as it's the person who has it.
     if (run.status === "done" && a.answer === "change") {
       need(isResult(this.company(), run) && !run.published, "This work is already used somewhere, so it can't be changed anymore. Ask for a new one instead.");
-      run.talk.push({ by: "you", at: now(), text: need(str(a.text), "Say what should change.") });
+      run.draft = run.result ?? run.draft; // With what the person filled in.
+      run.talk.push({ by: "you", at: now(), text: this.onePiece(run, a) });
       if (a.saveAsRule) this.addRule({ text: str(a.text), appliesTo: [run.employee], by: "you", status: "active" });
       run.redo = true; run.unread = undefined; run.finishedAt = undefined; run.status = "next";
       this.save(run);
@@ -711,7 +724,7 @@ export class Office {
     const kind = need(run.status === "waiting" && run.waiting, "This was already answered.").kind;
     const text = str(a.text);
     if (a.answer === "stop") return this.stop(run.id);
-    if (text) run.talk.push({ by: "you", at: now(), text });
+    if (text) run.talk.push({ by: "you", at: now(), text: a.answer === "change" ? this.onePiece(run, a) : text });
     const byHand = str(a.work, 100000);
     let finished = false;
     if (a.answer === "change" && (kind === "check" || kind === "review")) {
@@ -928,6 +941,12 @@ export class Office {
         const result = fillGaps(r.result!, values);
         need(result !== r.result, "Fill in at least one of them.");
         return this.save({ ...r, result });
+      }
+      case "used": {
+        const r = need(c.runs.find((x) => x.id === a.run && x.status === "done" && x.result), "This result isn't there anymore.");
+        need(piecesOf(r.result!)?.pieces.some((p) => p.n === a.piece), "This part isn't there anymore.");
+        const others = (r.used ?? []).filter((n) => n !== a.piece);
+        return this.save({ ...r, used: a.on ? [...others, a.piece] : others });
       }
       case "saveRule": return this.saveRule(a);
       case "post": return this.post("you", need(str(a.text), "Write the message first.")).id;

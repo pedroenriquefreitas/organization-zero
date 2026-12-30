@@ -119,7 +119,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
   return { costUsd: 0, value: { ...empty, sendBack: missing ? [{ work: missing, missing: "Practice check: say where the second number came from." }] : [], needsYes: /write|answer/i.test(title),
     covered: web ? `Practice line: two pages about “${title.toLowerCase()}” found. Nothing on last year.` : "",
     sources: web ? [{ title: "Practice page", url: "https://example.com/practice" }, { title: "", url: "https://example.org/practice?day=today" }] : [],
-    work: `# ${title}, practice result\n\n**This is practice work. No AI wrote it.**\n\n${changed ? "This is the new version, after what was asked.\n\n" : ""}In a real run, you'd read the employee's finished work here. If something is unclear, call [your phone number] before [last day to answer]. Again, that's [your phone number].\n\n| Item | Note |\n| --- | --- |\n| First | An example line |\n| Second | Another example line |${web ? "\n\nPractice numbers grew in every month [Practice page](https://example.com/practice).\n\n```chart\nbars: Practice visits by month\n| | Leo | Mia |\n| October | 120 | 90 |\n| November | 180 | 140 |\n| December | 260 | 150 |\n```\n\n```chart\nline: Practice share of visits\n| | Search | Friends |\n| Aug | 41% | 22% |\n| Sep | 44% | 25% |\n| Oct | 43% | 31% |\n| Nov | 48% | 33% |\n| Dec | 52% | 38% |\n```" : ""}` + (prompt.includes("You make visuals that people can use as they are") ? SAMPLE : ""),
+    work: `# ${title}, practice result\n\n**This is practice work. No AI wrote it.**\n\n${changed ? "This is the new version, after what was asked.\n\n" : ""}In a real run, you'd read the employee's finished work here. If something is unclear, call [your phone number] before [last day to answer]. Again, that's [your phone number].\n\n| Item | Note |\n| --- | --- |\n| First | An example line |\n| Second | Another example line |${web ? "\n\nPractice numbers grew in every month [Practice page](https://example.com/practice).\n\n```chart\nbars: Practice visits by month\n| | Leo | Mia |\n| October | 120 | 90 |\n| November | 180 | 140 |\n| December | 260 | 150 |\n```\n\n```chart\nline: Practice share of visits\n| | Search | Friends |\n| Aug | 41% | 22% |\n| Sep | 44% | 25% |\n| Oct | 43% | 31% |\n| Nov | 48% | 33% |\n| Dec | 52% | 38% |\n```" : ""}` + (prompt.includes("You make what the person gets.") ? PIECES(changed) : "") + (prompt.includes("You make visuals that people can use as they are") ? SAMPLE : ""),
     decisions: [
       ...(rules[0] ? [{ what: "It left one idea out", why: `The first rule says: ${rules[0].text}`, rules: [rules[0].number] }] : []),
       { what: "It kept the text short", why: "It seemed easier to read this way.", rules: [] },
@@ -128,6 +128,26 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     posts: /write/i.test(title) && !changed ? [{ text: "Practice message: one page I found was from last year, so I had to look again.", rule: "Practice rule: check the date of a page before using it.", everyone: true }] : [],
   } };
 };
+
+/** A result in pieces, to try the screens with. */
+const PIECES = (changed: boolean) => `
+
+## 1. The message to new customers
+
+Hello, and welcome. ${changed ? "This part is new. " : ""}Reply to this message with the one thing you want to get done this week, and we'll set it up with you. (Practice example)
+
+## 2. The call after one week
+
+1. Ask what they used the product for so far.
+2. Show the one feature that fits.
+3. Write down in a word what is still in the way.
+
+## 3. What to look at after a month
+
+| Sign | What to do |
+| --- | --- |
+| Fewer than 6 of 10 replied | Shorten the message |
+| More than 8 of 10 replied | Go on as it is |`;
 
 /** A picture to try the screens with. */
 const SAMPLE = `

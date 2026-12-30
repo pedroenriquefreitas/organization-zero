@@ -136,7 +136,7 @@ function NeedsYou({ run, onDone }: { run: Run; onDone: (did: string) => void }) 
       {run.waiting!.text && <div className="question"><Text>{run.waiting!.text}</Text></div>}
       {kind === "human" && <Text>{run.instructions}</Text>}
       {/* With something to read, the buttons stay in view while you scroll. */}
-      {run.draft ? <><Checked run={run} /><Facts run={run} /><div className="stick"><Answer run={run} onDone={onDone} /></div><Paper run={run} />{kind !== "question" && <div className="row"><Take run={run} /></div>}<Team run={run} /></> : <Answer run={run} onDone={onDone} />}
+      {run.draft ? <><Checked run={run} /><Facts run={run} /><div className="stick"><Answer run={run} onDone={onDone} /></div><Paper run={run} onDone={onDone} />{kind !== "question" && <div className="row"><Take run={run} /></div>}<Team run={run} /></> : <Answer run={run} onDone={onDone} />}
     </>
   );
 }
@@ -159,7 +159,7 @@ function Report({ run, onDone }: { run: Run; onDone: (did: string) => void }) {
       <Checked run={run} /><Facts run={run} /><Gaps run={run} />
       {changing ? <Change run={run} onDone={onDone} onBack={() => setChanging(false)} /> : <div className="row"><Take run={run} />{run.status === "done" && !run.published && <button className="btn" onClick={() => setChanging(true)}>Ask for a change</button>}{run.unread && <button className="btn" onClick={() => act({ type: "read", run: run.id })}>Mark as read</button>}
         {line && closes(plan!, line) && run.status === "done" && <button className="btn quiet" title={`${nameOf(c, run.employee)} writes a new version from what the team already found. Nobody searches again.`} onClick={() => act({ type: "planStart", plan: plan!.id, line: line.id })}>Write it again</button>}</div>}
-      <Paper run={run} />
+      <Paper run={run} onDone={onDone} />
       <Team run={run} />
     </>
   );
