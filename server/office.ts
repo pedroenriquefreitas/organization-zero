@@ -8,7 +8,7 @@ import {
   type Ai, type Company, type Database, type Employee, type Group, type Job, type OldRoutine, type Plan, type PlanLine, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { chatgptBy, signedIn } from "./chatgpt.ts";
-import { AgentError, answerSchema, atEnd, factsPrompt, factsSchema, settlePrompt, settleSchema, tryPrompt, trySchema, type Tried, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type FactCheck, type LastLook } from "./agent.ts";
+import { AgentError, answerSchema, atEnd, factsPrompt, factsSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type FactCheck, type LastLook } from "./agent.ts";
 import { Folder } from "./folder.ts";
 import { beforeIt, coveredFor, coveredNow } from "./covered.ts";
 import { canFit, cleanLines, fitPrompt, fitSchema, gapsPrompt, gapsSchema, mayPass, MORE, planPrompt, planSchema } from "./plan.ts";
@@ -37,8 +37,6 @@ const FINAL_COST = 2;
 const FINAL_USUAL = 1;
 /** The check of that text reads everything again, and can write it anew. */
 const CHECK_COST = 0.6;
-/** What trying a result out may cost, and up to how many minutes of work left it counts as ready. */
-const TRY_COST = 0.3, ENOUGH = 5;
 /** What a usual last text and its check really cost, in US$. Kept back when money gets short. */
 const LAST_TEXT = 0.4;
 /** The pages behind a result that its text doesn't link. */
@@ -349,8 +347,6 @@ export class Office {
       const kept = (a: Answer): Answer => { const { text, visuals } = takeVisuals(str(a.work, 400_000), () => randomBytes(4).toString("hex")); if (visuals.length) run.visuals = [...(run.visuals ?? []), ...visuals].slice(-24); return visuals.length ? { ...a, work: text } : a; };
       let answer = kept(await this.think(run, stop.signal));
       if (stop.signal.aborted) return;
-      if (!run.facts && answer.status === "done") answer = kept(await this.tryOut(run, answer, stop.signal));
-      if (stop.signal.aborted) return;
       if (!run.facts && answer.status === "done") answer = kept(await this.checkFacts(run, answer, stop.signal));
       if (stop.signal.aborted) return;
       if (this.needsLook(run, answer)) answer = kept(await this.look(run, answer, stop.signal));
@@ -413,52 +409,6 @@ export class Office {
     // Nobody further on can change a picture, so pictures are judged as soon as they are made, wherever they go next.
     if (run.visuals?.some((v) => answer.work.includes(`(visual:${v.id})`)) && c.employees.find((e) => e.id === run.employee)?.draws) return true;
     return !forColleague(c, run) && askedFor(c, run).trigger.by === "you";
-  }
-  /** The North Star is a result that somebody uses as it is. So somebody tries that, before the person has to, and what is still left to do gets done. */
-  private async tryOut(run: Run, answer: Answer, signal: AbortSignal): Promise<Answer> {
-    this.save(run);
-    const c = this.company(), plan = atEnd(c, run);
-    const left = () => { const now = this.company(); return now.dailyLimitUsd - spentToday(now) + (run.status === "working" ? run.maxCostUsd : 0); };
-    // The facts are checked afterwards, and that matters more. So this only happens with money for both.
-    if (!plan || left() < CHECK_COST * 1.5) return answer;
-    const who = plan.by, ai = ready(aiFor(c, run.employee, { closes: true }));
-    const say = (text: string, kind: "step" | "search" | "read" = "step") => { if (!signal.aborted) { run.activity.push({ at: now(), kind, text, who }); this.save(run); } };
-    const pay = (usd: number) => { this.spent.delete(run.id); run.costs.push({ at: now(), usd }); };
-    const onCost = (usd: number) => { if (!signal.aborted) this.spent.set(run.id, usd); };
-    const attempt = async (work: string) => {
-      const { value, costUsd } = await this.brain({ ai, effort: "medium", maxCostUsd: TRY_COST, schema: trySchema, ...tryPrompt(c, plan, run, work), signal, onCost });
-      if (!signal.aborted) pay(costUsd);
-      const todo = (Array.isArray((value as Tried).todo) ? (value as Tried).todo : []).map((t) => ({ what: str(t?.what, 800), minutes: Math.min(Math.max(Number(t?.minutes) || 0, 0), 240), mine: t?.mine === true })).filter((t) => t.what && !t.mine);
-      return { todo: todo.slice(0, 8), minutes: todo.reduce((s, t) => s + t.minutes, 0) };
-    };
-    run.draft = answer.work;
-    run.checking = who;
-    say("Trying it out, the way you would use it");
-    try {
-      const first = await attempt(answer.work);
-      if (signal.aborted) return answer;
-      if (first.minutes <= ENOUGH) { say("It can be used as it is"); return answer; }
-      say(`Would still cost you about ${first.minutes} minutes. Doing that now: ${first.todo.map((t) => t.what).join(" ").slice(0, 300)}`);
-      const { value, costUsd } = await this.brain({ ai, effort: "medium", maxCostUsd: CHECK_COST, ...(run.offline ? {} : { web: { most: 6 } }), schema: settleSchema, ...settlePrompt(c, plan, run, answer.work, first.todo), signal,
-        onActivity: (kind, text) => { if (kind === "search" || kind === "read") say(text, kind); }, onCost });
-      if (signal.aborted) return answer;
-      pay(costUsd);
-      const { work: anew, fixes } = value as { work: string; fixes: { old: string; new: string }[] };
-      const work = str(anew, 100_000).trim() || corrected(answer.work, fixes);
-      // Pictures can't come back once their line is lost.
-      const pictures = answer.work.match(/\]\(visual:[^)]+\)/g) ?? [];
-      if (work === answer.work || work.length < answer.work.length / 3 || pictures.some((p) => !work.includes(p))) { say("The first version stays"); return answer; }
-      const second = await attempt(work);
-      if (signal.aborted) return answer;
-      const better = second.minutes < first.minutes;
-      say(better ? `Now about ${second.minutes} minutes instead of ${first.minutes}` : "That didn’t make it easier to use, so the first version stays");
-      return better ? { ...answer, work } : answer;
-    } catch (e) {
-      if (signal.aborted) return answer;
-      if (e instanceof AgentError) pay(e.costUsd);
-      run.activity.push({ at: now(), kind: "app", text: "It couldn’t be tried out" });
-      return answer;
-    } finally { run.checking = undefined; }
   }
   /** The end of a plan is what the person acts on. So the few facts it stands on are looked up once more, by somebody else. */
   private async checkFacts(run: Run, answer: Answer, signal: AbortSignal): Promise<Answer> {
@@ -580,7 +530,7 @@ export class Office {
       else if (/\]\(visual:/.test(`${run.request}${run.draft}`)) kits.push(viewer(this.folder, c.runs.flatMap((r) => r.visuals ?? []), (what) => { if (!signal.aborted) { run.activity.push({ at: now(), kind: "step", text: `Looking at ${what}` }); this.save(run); } }, signal));
       if (signal.aborted) throw new Error("Stopped.");
       const { value, costUsd, searches } = await this.brain({
-        ai: run.ai, effort: atEnd(c, run) ? "high" : "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
+        ai: run.ai, effort: atEnd(c, run) ? "xhigh" : "medium", system: systemFor(c, run), prompt: promptFor(c, run), schema: answerSchema,
         ...(run.data ? { data: { ...webFor(c, run), ask } } : {}), ...(kits.length ? { kits: { ...webFor(c, run), list: kits } } : {}), ...(isPrivate(run) ? {} : run.offline ? { offline: true } : { web: webFor(c, run) }), maxCostUsd: run.maxCostUsd, signal,
         onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); },
         colleagues: () => coveredNow(this.company(), run),

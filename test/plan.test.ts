@@ -8,7 +8,7 @@ import { askerOf, inbox, leaders, readCompany, spentToday, toRead, wayDown } fro
 import { logOf } from "../shared/log.ts";
 import { lineState, planMinutes, progress, teamBehind } from "../shared/plan.ts";
 import { chartOf, fillGaps, gapsIn, numberIn, unfounded, withTables } from "../shared/report.ts";
-import { AgentError, answerSchema, factsSchema, settleSchema, trySchema, lastLookSchema, promptFor, type Ask } from "../server/agent.ts";
+import { AgentError, answerSchema, factsSchema, lastLookSchema, promptFor, type Ask } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
 import { cleanLines, fitSchema, gapsSchema, planPrompt, planSchema } from "../server/plan.ts";
 import { Folder } from "../server/folder.ts";
@@ -16,14 +16,13 @@ import { Folder } from "../server/folder.ts";
 const day = (n = 0) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const line = (id: string, over: object = {}) => ({ id, title: `Line ${id}`, employee: "nina", job: "daily-matches", brief: `Brief ${id}`, why: "Because", repeats: false, days: [], day: "", time: "", after: [], ...over });
 const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 5)); assert.ok(ok()); };
-function office(t: TestContext, plans: (ask: Ask, n: number) => any, work: (ask: Ask) => any = () => ({}), onFacts: (ask: Ask) => any = () => ({ facts: [], fixes: [], breaks: "" }), onTry: (ask: Ask) => any = () => ({ first: "", todo: [] })) {
+function office(t: TestContext, plans: (ask: Ask, n: number) => any, work: (ask: Ask) => any = () => ({}), onFacts: (ask: Ask) => any = () => ({ facts: [], fixes: [], breaks: "" })) {
   const dir = mkdtempSync(join(tmpdir(), "oz-"));
   cpSync("test/companies/stoccer", dir, { recursive: true });
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const rounds: Ask[] = [], jobs: Ask[] = [], looks: Ask[] = [];
   const o = new Office(dir, async (ask) => {
     if (ask.schema === planSchema) { rounds.push(ask); return { value: { reply: "Here it is", summary: "Good", lines: [], ...await plans(ask, rounds.length) }, costUsd: 0.03 }; }
-    if (ask.schema === trySchema || ask.schema === settleSchema) return { value: onTry(ask), costUsd: 0.05 };
     if (ask.schema === factsSchema) return { value: onFacts(ask), costUsd: 0 };
     if (ask.schema === lastLookSchema) { looks.push(ask); return { value: { missing: "", work: "", note: "" }, costUsd: 0 }; }
     if (ask.schema !== answerSchema) return { value: { title: "", needs: "" }, costUsd: 0 };
@@ -233,7 +232,7 @@ test("the end of a plan gets the finished work of a manager's team, all of it, a
   assert.match(last[0].prompt, /What the person asked for:\n\nReport\n/);
   assert.doesNotMatch(`${last[0].prompt}${last[0].system}`, /Brief 2|You may give work to|forum:/, "the person's own words, and not what the plan made of them");
   assert.deepEqual([last[0].ai, last[0].web, last[0].offline], ["opus", { most: 10 }, undefined], "the strongest AI writes the end, and can check what everything stands on");
-  assert.deepEqual([last[0].effort, looks.length], ["high", 0]);
+  assert.deepEqual([last[0].effort, looks.length], ["xhigh", 0]);
   const [report] = toRead(o.company());
   assert.ok(report.maxCostUsd > o.company().jobs.find((j) => j.id === report.job)!.maxCostUsd && report.maxCostUsd <= 2, "the last text gets more room than its job");
   assert.ok(report.closes && /bars: Growth/.test(report.result!) && !/Invented|made\.up/.test(report.result!), "what nobody found is taken out");
@@ -398,22 +397,6 @@ test("the facts the end stands on are looked up once more, corrected, and shown 
   const n = jobs.length;
   o.do({ type: "planStart", plan: plan().id, line: "2" }); await o.quiet();
   assert.deepEqual([jobs.length - n, checks.length, o.company().runs.find((r) => r.closes)!.result], [2, 2, "# Plan B"]);
-});
-
-test("somebody tries the end out before the person has to, and what is still left to do gets done", async (t) => {
-  const asks: Ask[] = [], todo = (minutes: number, mine = false) => ({ what: `Look at ${minutes}`, minutes, mine });
-  let lists: object[][] = [], fixes = [{ old: "three", new: "two" }];
-  const { o, plan } = office(t, () => ({ lines: [line("1"), line("2", { employee: "bia", job: "write-post", after: ["1"] })] }), ({ prompt }) => ({ work: /You make what/.test(prompt) ? "Take three trains." : "Work", needsYes: false }), undefined,
-    (ask) => { asks.push(ask); return ask.schema === settleSchema ? { fixes, work: "" } : { first: "", todo: lists.shift() ?? [] }; });
-  o.do({ type: "plan", goal: "Trip" }); await o.quiet();
-  const run = async (l: object[][]) => { lists = l; asks.length = 0; const p = plan(); o.do(p.status === "approved" ? { type: "planStart", plan: p.id, line: "2" } : { type: "planApprove", plan: p.id }); await o.quiet(); return o.company().runs.find((r) => r.closes)!.result; };
-  assert.equal(await run([[todo(30), todo(60, true)], [todo(10)]]), "Take two trains.");
-  assert.deepEqual(asks.map((a) => a.ai), ["opus", "opus", "opus"]);
-  assert.ok(!asks[0].prompt.includes("<notes>") && asks[1].prompt.includes("<notes>") && !asks[1].prompt.includes("Look at 60"), "who tries it knows only what the person knows, and what only they can do stays with them");
-  assert.ok(o.company().runs.find((r) => r.closes)!.costs.length >= 4);
-  assert.equal(await run([[todo(30)], [todo(30)]]), "Take three trains.", "a change that doesn't help goes away");
-  assert.equal(await run([[todo(5), todo(90, true)]]), "Take three trains.");
-  assert.equal(asks.length, 1, "nothing to do, so nothing is paid for");
 });
 
 test("gaps that only the person can fill are found, and filled in everywhere at once", async (t) => {
