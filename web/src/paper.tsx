@@ -1,7 +1,7 @@
 // The finished work, the way the person reads it and takes it along: the text, a way to copy it, and who worked on it.
 import { useState } from "react";
 import { headline, siteOf, workOf, type Run } from "../../shared/model.ts";
-import { partsOf } from "../../shared/report.ts";
+import { gapsIn, partsOf } from "../../shared/report.ts";
 import { teamBehind, type Helper } from "../../shared/plan.ts";
 import { useOffice } from "./api.ts";
 import { ToBlog } from "./blog.tsx";
@@ -17,6 +17,22 @@ export function Paper({ run }: { run: Run }) {
       {sources.length > 0 && <details className="sources" open={sources.length < 6}><summary>{/\]\(https?:/.test(text) ? `${sources.length} more ${sources.length === 1 ? "page" : "pages"} they used` : sources.length === 1 ? "1 source" : `${sources.length} sources`}</summary>
         <ul>{sources.map((s) => <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.title || siteOf(s.url)}</a>{s.title && !s.title.includes(siteOf(s.url)) && <small>{siteOf(s.url)}</small>}</li>)}</ul></details>}
     </div>
+  );
+}
+
+/** What only the person knows is asked in one go, and stands everywhere it belongs. It costs nothing, because no AI does it. */
+export function Gaps({ run }: { run: Run }) {
+  const { act } = useOffice();
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [filled, setFilled] = useState(false);
+  const gaps = run.status === "done" && !run.published ? gapsIn(run.result ?? "") : [];
+  if (!gaps.length) return filled ? <p className="soft" role="status">Filled in. The text is complete.</p> : null;
+  return (
+    <details className="parts gaps"><summary><b>{gaps.length === 1 ? "1 gap only you can fill" : `${gaps.length} gaps only you can fill`}</b><small>write it once, and it stands everywhere</small></summary>
+      <form onSubmit={async (e) => { e.preventDefault(); if (await act({ type: "fill", run: run.id, values })) { setValues({}); setFilled(true); } }}>
+        {gaps.map((g) => <label key={g} className="field"><span>{g[0].toUpperCase() + g.slice(1)}</span><input type="text" maxLength={500} value={values[g] ?? ""} onChange={(e) => setValues({ ...values, [g]: e.target.value })} /></label>)}
+        <div className="row"><button className="btn main" disabled={!Object.values(values).some((v) => v.trim())}>Fill in the text</button><span className="soft">What you leave empty stays as it is.</span></div>
+      </form></details>
   );
 }
 

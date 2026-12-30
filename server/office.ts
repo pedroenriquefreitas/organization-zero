@@ -12,7 +12,7 @@ import { AgentError, answerSchema, atEnd, factsPrompt, factsSchema, lastLook, la
 import { Folder } from "./folder.ts";
 import { beforeIt, coveredFor, coveredNow } from "./covered.ts";
 import { cleanLines, gapsPrompt, gapsSchema, mayPass, MORE, planPrompt, planSchema } from "./plan.ts";
-import { honest, linksIn } from "../shared/report.ts";
+import { fillGaps, honest, linksIn } from "../shared/report.ts";
 import { takeVisuals, visualLine } from "../shared/visual.ts";
 import { studio, typeOf, viewer, type Studio } from "./studio.ts";
 import { ANY_GOAL, before, closes, isDue, leadsTo, linesOf, lineState, purpose } from "../shared/plan.ts";
@@ -893,6 +893,13 @@ export class Office {
       case "read": {
         for (const r of c.runs.filter((x) => x.unread && (a.run === "all" || x.id === a.run))) this.save({ ...r, unread: undefined });
         return;
+      }
+      case "fill": {
+        const r = need(c.runs.find((x) => x.id === a.run && x.status === "done" && x.result), "This result isn't there anymore.");
+        const values = Object.fromEntries(Object.entries(a.values && typeof a.values === "object" ? a.values : {}).map(([gap, v]) => [gap, str(v, 500).replace(/\s+/g, " ")]));
+        const result = fillGaps(r.result!, values);
+        need(result !== r.result, "Fill in at least one of them.");
+        return this.save({ ...r, result });
       }
       case "saveRule": return this.saveRule(a);
       case "post": return this.post("you", need(str(a.text), "Write the message first.")).id;

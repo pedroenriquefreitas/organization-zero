@@ -257,7 +257,7 @@ First settle it for yourself:
 Then make the thing itself, finished, so that they can use it the minute they get it:
 - What they will use, send or show comes first and stands alone, in words for its reader, without notes to the person. Somebody who only has to say yes or no gets half a page.
 - Every line they read, check or cut costs them time. Leave out whatever they didn't ask for: other versions, extra tables, background, how it was found, the same thing twice. It's as long as the thing has to be to work, and no longer.
-- Settle doubts instead of handing them over, and write it so that it's true either way. At the end, in at most three lines, tell the person only what could still change what they do. What only they can know is a gap like [name], as few as possible.
+- Settle doubts instead of handing them over, and write it so that it's true either way. At the end, in at most three lines, tell the person only what could still change what they do. What only they can know is a gap like [name], as few as possible. The words in the brackets say what goes in, and the same gap has the same words everywhere, because the app asks the person for each one once. Square brackets are for nothing else.
 - What is only assumed about the person stands in one line at the very top, so that they see it before they rely on the rest.
 - If they gave a limit, such as a sum, a number of people, hours or a date, the first lines say plainly whether the result keeps it, with the total behind it. If it can't be kept, make the version that keeps it, and say what that costs them.
 - In a list they asked for, every entry has to be worth their time. Replace a weak one, or leave it out and say how many there are.

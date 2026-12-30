@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { askerOf, inbox, leaders, readCompany, spentToday, toRead, wayDown } from "../shared/model.ts";
 import { logOf } from "../shared/log.ts";
 import { lineState, planMinutes, progress, teamBehind } from "../shared/plan.ts";
-import { chartOf, numberIn, unfounded, withTables } from "../shared/report.ts";
+import { chartOf, fillGaps, gapsIn, numberIn, unfounded, withTables } from "../shared/report.ts";
 import { AgentError, answerSchema, factsSchema, lastLookSchema, promptFor, type Ask } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
 import { cleanLines, gapsSchema, planPrompt, planSchema } from "../server/plan.ts";
@@ -397,4 +397,17 @@ test("the facts the end stands on are looked up once more, corrected, and shown 
   const n = jobs.length;
   o.do({ type: "planStart", plan: plan().id, line: "2" }); await o.quiet();
   assert.deepEqual([jobs.length - n, checks.length, o.company().runs.find((r) => r.closes)!.result], [2, 2, "# Plan B"]);
+});
+
+test("gaps that only the person can fill are found, and filled in everywhere at once", async (t) => {
+  const text = "# Letter\n\nCall [your phone] or [the date]. Again [your phone]. See [the rules](https://a.com), ![Picture](visual:1), [1], [x] and [ ].\n\n- [x] done\n\n```chart\nbars: [not this]\n```\n\nUse `[nor this]`.";
+  assert.deepEqual(gapsIn(text), ["your phone", "the date"]);
+  assert.equal(fillGaps("[my day] and [toString]", { "my day": "$& 1" }), "$& 1 and [toString]");
+  const { o, plan } = office(t, () => ({ lines: [line("1")] }), () => ({ work: text, needsYes: false }));
+  o.do({ type: "plan", goal: "Letter" }); await o.quiet();
+  o.do({ type: "planApprove", plan: plan().id }); await o.quiet();
+  const run = () => o.company().runs.find((r) => r.trigger.plan === plan().id)!;
+  o.do({ type: "fill", run: run().id, values: { "your phone": " 555\n12 ", "the date": "", other: "x" } });
+  assert.match(run().result!, /Call 555 12 or \[the date\]\. Again 555 12\./);
+  assert.throws(() => o.do({ type: "fill", run: run().id, values: {} }), /at least one/);
 });

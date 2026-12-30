@@ -102,3 +102,14 @@ export function partsOf(text: string): { title?: string; text: string }[] {
     return last && !last.title ? [...all.slice(0, -1), { text: `${last.text}\n${p.text}` }] : [...all, p];
   }, []);
 }
+
+/** Gaps like [your phone number] that only the person can fill. Links, pictures, ticks, footnotes and code aren't gaps. */
+const GAP = /(?<![\]!\\\w])\[(?=[^\[\]\n]*\p{L}{2})([^\[\]\n]{2,80})\](?![(\[:])/gu;
+const outsideCode = (text: string, change: (t: string) => string) => text.split(/(^```[\s\S]*?^```[ \t]*$|`[^`\n]*`)/m).map((t, i) => (i % 2 ? t : change(t))).join("");
+export function gapsIn(text: string): string[] {
+  const all = new Set<string>();
+  outsideCode(text, (t) => { for (const m of t.matchAll(GAP)) all.add(m[1].trim()); return t; });
+  return [...all].slice(0, 20);
+}
+/** The text with what the person wrote in its gaps, everywhere they stand. An empty one stays. */
+export const fillGaps = (text: string, values: Record<string, string>) => outsideCode(text, (t) => t.replace(GAP, (all, gap: string) => (Object.hasOwn(values, gap.trim()) && values[gap.trim()].trim()) || all));
