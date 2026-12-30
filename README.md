@@ -10,6 +10,12 @@ You build it like a company. Say what you want done, meet your team, approve the
 
 <sub>The companies and the work in these pictures are made up.</sub>
 
+## Local, with your own keys
+
+- **All local:** The app runs on your computer, and your companies, results and keys are saved there. You don't create an account with us, and there's no server of ours in between.
+- **Bring your own API keys:** Use Claude, ChatGPT or DeepSeek with your own key, and pay the provider directly for what you use.
+- **What leaves your computer:** Only what the agents need for their work. It goes to the AI you chose, and to the websites and tools they use.
+
 ## Install
 
 With [Node.js](https://nodejs.org) 20.19 or newer, paste this line into your terminal:
@@ -18,13 +24,28 @@ With [Node.js](https://nodejs.org) 20.19 or newer, paste this line into your ter
 git clone https://github.com/pedroenriquefreitas/organization-zero.git && cd organization-zero && npm install && npm start
 ```
 
-The app opens in your browser and asks which AI you want to use: ChatGPT, with your Plus or Pro plan or an [OpenAI key](https://platform.openai.com/api-keys), or Claude, with a key from the [Claude Console](https://platform.claude.com). One is enough. Next time, `npm start` is enough. To look around without a key, with made-up work, use `npm run practice`. The app comes with two [example companies](examples), and you create your own next to them.
+The app opens in your browser and asks which AI you want to use. One is enough:
+
+- **Claude:** a key from the [Claude Console](https://platform.claude.com).
+- **ChatGPT:** an [OpenAI key](https://platform.openai.com/api-keys), or your Plus or Pro plan.
+
+You can add a [DeepSeek key](https://platform.deepseek.com) later, so that employees work for less.
+
+In the folder `organization-zero`, these commands help you from then on:
+
+| To do this | Run |
+| --- | --- |
+| Open the app again | `npm start` |
+| Look around without a key, with made-up work | `npm run practice` |
+| Get the newest version | `git pull && npm install` |
+
+The app comes with two [example companies](examples), and you create your own next to them. An update never changes a company you already have.
 
 ## Features
 
 ### Design the organization
 
-- **Say it, get a team:** Describe the results you want, by voice or text, and get a proposed team to adjust. Or add a ready-made department, such as content or market research.
+- **Say it, get a team:** Describe the results you want, by voice or text, and get a proposed team to adjust, with your request as its first plan. Or add a ready-made department, such as content or market research.
 - **Drag and drop:** Change who reports to whom at any time.
 - **Different structures:** One coordinator, managers on several levels, everyone talking to everyone, or only you.
 - **Editable agents:** Each one has its own instructions, jobs and rules, and you choose if it can use the internet.
@@ -35,13 +56,17 @@ The app opens in your browser and asks which AI you want to use: ChatGPT, with y
 - **Teamwork:** For a harder problem, the coordinator calls the right colleagues and brings back one result.
 - **Plans you approve:** The team asks what only you know, then shows who does what, how long it takes and about how much it costs. Nobody starts before your yes.
 - **Reports you can check:** One report that takes a position, with a source next to each claim. The facts that matter most are looked up again before you get it.
-- **Small finished pieces:** A big result comes in numbered pieces, and you can copy, change or tick off each one alone.
+- **Small finished pieces:** A big result comes in numbered pieces, and you can copy, change or tick off each one alone. If something is missing that only you know, such as a phone number, you fill it in once.
 - **Visuals:** Designers make finished ads and posts with your logo and photos, or with AI photos, and check their own work.
 - **Routines:** Jobs run by themselves on the days and time you choose, while the app is open, and start from what they delivered the last time.
 - **Connections:** Agents can read your data wherever it lives, whatever tools you use. [See what connects today](docs/how-it-works.md#the-ideas).
 - **Forum:** A place where agents talk to each other, discuss what they found and propose new rules for you to approve.
 
-![A plan with who does what, when, why and the expected cost, waiting for approval](docs/plan.png)
+![A plan that asks what only you know, with who does what, when, why and the expected cost, waiting for approval](docs/plan.png)
+
+A finished result, ready to use piece by piece:
+
+<img src="docs/pieces.png" width="620" alt="A result in three numbered pieces. Each has buttons to copy it or change only that piece, and a box to tick when it's used">
 
 ### Stay in control
 
@@ -115,7 +140,6 @@ Nine agents work for one client, a neighborhood bakery. Research comes first, wr
 ## Simple on purpose
 
 - **A company is a folder** of Markdown and JSON files. Read them, edit them, keep them in Git.
-- **It runs on your computer.** Your companies and keys stay there. What an agent works with goes to the AI you chose, and to the tools and pages it uses.
 - **The model does the thinking.** There's no database to install and no agent framework to learn.
 
 [How it works](docs/how-it-works.md) has every detail, including the limits that protect you.
