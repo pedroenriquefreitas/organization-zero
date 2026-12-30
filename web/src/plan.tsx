@@ -92,8 +92,8 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
   const [extra, setExtra] = useState(plan.extra ?? "");
   const given = asks.map((q, i) => answers[i] ?? q.answer ?? "");
 
-  if (busy && !plan.talk.length) return (
-    <div className="writing" role="status"><Face e={faceOf(c, plan.by)} size={56} working /><div><h2>{name} is writing the plan</h2><p className="soft">{plan.goal}</p></div>
+  if (busy && (plan.yes || !plan.talk.length)) return (
+    <div className="writing" role="status"><Face e={faceOf(c, plan.by)} size={56} working /><div><h2>{plan.yes ? `${name} is telling everyone what you said` : `${name} is writing the plan`}</h2><p className="soft">{plan.goal}</p></div>
       <button className="btn" onClick={() => act({ type: "planStop", plan: plan.id })}>Cancel</button></div>
   );
   return (

@@ -65,7 +65,7 @@ export function StopFirst({ c, now, stops, onAnswer }: { c: Company; now: Date; 
     <Dialog title={!people.length ? "Everyone is done now" : `Stop the work of ${people.length > 3 ? `${people.length} people` : names}?`} onClose={() => onAnswer(false)}>
       {people.length ? <>
         <p>This change to the team touches work that isn’t finished. If you go on, this stops:</p>
-        <ul className="stops">{plan && row(plan.id, plan.by, "Writing the plan", "working now")}{runs.map((r) => row(r.id, atWork(r), r.title, r.status === "working" ? `working for ${minutes(r.startedAt ?? r.createdAt)} min` : r.status === "next" ? "waiting in line" : "waiting for you"))}</ul>
+        <ul className="stops">{plan && row(plan.id, plan.by, plan.yes ? "Telling everyone what you said" : "Writing the plan", "working now")}{runs.map((r) => row(r.id, atWork(r), r.title, r.status === "working" ? `working for ${minutes(r.startedAt ?? r.createdAt)} min` : r.status === "next" ? "waiting in line" : "waiting for you"))}</ul>
         <p className="soft">What it cost so far is spent. The steps they took stay on the board.</p>
       </> : <p>The work finished while you were reading this, so nothing stops anymore.</p>}
       <div className="row"><button className="btn main" onClick={() => onAnswer(true)}>{people.length ? "Stop it and change the team" : "Change the team"}</button><button className="btn" onClick={() => onAnswer(false)}>{people.length ? "Let them finish" : "Cancel"}</button></div>

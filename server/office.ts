@@ -11,7 +11,7 @@ import { chatgptBy, signedIn } from "./chatgpt.ts";
 import { AgentError, answerSchema, atEnd, factsPrompt, factsSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type FactCheck, type LastLook } from "./agent.ts";
 import { Folder } from "./folder.ts";
 import { beforeIt, coveredFor, coveredNow } from "./covered.ts";
-import { cleanLines, gapsPrompt, gapsSchema, mayPass, MORE, planPrompt, planSchema } from "./plan.ts";
+import { canFit, cleanLines, fitPrompt, fitSchema, gapsPrompt, gapsSchema, mayPass, MORE, planPrompt, planSchema } from "./plan.ts";
 import { fillGaps, honest, linksIn } from "../shared/report.ts";
 import { takeVisuals, visualLine } from "../shared/visual.ts";
 import { studio, typeOf, viewer, type Studio } from "./studio.ts";
@@ -77,7 +77,7 @@ export class Office {
       run.costs.push({ at: now(), usd: run.onPlan ? 0 : run.maxCostUsd }); // The real cost is unknown, so count the most it could be.
       this.save(run);
     }
-    for (const p of this.company().plans.filter((p) => p.status === "working")) this.savePlan({ ...p, status: "ready", error: "The app was closed before the plan was ready.", costs: [...p.costs, { at: now(), usd: p.onPlan ? 0 : PLAN_COST }] });
+    for (const p of this.company().plans.filter((p) => p.status === "working")) this.savePlan({ ...p, yes: undefined, status: "ready", error: p.yes ? "The app was closed before the work could start. Say yes again." : "The app was closed before the plan was ready.", costs: [...p.costs, { at: now(), usd: p.onPlan ? 0 : PLAN_COST }] });
     // A look at the results that never ended doesn't hold up the last part.
     for (const p of this.company().plans.filter((p) => p.lines.some((l) => l.gaps?.open))) this.savePlan({ ...p, lines: p.lines.map((l) => (l.gaps?.open ? { ...l, gaps: { at: l.gaps.at } } : l)), costs: [...p.costs, { at: now(), usd: p.onPlan ? 0 : PLAN_COST }] });
     // Employees used to answer each other in the forum. Answers still in line from then are dropped.
@@ -215,14 +215,34 @@ export class Office {
   }
   private stopPlan(plan: Plan) {
     this.busy.get(plan.id)?.abort();
-    this.savePlan({ ...plan, status: plan.lines.length ? "ready" : "dropped", costs: [...plan.costs, { at: now(), usd: this.spent.get(plan.id) ?? PLAN_COST }] });
+    this.savePlan({ ...plan, yes: undefined, status: plan.lines.length ? "ready" : "dropped", costs: [...plan.costs, { at: now(), usd: this.spent.get(plan.id) ?? PLAN_COST }] });
+  }
+  private canStart(plan: Plan) {
+    const c = this.company(), chosen = linesOf(plan);
+    need(chosen.length, "There is nothing in this plan yet.");
+    need(chosen.every((l) => c.employees.some((e) => e.id === l.employee)), "Someone in this plan left the team. Change that line first.");
+    return c;
+  }
+  /** Between the yes and the start: what the person just answered goes into the briefs. If that doesn't work out, everyone still gets the answers next to their brief. */
+  private async fitPlan(plan: Plan) {
+    const c = this.company(), stop = new AbortController();
+    this.busy.set(plan.id, stop);
+    const { system, prompt, ai, secret } = fitPrompt(c, plan), uses = { ai: ready(ai, secret), secret };
+    this.savePlan({ ...plan, status: "working", yes: true, error: undefined });
+    let usd = 0, briefs = new Map<string, string>();
+    try {
+      const { value, costUsd } = await this.brain({ ...uses, effort: "medium", maxCostUsd: PLAN_COST, schema: fitSchema, system, prompt, signal: stop.signal, onCost: (x) => { if (!stop.signal.aborted) this.spent.set(plan.id, x); } });
+      usd = costUsd;
+      briefs = new Map((Array.isArray(value.briefs) ? value.briefs : []).map((b: any) => [str(b?.id, 12), str(b?.brief, 8000)]));
+    } catch (e) { usd = e instanceof AgentError ? e.costUsd : 0; }
+    this.busy.delete(plan.id); this.spent.delete(plan.id);
+    if (stop.signal.aborted) return;
+    this.approvePlan({ ...plan, costs: [...plan.costs, { at: now(), usd }], lines: plan.lines.map((l) => (canFit(l) && briefs.get(l.id) ? { ...l, brief: briefs.get(l.id)! } : l)) });
   }
   /** After the yes: what repeats becomes a routine, and what happens once starts right away, or when the work it builds on is done. */
   private approvePlan(plan: Plan) {
-    let c = this.company();
+    let c = this.canStart(plan);
     const chosen = linesOf(plan);
-    need(chosen.length, "There is nothing in this plan yet.");
-    need(chosen.every((l) => c.employees.some((e) => e.id === l.employee)), "Someone in this plan left the team. Change that line first.");
     for (const line of chosen) {
       c = this.company();
       let job = c.jobs.find((j) => j.id === line.job && j.employee === line.employee);
@@ -861,7 +881,15 @@ export class Office {
       case "planAgain": return this.planning(this.plan(a.plan));
       case "planStop": return this.stopPlan(this.plan(a.plan, "working"));
       case "planDrop": return this.savePlan({ ...this.plan(a.plan), status: "dropped" });
-      case "planApprove": return this.approvePlan(answered(this.plan(a.plan), a.answers, a.extra));
+      case "planApprove": {
+        const p = this.plan(a.plan), next = answered(p, a.answers, a.extra);
+        this.canStart(next);
+        const said = (x: Plan) => JSON.stringify([x.extra, (x.questions ?? []).map((q) => q.answer || undefined)]);
+        // The briefs were written before these answers, so they get one more look. Without the money for it, the work starts as it is.
+        if (said(p) === said(next) || !linesOf(next).some(canFit) || spentToday(c) + PLAN_COST > c.dailyLimitUsd) return this.approvePlan(next);
+        this.jobsDone.push(this.fitPlan(next).catch((e) => console.error(e instanceof Error ? e.message : e)));
+        return;
+      }
       case "planLine": {
         const p = this.plan(a.plan);
         const old = need(p.lines.find((l) => l.id === a.line?.id), "This line isn't in the plan anymore.");

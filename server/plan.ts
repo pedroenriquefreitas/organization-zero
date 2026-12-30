@@ -25,7 +25,7 @@ export const planSchema = {
     questions: { type: "array", items: { type: "object", additionalProperties: false, required: ["ask", "assume"], properties: {
       ask: { ...text, description: "One short question that they can answer from memory in a few words." },
       assume: { ...text, description: "What the team takes as true if they don't answer, in a few words." },
-    } }, description: "At most three things that only the person knows, and that would change what the result says, costs or recommends if you guessed wrong. Think of somebody who does this for a living: what would they ask before they start? For example where people are, what is there already, what was tried, who decides, or how much time there is. The one that changes most comes first. Never what they already said, what the team can look up, or what they'd like the result to look like. Empty if nothing would really change it." },
+    } }, description: "At most three things that only the person knows, and that would change what the result says, costs or recommends if you guessed wrong. Think of somebody who does this for a living: what would they ask before they start? If doing it costs the person money and they didn't name a limit, ask how much they can spend in all. Ask about anything the result stands on that may be missing without them noticing, such as a document, a permission, a skill or a tool that has to be there first. Other examples are where people are, what was tried, who decides, or how much time there is. The one that changes most comes first. Never what they already said, what the team can look up, or what they'd like the result to look like. Empty if nothing would really change it." },
     reply: { ...text, description: "Your message in the conversation below the plan, in one to three short sentences: the answer to what the person just said. With a first plan, only what you left out or aren't sure about, and no questions, because those stand above. Empty if there is nothing to say. Never repeat the summary. If you can't plan without knowing something, ask it here and leave the lines empty." },
     summary: { ...text, description: "The first thing the person reads, and often the only one, so they can say yes from it alone. Tell them how the plan will work, like one short post of at most 280 characters, in your own voice: who starts with what, who builds on it, and what the person has in the end. Plain words, names of people, no list, no greeting." },
   },
@@ -70,7 +70,7 @@ export function planPrompt(c: Company, plan: Plan, now = new Date()) {
     `There is no calendar to fill. After the yes, everything that needs nothing else starts at the same time, and each other line starts the moment what it needs is done, so the whole plan takes hours and not days. The only order is "after": name every line whose result is needed. Give a date only if the person asked for one.`,
     `Work backwards from the person. What will they do with the result: decide something, use or publish something, understand something, or keep an eye on something? Write that in "aim". Then write "good": the tests that the result must pass. Someone who knows the subject should call a result that passes them useful, and a quick answer from a single AI should fail at least two. A good test is about the substance of this goal: a question that must be answered, things that must be compared and on which measure, evidence it must stand on, a doubt that must be settled. "Clear", "complete" and "has sources" are not tests. One test is about what really decides the matter, even if the person didn't mention it. One is about what people usually forget. One is about using it: what the person holds in the end, so that they can do the next thing at once, without looking up, working out or writing anything that this team could have done for them. Name what that is for this goal. Keep to the subject the person named, in their words, and don't widen it. Only ask for what this team can find out or make.`,
     `Then choose the way of working that fits this goal. They are quite different:
-- To choose something or find ideas: start with many more candidates than needed, found in different ways: the obvious ones, because the person will ask about them, and those that few people think of. Compare them on the same measures. Drop most of them, and say why.
+- To choose something or find ideas: start with many more candidates than needed, found in different ways: the obvious ones, because the person will ask about them, and those that few people think of. Compare them on the same measures. Drop most of them, and say why. If the person already has some that work, what those have in common is the best place to look for more, and not only a list to leave out.
 - To find out why or whether something is so: write down the few explanations that could be true, and look for the facts that tell them apart.
 - To make something people read or use: find out who it is for, what they care about now and what they have seen too often. Then one strong idea, and only then the thing itself. Facts serve the idea. If it helps, let two people try different ideas, and one choose. Be careful with facts and brave with ideas: one test is that the person would tell somebody about the idea, and that it wouldn't fit any other company just as well. Choose something this team can finish with what it knows or can find: if the thing would stand on details only the person has, choose another thing, and not one with gaps in it. But if a single detail would make the idea much stronger, such as a time or a price, propose a concrete one that the person only has to confirm, and don't build an idea around the hole.
 - To reach something, such as more customers: find what holds it back now, what worked for others in the same situation and why, and what this company can really do. Look for something new to offer, to promise or to do differently, and not only for a new way to announce what is already there. The first step is something the person can do this week, even if the full thing has to wait. The result is a few steps in order, with how to notice if they work.
@@ -87,6 +87,29 @@ Many goals are a mix, and a small goal needs only one or two lines. Never make a
     ...(plan.talk.length ? [`What you two said:\n${plan.talk.slice(-12).map((t) => `${t.by === "you" ? "Person" : "You"}: ${t.text}`).join("\n")}\n\nAnswer the last thing the person said, and give the complete plan again. Change only what follows from it. If they only asked something, leave the lines as they are.`] : []),
   ].join("\n\n");
   return { system, prompt, ai, secret };
+}
+
+/** The person answers right before their yes, when the briefs are already written. So whoever leads puts the answers where they change something. People, order and price stay as approved. */
+export const fitSchema = {
+  type: "object", additionalProperties: false, required: ["briefs"], properties: {
+    briefs: { type: "array", items: { type: "object", additionalProperties: false, required: ["id", "brief"], properties: { id: { ...text, description: "The id of the line." }, brief: { ...text, description: "The complete new brief, which replaces the old one." } } }, description: "Only the lines whose work changes." },
+  },
+};
+/** What a line may be told anew: not what the person wrote themselves, and not a routine, which does its job the way it is written. */
+export const canFit = (l: PlanLine) => !l.repeats && !l.edited;
+export function fitPrompt(c: Company, plan: Plan) {
+  const { system, ai, secret } = planPrompt(c, plan);
+  return { system, ai, secret, prompt: [
+    `The person said yes to your plan and answered your questions. The briefs were written before you knew the answers.`,
+    `What the person wants:\n${plan.goal}\n\n${purpose(plan)}`,
+    `The lines:\n${JSON.stringify(linesOf(plan).filter(canFit).map((l) => ({ id: l.id, title: l.title, who: c.employees.find((e) => e.id === l.employee)?.name, after: needs(l), brief: l.brief })))}`,
+    `Go through everything they said, one thing at a time. What does it change in what somebody has to look for, compare, work out or make? Write that into the brief of whoever does it, as part of the question and not as a remark at the end:
+- A limit is something to keep. Say who works out the total against it, and that a result over it doesn't count.
+- An example of what works for them is a pattern to look for more of, and not only something to leave out.
+- A need of a single person has to be met by whatever gets chosen.
+- If it shows that something is missing which the result stands on, the line that comes closest takes care of it too.`,
+    `Keep the rest of each brief, and leave out the lines where nothing changes. The lines, the people, the order and the amount of work stay as the person approved them. Where they didn't answer, what you assumed still counts.`,
+  ].join("\n\n") };
 }
 
 /** Nobody can plan for what the team will find. So before the last line starts, the leader looks at what came in, and can add what is missing. */

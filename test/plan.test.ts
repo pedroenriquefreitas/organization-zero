@@ -10,7 +10,7 @@ import { lineState, planMinutes, progress, teamBehind } from "../shared/plan.ts"
 import { chartOf, fillGaps, gapsIn, numberIn, unfounded, withTables } from "../shared/report.ts";
 import { AgentError, answerSchema, factsSchema, lastLookSchema, promptFor, type Ask } from "../server/agent.ts";
 import { Office } from "../server/office.ts";
-import { cleanLines, gapsSchema, planPrompt, planSchema } from "../server/plan.ts";
+import { cleanLines, fitSchema, gapsSchema, planPrompt, planSchema } from "../server/plan.ts";
 import { Folder } from "../server/folder.ts";
 
 const day = (n = 0) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
@@ -410,4 +410,34 @@ test("gaps that only the person can fill are found, and filled in everywhere at 
   o.do({ type: "fill", run: run().id, values: { "your phone": " 555\n12 ", "the date": "", other: "x" } });
   assert.match(run().result!, /Call 555 12 or \[the date\]\. Again 555 12\./);
   assert.throws(() => o.do({ type: "fill", run: run().id, values: {} }), /at least one/);
+});
+
+test("what the person answers right before the yes goes into the briefs, and nothing else changes", async (t) => {
+  const { o, plan, jobs } = office(t, () => ({ questions: [{ ask: "Budget?", assume: "None" }], lines: [line("1"), line("2"), line("3", { employee: "bia", job: "write-post", after: ["1", "2"] })] }));
+  const brain = (o as any).brain, fits: Ask[] = [];
+  let fail = false;
+  (o as any).brain = async (ask: Ask) => {
+    if (ask.schema !== fitSchema) return brain(ask);
+    fits.push(ask);
+    if (fail) throw new AgentError("No", 0.01);
+    return { value: { briefs: [{ id: "1", brief: "Stay below 100" }, { id: "2", brief: "Not mine" }, { id: "9", brief: "x" }] }, costUsd: 0.04 };
+  };
+  o.do({ type: "plan", goal: "Trip" }); await o.quiet();
+  o.do({ type: "planLine", plan: plan().id, line: { ...plan().lines[1], brief: "My own words" } });
+  o.do({ type: "planApprove", plan: plan().id, answers: ["100"] });
+  assert.deepEqual([plan().status, plan().yes, jobs.length], ["working", true, 0]);
+  await o.quiet();
+  assert.match(fits[0].prompt, /Budget\? 100[\s\S]*"id":"1"/);
+  assert.doesNotMatch(fits[0].prompt, /My own words/);
+  assert.deepEqual([plan().status, plan().yes, plan().lines.map((l) => l.brief)], ["approved", undefined, ["Stay below 100", "My own words", "Brief 3"]]);
+  assert.match(jobs[0].prompt, /Stay below 100/);
+  assert.ok(plan().costs.some((x) => x.usd === 0.04));
+  // Without an answer there is nothing to fit, and if it fails, the work starts anyway.
+  o.do({ type: "plan", goal: "Two" }); await o.quiet();
+  o.do({ type: "planApprove", plan: plan().id, answers: [""] }); await o.quiet();
+  assert.deepEqual([fits.length, plan().status], [1, "approved"]);
+  fail = true;
+  o.do({ type: "plan", goal: "Three" }); await o.quiet();
+  o.do({ type: "planApprove", plan: plan().id, extra: "Quiet place" }); await o.quiet();
+  assert.deepEqual([fits.length, plan().status, plan().lines[0].brief], [2, "approved", "Brief 1"]);
 });

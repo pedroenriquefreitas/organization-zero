@@ -17,6 +17,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     await wait(800);
     return { costUsd: 0, value: { title: titleFrom(prompt.split("\n\n")[1]), needs: "" } };
   }
+  if (prompt.startsWith("The person said yes to your plan")) { await wait(3000); return { costUsd: 0, value: { briefs: [] } }; }
   if (prompt.startsWith("You planned this work")) {
     await wait(3500);
     const [, who, job] = [...prompt.matchAll(/^- .*? \(([\w-]+)\)(?:, can't use the internet)?, job ([\w-]+):/gm)].at(-1) ?? [];
