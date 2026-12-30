@@ -106,6 +106,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
         {plan.summary && lines.length > 0 && <p className="tweet">{plan.summary}</p>}
         <p className="asked" title={plan.goal}>{plan.goal === ANY_GOAL ? `You left the choice to ${name}` : `You asked for: ${plan.goal}`}</p>
         {going && <div className="wait"><p><b>{rest > 0 ? `Ready in about ${around(rest)}.` : "It takes a little longer than usual."}</b> You can do something else meanwhile. Only keep the app open and your computer awake.</p><TellMe /></div>}
+        {approved && <Asks plan={plan} />}
         {results.map(({ l, s }) => <div key={l.id} className="first"><span><b>{s.is !== "asks" ? s.run!.unread ? "Your result is ready." : "Your result." : s.run!.waiting?.kind === "question" ? `${nameOf(c, s.run!.employee)} has a question.` : "Your result is ready for your yes."}</b> {s.run!.title}</span><button className="btn main" onClick={() => open(`inbox/${s.run!.id}`)}>{s.run!.waiting?.kind === "question" ? "Answer" : "Read it"}</button></div>)}
         {plan.error && <p className="banner" role="alert">{plan.error} {ready && <button className="link" onClick={() => act({ type: "planAgain", plan: plan.id })}>Try again</button>}</p>}
         {ready && lines.length > 0 && <section className="asks3" aria-label="Questions"><h3>What only you know</h3><p className="soft">Your answers make the result fit you better. You can also leave them empty.</p>
@@ -121,7 +122,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
         {ready && <>
           <div className="decide">{lines.length > 0 && <button className="btn main big" disabled={left || busy} onClick={() => act({ type: "planApprove", plan: plan.id, answers: given, extra })}>Approve the plan</button>}
             <button className="btn quiet" disabled={busy} onClick={() => act({ type: "planDrop", plan: plan.id })}>Drop it</button>
-            {lines.length > 0 && <p>{free ? "It uses your ChatGPT plan" : <>About {cost.once > 0 && usd(cost.once)}{cost.once > 0 && cost.weekly > 0 && ", and then about "}{cost.weekly > 0 && `${usd(cost.weekly)} a week for what repeats`}</>}{minutes > 0 && `, and ready in about ${around(minutes)}`}.{lost > 0 && ` It replaces the current plan, so ${lost === 1 ? "one thing there that hasn’t started won’t start" : `${lost} things there that haven’t started won’t start`}.`}{ready && !!plan.good?.length && lines.some((l) => closes(plan, l) && needs(l).length > 1) && ` Before the last part, ${name} checks if something is missing, and can add up to two pieces of work.`}{left && " Someone in it left the team, so change that part first."}</p>}</div>
+            {lines.length > 0 && <p>{free ? "It uses your ChatGPT plan" : <>About {cost.once > 0 && usd(cost.once)}{cost.once > 0 && cost.weekly > 0 && ", and then about "}{cost.weekly > 0 && `${usd(cost.weekly)} a week for what repeats`}</>}{minutes > 0 && `, and ready in about ${around(minutes)}`}.{lost > 0 && ` It replaces the current plan, so ${lost === 1 ? "one thing there that hasn’t started won’t start" : `${lost} things there that haven’t started won’t start`}.`}{ready && !!plan.good?.length && lines.some((l) => closes(plan, l)) && ` Before the last part, ${name} checks if something is missing, may ask you a question, and can add up to two pieces of work.`}{left && " Someone in it left the team, so change that part first."}</p>}</div>
           <Talk plan={plan} busy={busy} answers={given} extra={extra} />
         </>}
         {approved && (asks.length > 0 || plan.extra) && <details className="older"><summary>What you told {name}</summary><ul>{asks.map((q) => <li key={q.ask}>{q.ask} <b>{q.answer || `You didn’t say. Assumed: ${q.assume}`}</b></li>)}{plan.extra && <li><b>{plan.extra}</b></li>}</ul></details>}
@@ -129,6 +130,25 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
         {approved && !plan.endedAt && p.left > 0 && <button className="link end" onClick={() => act({ type: "planEnd", plan: plan.id })}>End this plan, so the rest won’t start</button>}
       </>}
     </div>
+  );
+}
+
+/** The results made something important that only the person knows. The work goes on by itself if they are away. */
+export function Asks({ plan }: { plan: Plan }) {
+  const { c, act } = useOffice();
+  const gaps = linesOf(plan).find((l) => l.gaps?.asks && !l.run)?.gaps;
+  const [said, setSaid] = useState<string[]>([]);
+  const [sending, setSending] = useState(false);
+  if (!gaps || plan.status !== "approved" || plan.endedAt) return null;
+  const asks = gaps.asks!, name = nameOf(c, plan.by);
+  const send = async (answers: string[]) => { setSending(true); await act({ type: "planAnswer", plan: plan.id, answers }); setSending(false); };
+  return (
+    <form className="asks3" aria-label="Questions before the last part" onSubmit={(e) => { e.preventDefault(); send(asks.map((_, i) => said[i] ?? "")); }}>
+      <h3>{name} has {asks.length === 1 ? "a question" : `${asks.length} questions`} before the last part</h3>
+      <p className="soft">The results are in, and only you know this. Without an answer, it goes on at {clock(c.timezone, new Date(gaps.until!)).time} with what’s assumed.</p>
+      {asks.map((q, i) => <Field key={q.ask} label={q.ask}><Write rows={1} disabled={sending} value={said[i] ?? ""} placeholder={`If you don’t say: ${q.assume}`} onText={(t) => setSaid(asks.map((_, n) => (n === i ? t : said[n] ?? "")))} /></Field>)}
+      <div className="row"><button className="btn main" disabled={sending || !said.some((s) => s?.trim())}>Send the answers</button><button type="button" className="btn" disabled={sending} onClick={() => send([])}>Go on without me</button></div>
+    </form>
   );
 }
 
@@ -160,7 +180,7 @@ function Lines({ plan, lines, free }: { plan: Plan; lines: PlanLine[]; /** The p
             <span role="cell" className="when"><b className={l.repeats ? "again" : ""}>{start}</b>{more && <small>{more}</small>}</span>
             <span role="cell" className="how">{s ? s.run ? <button className={`state ${s.is}`} onClick={() => open(s.is === "asks" ? `inbox/${s.run!.id}` : `work/${s.run!.id}`)}>{s.is === "done" && <Icon name="check" size={15} />}{STATE[s.is]}</button>
                 : s.is === "routine" ? <button className="state" onClick={() => open("routines")}>Repeats</button>
-                  : <span className={`state ${s.is}`}>{s.is === "later" && l.gaps?.open ? `${nameOf(c, plan.by)} checks the results` : s.is === "later" ? (s.after ? `Waits for ${nameOf(c, s.after.employee)}` : "Not yet") : STATE[s.is]}</span>
+                  : <span className={`state ${s.is}`}>{s.is === "later" && l.gaps?.open ? `${nameOf(c, plan.by)} checks the results` : s.is === "later" && l.gaps?.asks ? "Waits for your answer" : s.is === "later" ? (s.after ? `Waits for ${nameOf(c, s.after.employee)}` : "Not yet") : STATE[s.is]}</span>
               : <span title={cost.guess ? "A guess, because nobody did this before" : "What it cost the last times"}>{onPlan && aiFor(c, l.employee, { closes: closes(plan, l) }) === "chatgpt" ? "On your plan" : usd(cost.usd)}{l.repeats && l.days.length > 1 ? <small>{l.days.length} times a week</small> : null}</span>}
               {s?.is === "blocked" && <small>“{s.after!.title}” didn’t work out</small>}</span>
             <span role="cell" className="tools">{!approved && <><button className="icon plain" disabled={!free} title="Change" aria-label={`Change “${l.title}”`} onClick={() => setEdit(l)}><Icon name="pencil" size={16} /></button><button className="icon plain" disabled={!free} title="Remove" aria-label={`Remove “${l.title}”`} onClick={() => act({ type: "planRemove", plan: plan.id, line: l.id })}><Icon name="trash" size={16} /></button></>}

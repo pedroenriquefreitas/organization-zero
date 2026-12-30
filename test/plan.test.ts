@@ -441,3 +441,23 @@ test("what the person answers right before the yes goes into the briefs, and not
   o.do({ type: "planApprove", plan: plan().id, extra: "Quiet place" }); await o.quiet();
   assert.deepEqual([fits.length, plan().status, plan().lines[0].brief], [2, "approved", "Brief 1"]);
 });
+
+test("when the results made something important, the last part waits a while for the person's answer", async (t) => {
+  const { o, plan, jobs, asked } = withGaps(t, () => ({ note: "Tickets matter", ask: [{ ask: "How many tickets?", assume: "Two" }, { ask: "By car?", assume: "No" }] }));
+  const run = async () => { o.do({ type: "plan", goal: "Match" }); await o.quiet(); o.do({ type: "planApprove", plan: plan().id }); await o.quiet(); };
+  await run();
+  assert.deepEqual([jobs.length, asked.length, inbox(o.company()).map((i) => i.line?.id)], [2, 1, ["3"]]);
+  o.tick(); await o.quiet();
+  assert.equal(jobs.length, 2, "it waits");
+  o.do({ type: "planAnswer", plan: plan().id, answers: ["Four", ""] }); await o.quiet();
+  assert.equal(jobs.length, 3);
+  assert.match(jobs[2].prompt, /How many tickets\? Four[\s\S]*By car\? No/);
+  assert.equal(inbox(o.company()).some((i) => i.line), false);
+  assert.throws(() => o.do({ type: "planAnswer", plan: plan().id, answers: ["x"] }), /already started/);
+  // Nobody there: it goes on with what is assumed.
+  await run();
+  o.tick(new Date(Date.now() + 11 * 60_000)); await o.quiet();
+  assert.equal(jobs.length, 6);
+  assert.match(jobs[5].prompt, /assumed[\s\S]*How many tickets\? Two/);
+  assert.equal(plan().lines[2].gaps!.asks, undefined);
+});

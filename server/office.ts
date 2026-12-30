@@ -274,7 +274,7 @@ export class Office {
     const c = this.company(), plan = this.plan(planId, "approved"), line = linesOf(plan).find((l) => l.id === lineId)!;
     const { got, found } = this.foundFor(c, plan, line);
     // What was read in a private tool never becomes a question for someone who searches the web, so there the plan stays as it is.
-    if (!plan.good?.length || line.gaps || line.problem || got.length < 2 || !closes(plan, line) || got.some((x) => isPrivate(x.run!)) || spentToday(c) + PLAN_COST > c.dailyLimitUsd) return false;
+    if (!plan.good?.length || line.gaps || line.problem || got.length < 1 || !closes(plan, line) || got.some((x) => isPrivate(x.run!)) || spentToday(c) + PLAN_COST > c.dailyLimitUsd) return false;
     const key = `${planId}/${lineId}`, stop = new AbortController(), at = now();
     this.busy.set(key, stop);
     this.savePlan({ ...plan, lines: plan.lines.map((l) => (l.id === lineId ? { ...l, gaps: { at, open: true } } : l)) });
@@ -294,7 +294,8 @@ export class Office {
         const first = Math.max(0, ...plan.lines.map((l) => Number(l.id) || 0)) + 1;
         const asked = (Array.isArray(value.lines) ? value.lines : []).slice(0, MORE).map((l: any, i: number) => ({ title: l?.title, employee: l?.employee, job: own(l)?.id, brief: l?.brief, why: l?.why, id: `${first + i}`, repeats: false }));
         const more = cleanLines(c, plan.by, asked).filter((l) => l.job && mayPass(c, l, line)).slice(0, this.roomForMore(costUsd));
-        end({ at, text: str(value.say, 300), note: str(value.note, 2000) }, costUsd, more);
+        const asks = (Array.isArray(value.ask) ? value.ask : []).map((q: any) => ({ ask: str(q?.ask, 300), assume: str(q?.assume, 300) })).filter((q: { ask: string }) => q.ask).slice(0, 3);
+        end({ at, text: str(value.say, 300), note: str(value.note, 2000), ...(asks.length ? { asks, until: new Date(Date.now() + this.patience).toISOString() } : {}) }, costUsd, more);
       } catch (e) {
         // The last part can do without this look, so it starts anyway. Not after a stop: then the person starts it.
         if (stop.signal.aborted) return;
@@ -305,12 +306,22 @@ export class Office {
     this.jobsDone.push(look().finally(() => { this.busy.delete(key); this.spent.delete(key); this.tick(); }).catch((e) => console.error(e instanceof Error ? e.message : e)));
     return true;
   }
+  /** How long the last part waits for an answer. Whoever went away still finds a finished result. */
+  patience = 10 * 60_000;
+  /** The questions before the last part are over: with answers, or with what is assumed. */
+  private settle(plan: Plan, line: PlanLine, answers: unknown) {
+    const { asks = [], until: _, ...gaps } = line.gaps!;
+    const said = asks.map((q, i) => { const answer = str(Array.isArray(answers) ? answers[i] : "", 1000); return { ...q, ...(answer ? { answer } : {}) }; });
+    this.savePlan({ ...plan, questions: [...(plan.questions ?? []), ...said], lines: plan.lines.map((l) => (l.id === line.id ? { ...l, gaps } : l)) });
+  }
   /** How many pieces of research still fit into today's money, once the last part and its check have theirs. */
   private roomForMore(spent: number) {
     const c = this.company();
     return Math.max(0, Math.floor((c.dailyLimitUsd - spentToday(c) - spent - FINAL_USUAL) / 0.3));
   }
   private startLine(planId: string, lineId: string) {
+    const asking = this.plan(planId, "approved").lines.find((l) => l.id === lineId);
+    if (asking?.gaps?.asks) this.settle(this.plan(planId, "approved"), asking, []);
     const c = this.company();
     const plan = this.plan(planId, "approved");
     const line = need(linesOf(plan).find((l) => l.id === lineId && !l.repeats), "This line isn't in the plan anymore.");
@@ -889,6 +900,11 @@ export class Office {
         if (said(p) === said(next) || !linesOf(next).some(canFit) || spentToday(c) + PLAN_COST > c.dailyLimitUsd) return this.approvePlan(next);
         this.jobsDone.push(this.fitPlan(next).catch((e) => console.error(e instanceof Error ? e.message : e)));
         return;
+      }
+      case "planAnswer": {
+        const p = this.plan(a.plan, "approved"), line = need(p.lines.find((l) => l.gaps?.asks), "The last part already started. You can still ask for a change to the result.");
+        this.settle(p, line, a.answers);
+        return this.tick();
       }
       case "planLine": {
         const p = this.plan(a.plan);

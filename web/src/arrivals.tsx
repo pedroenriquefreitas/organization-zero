@@ -20,6 +20,15 @@ export function useArrivals(c: Company, open: (view: string) => void): Run[] {
     }
     if (came.length && came.length < 4) setFresh((old) => [...came, ...old.filter((r) => !came.some((x) => x.id === r.id))].slice(0, 3));
   }, [c]);
+  // A question before the last part waits only a few minutes, so whoever looks elsewhere hears of it.
+  const asked = useRef<string>(undefined), asking = inbox(c).find((i) => i.line), ask = asking ? `${asking.id} ${asking.at}` : "";
+  useEffect(() => {
+    const first = asked.current === undefined;
+    asked.current = ask;
+    if (first || !ask || !document.hidden || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const note = new Notification(`${nameOf(c, asking!.plan!.by)} has a question before the last part`, { body: asking!.line!.gaps!.asks![0].ask, tag: ask });
+    note.onclick = () => { focus(); open(`inbox/${asking!.id}`); note.close(); };
+  }, [ask]);
   useEffect(() => { if (!fresh.length) return; const t = setTimeout(() => setFresh([]), 9000); return () => clearTimeout(t); }, [fresh]);
   // Whatever was opened or answered in the meantime goes away at once.
   return fresh.flatMap((r) => landed(c).find((x) => x.id === r.id) ?? []);

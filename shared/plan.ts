@@ -94,7 +94,7 @@ export function teamBehind(c: Company, run: Run): Helper[] {
 }
 /** What happens once starts as soon as the work it builds on is there. Only a line with a certain day also waits for that. */
 export const isDue = (c: Company, plan: Plan, line: PlanLine, now: Date) => {
-  if (line.repeats || line.gaps?.open) return false;
+  if (line.repeats || line.gaps?.open || (line.gaps?.asks && now.toISOString() < (line.gaps.until ?? ""))) return false;
   const s = lineState(c, plan, line);
   return s.is === "later" && !s.after && (!line.day || moment(c.timezone, line.day, line.time) <= now);
 };

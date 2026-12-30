@@ -127,7 +127,8 @@ export type PlanLine = {
   /** The piece of work, once it started. */ run?: string;
   /** Why it couldn't start. */ problem?: string; removed?: boolean;
   /** Before the last line starts, the leader compares what came in with what a good result needs. */
-  gaps?: { at: string; /** Still looking. */ open?: boolean; /** What they said about it. */ text?: string; /** For whoever writes the end. */ note?: string; /** The lines this added. */ added?: string[] };
+  gaps?: { at: string; /** Still looking. */ open?: boolean; /** What they said about it. */ text?: string; /** For whoever writes the end. */ note?: string; /** The lines this added. */ added?: string[];
+    /** What the results made important and only the person knows. The last part waits for it, but not forever. */ asks?: { ask: string; assume: string }[]; until?: string };
 };
 export const needs = (line?: Pick<PlanLine, "after">): string[] => [line?.after ?? []].flat();
 export type Plan = {
@@ -392,9 +393,10 @@ export const overLimit = (c: Company, run: Pick<Run, "maxCostUsd">, now = new Da
 /** Everything that needs the person, oldest first. */
 export function inbox(c: Company) {
   return [
-    ...c.runs.filter((r) => r.status === "waiting").map((run) => ({ at: run.waiting!.at, id: run.id, run, rule: undefined, plan: undefined })),
-    ...c.plans.filter((p) => p.status === "ready").map((plan) => ({ at: plan.talk.at(-1)?.at ?? plan.at, id: `plan-${plan.id}`, plan, run: undefined, rule: undefined })),
-    ...c.rules.filter((r) => r.status === "proposed").map((rule) => ({ at: rule.at, id: `rule-${rule.number}`, rule, run: undefined, plan: undefined })),
+    ...c.runs.filter((r) => r.status === "waiting").map((run) => ({ at: run.waiting!.at, id: run.id, run, rule: undefined, plan: undefined, line: undefined })),
+    ...c.plans.filter((p) => p.status === "approved" && !p.endedAt).flatMap((plan) => plan.lines.filter((l) => l.gaps?.asks && !l.removed && !l.run).map((line) => ({ at: line.gaps!.at, id: `ask-${plan.id}`, plan, line, run: undefined, rule: undefined }))),
+    ...c.plans.filter((p) => p.status === "ready").map((plan) => ({ at: plan.talk.at(-1)?.at ?? plan.at, id: `plan-${plan.id}`, plan, run: undefined, rule: undefined, line: undefined })),
+    ...c.rules.filter((r) => r.status === "proposed").map((rule) => ({ at: rule.at, id: `rule-${rule.number}`, rule, run: undefined, plan: undefined, line: undefined })),
   ].sort((a, b) => a.at.localeCompare(b.at));
 }
 

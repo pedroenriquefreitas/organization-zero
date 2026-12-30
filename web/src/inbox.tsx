@@ -6,7 +6,7 @@ import { RuleEditor } from "./editors.tsx";
 import { Icon, nameOf, team, Text, when, Who } from "./parts.tsx";
 import { before, closes, linesOf, lineState, teamBehind } from "../../shared/plan.ts";
 import { Gaps, Paper, Take, Team } from "./paper.tsx";
-import { PlanView } from "./plan.tsx";
+import { Asks, PlanView } from "./plan.tsx";
 import { Answer, Change, Checked, Facts, waitingFor } from "./run.tsx";
 
 type Handled = { id: string; did: string; what: string; run?: Run };
@@ -36,7 +36,7 @@ export function Inbox({ id }: { id?: string }) {
         {waiting.map((i) => (
           <button key={i.id} aria-current={i.id === shown} onClick={() => go(i.id)}>
             <Who c={c} id={i.run?.employee ?? i.plan?.by ?? i.rule!.by} size={34} />
-            <span><b>{i.run ? headline(i.run) : i.plan ? i.plan.goal : i.rule!.text}</b><small>{i.run ? waitingFor(c, i.run) : i.plan ? `${nameOf(c, i.plan.by)}’s plan needs your yes` : `${nameOf(c, i.rule!.by)} suggests this rule`}</small></span>
+            <span><b>{i.run ? headline(i.run) : i.plan ? i.plan.goal : i.rule!.text}</b><small>{i.run ? waitingFor(c, i.run) : i.line ? `${nameOf(c, i.plan!.by)} has a question before the last part` : i.plan ? `${nameOf(c, i.plan.by)}’s plan needs your yes` : `${nameOf(c, i.rule!.by)} suggests this rule`}</small></span>
           </button>
         ))}
         {!waiting.length && <p className="soft">Nothing waits for your answer.</p>}
@@ -51,6 +51,7 @@ export function Inbox({ id }: { id?: string }) {
       <section>
         {done ? <Done key={done.id} handled={done} left={waiting.filter((i) => i.id !== done.id).length} onNext={next && (() => go(next.id))} />
           : item ? item.run ? <NeedsYou key={item.id} run={item.run} onDone={(did) => setHandled({ id: item.id, did, what: headline(item.run!), run: item.run })} />
+            : item.line ? <><p className="soft">You asked for: {item.plan!.goal}</p><Asks key={item.id} plan={item.plan!} /></>
             : item.plan ? <PlanView key={item.id} plan={item.plan} />
             : <Proposal key={item.id} rule={item.rule!} onDone={(did) => setHandled({ id: item.id, did, what: item.rule!.text })} />
             : report ? <Report key={report.id} run={report} onDone={(did) => setHandled({ id: report.id, did, what: headline(report), run: report })} />

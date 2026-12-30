@@ -115,12 +115,13 @@ export function fitPrompt(c: Company, plan: Plan) {
 /** Nobody can plan for what the team will find. So before the last line starts, the leader looks at what came in, and can add what is missing. */
 export const MORE = 2;
 export const gapsSchema = {
-  type: "object", additionalProperties: false, required: ["tests", "note", "lines", "say"], properties: {
+  type: "object", additionalProperties: false, required: ["tests", "note", "lines", "ask", "say"], properties: {
     tests: { type: "array", items: { type: "object", additionalProperties: false, required: ["test", "passes", "why"], properties: { test: text, passes: { type: "boolean" }, why: { ...text, description: "In one sentence: what in the results is enough, or what exactly is missing." } } }, description: "Each test, judged only by what is in the results now." },
-    note: { ...text, description: "For whoever writes the end, at most 150 words: what the results say together that none says alone, where they disagree and which one is more solid, which first idea turned out wrong, and what stays open. No instructions about form." },
+    note: { ...text, description: "For whoever writes the end, at most 150 words: what the results say together that none says alone, where they disagree and which one is more solid, which first idea turned out wrong, which one set of numbers counts where several people worked out the same thing, which warnings and limits must not get lost, and what stays open. No instructions about form." },
     lines: { type: "array", items: { type: "object", additionalProperties: false, required: ["title", "employee", "job", "brief", "why"], properties: {
       title: { ...text, description: "What it brings, in two to eight words, starting with a verb." }, employee: { ...text, description: "The id of who does it." }, job: { ...text, description: "The id of the job of theirs that comes closest." },
       brief: { ...text, description: "The one question to answer, what would settle it, and every fact from the results they need for it, with its link. They see nothing else of the results." }, why: { ...text, description: "What the end would lack without it, in one short sentence." } } }, description: `Usually empty. At most ${MORE}.` },
+    ask: { type: "array", items: { type: "object", additionalProperties: false, required: ["ask", "assume"], properties: { ask: { ...text, description: "One short question that they can answer from memory in a few words." }, assume: { ...text, description: "What the end takes as true if they don't answer, in a few words." } } }, description: "At most three things that these results made important and only the person knows or decides. Now you know what matters, which you didn't before the start: what a rule, a form, a reader or a sum asks for that nobody here can look up, such as what they already did, what one of their own numbers contains, what they'd rather risk, or how low something may fall. The one that saves them most work on the end comes first. Never what they already said, what the team can find, or something they would first have to look up or ask others. Empty if the end would hardly change." },
     say: { ...text, description: "One short sentence for the person: that nothing is missing, or what you added and why." },
   },
 };
@@ -136,6 +137,7 @@ export function gapsPrompt(c: Company, plan: Plan, line: PlanLine, found: string
     `First be the person for a moment, with the finished result in hand. What would you still have to look up, check or work out before you act on it? Whatever this team can find is missing work, and not a tip for the person.`,
     `Go through the tests. Judge what the results really show, and not what they claim. If the findings point somewhere nobody expected, that matters more than the plan.`,
     `Then decide if a piece of work is missing. Add one only if all of this is true: without it the end would fail an important test or draw a wrong conclusion, someone on the team can really find it, and nobody tried it already. A doubt that could turn the conclusion around, and that one look at an official page would settle, is worth it. A small gap isn't: name it in the note. Each piece costs the person money and time, and this is the only chance to add one.`,
+    `At last, think of somebody who does this for a living and has these results on the desk. Which question would they now call the person about, before they write the end? That goes into "ask".`,
   ].join("\n\n") };
 }
 

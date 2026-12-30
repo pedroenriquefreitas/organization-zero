@@ -21,7 +21,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
   if (prompt.startsWith("You planned this work")) {
     await wait(3500);
     const [, who, job] = [...prompt.matchAll(/^- .*? \(([\w-]+)\)(?:, can't use the internet)?, job ([\w-]+):/gm)].at(-1) ?? [];
-    return { costUsd: 0, value: { tests: [], note: "Practice note: both results point to the first week.", say: "Practice: nobody asked the customers who stayed, so I added that.",
+    return { costUsd: 0, value: { tests: [], note: "Practice note: both results point to the first week.", say: "Practice: nobody asked the customers who stayed, so I added that.", ask: [{ ask: "How many customers left last month? (Practice question)", assume: "About ten." }],
       lines: who ? [{ title: "Ask the customers who stayed", employee: who, job, brief: "Practice brief: find out what the customers who stayed did in their first week.", why: "Practice reason: without them, nobody knows if the first week really makes the difference." }] : [] } };
   }
   if (system.startsWith("You plan the work")) {

@@ -43,7 +43,7 @@ export function logOf(c: Company, max = 200): Line[] {
     const say = (at: string, who: string, text: string, tone?: Line["tone"]) => lines.push({ at, who, text: brief(text), tone, open: "board" });
     say(p.at, "you", `Asked ${name(p.by)} for a plan: ${p.goal}`, "you");
     for (const t of p.talk) say(t.at, t.by === "you" ? "you" : p.by, t.by === "you" ? `About the plan: ${t.text}` : p.status === "ready" && t === p.talk.at(-1) && p.lines.length ? "The plan needs your yes" : `About the plan: ${t.text}`, "you");
-    for (const l of p.lines) if (l.gaps) { say(l.gaps.at, p.by, "Looks at what came in before the last part starts"); if (l.gaps.text) say(l.gaps.at, p.by, l.gaps.text, l.gaps.added ? "you" : "good"); }
+    for (const l of p.lines) if (l.gaps) { say(l.gaps.at, p.by, "Looks at what came in before the last part starts"); if (l.gaps.asks) say(l.gaps.at, p.by, `Asks you: ${l.gaps.asks.map((q) => q.ask).join(" ")}`, "you"); if (l.gaps.text) say(l.gaps.at, p.by, l.gaps.text, l.gaps.added ? "you" : "good"); }
     if (p.approvedAt) say(p.approvedAt, "you", "Said yes to the plan", "good");
   }
   for (const p of c.posts) lines.push({ at: p.at, who: p.by, text: brief(`Told everyone: ${p.text}`), open: `forum/${p.id}` });
