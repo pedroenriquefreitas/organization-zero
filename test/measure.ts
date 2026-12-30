@@ -3,7 +3,7 @@
 // and the settings the app proposes, and approve the plan. One strong AI answers the same alone.
 // Then an AI from another maker reads both without knowing which is which, each alone and side by side, and checks facts on the web.
 // It costs money: up to US$3 per team, US$1.50 per single AI, and about US$0.30 for judging (OPENROUTER_API_KEY).
-// Run it with: npx tsx test/measure.ts <folder for the results> [people, with commas, or "fresh"] [team,alone,judge]
+// Run it with: npx tsx test/measure.ts <folder for the results> [people, with commas, or "fresh" or "wide"] [team,alone,judge] [an earlier folder, to compare with]
 // What is already in the folder isn't done again, so a stopped run can go on.
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -85,7 +85,100 @@ const FRESH: typeof PRACTICE = {
     knows: "We have three sizes, 36 to 38, 39 to 42 and 43 to 46, and the product page only shows those numbers. Most returns are the middle size, and most of them say too tight. Returns are free and cost us about 70 kroner each. The website runs on Shopify, and I can change texts and pictures myself. A pair costs 249 kroner.",
   },
 };
-const PEOPLE = { ...PRACTICE, ...FRESH };
+/** Eighteen more, for a score that isn't luck: big and small, private and business. Nobody reads their results to find fixes. */
+const WIDE: typeof PRACTICE = {
+  menu: {
+    name: "Tasca Amélia", about: "Tasca Amélia is a small restaurant in Porto, Portugal, with 34 seats. My husband cooks, and I do everything else.",
+    asks: "Write our menu for tourists in English, from the Portuguese one, so that people know what they'll get and order more of what earns us money.",
+    knows: "The dishes are bacalhau à Brás €14, polvo à lagareiro €19, francesinha €13, arroz de pato €15, caldo verde €4, bifanas €6, pastéis de nata €2 and arroz doce €4. The duck rice and the caldo verde earn us most. The francesinha has beef, ham, sausage and beer sauce. We have no separate kitchen for allergies. Most tourists come from the UK and the United States.",
+  },
+  landlord: {
+    name: "Sofia Brandt", about: "I rent a flat with two rooms in Hamburg, Germany, and have lived there since 2019.",
+    asks: "My landlord wants to raise the rent from €980 to €1,130 cold from March. Tell me if they may do that, and write my answer.",
+    knows: "The letter came on 11 December and only says that rents in the area went up. The flat has 62 square metres, was built in 1964 and is in Barmbek-Süd. The last increase was in April 2024, from €920. The kitchen is mine. I want to stay and keep things friendly.",
+  },
+  inventory: {
+    name: "Nkosi Hardware", about: "Nkosi Hardware is a tool and paint shop in Durban, South Africa, with six people. I own it.",
+    asks: "We lose track of stock, and customers leave because something is missing. Give us a simple way to count and order that starts next week.",
+    knows: "We have about 1,900 products and one computer with Excel. Deliveries come on Tuesdays and Fridays. About 150 products make most of the sales, mainly paint, screws and drill bits. Two of the six people are good with a computer. We can spend R5,000. Suppliers deliver in 3 to 10 days.",
+  },
+  speech: {
+    name: "Marta Oliveira", about: "I lead a team of 14 nurses in a hospital in Curitiba, Brazil.",
+    asks: "Dona Lúcia retires after 31 years on our ward. Write me a speech of three minutes for the farewell on Friday.",
+    knows: "She started in 1995 as a cleaner and studied nursing at night. She sings while she makes the beds. In the pandemic she slept in the hospital for nine days. She taught nearly all of us how to find a vein. She hates being the centre of attention and is going to live near her granddaughter in Florianópolis. Her family will be there.",
+  },
+  pension: {
+    name: "Tom Hargreaves", about: "I'm 41, work for myself as an electrician in Leeds, UK, and have no private pension.",
+    asks: "I can put away about £400 a month. What are my options for retirement, and what should I do first?",
+    knows: "I earn about £46,000 profit a year as a sole trader and pay all my National Insurance. I have £9,000 in savings and £3,200 on a credit card at 24%. I'm married, and my wife has a pension from the council. We have a mortgage until I'm 63. I don't want to follow markets.",
+  },
+  podcast: {
+    name: "Second Shift", about: "Second Shift is a podcast about people who changed jobs after 40. Two of us make it in Dublin, Ireland, next to our work.",
+    asks: "We have 1,100 listeners per episode and want our first sponsor. Find ten companies that fit, and write what we send them.",
+    knows: "We've made 38 episodes, one every two weeks. Two thirds of the listeners are in Ireland and most of the rest in the UK, mostly between 38 and 55. 61% hear an episode to the end. We would take €250 per episode. No betting, no loans. We've never written to a company before.",
+  },
+  heatpump: {
+    name: "The Kowalczyks", about: "We're a family of four in a house from 1978 near Kraków, Poland, with a coal boiler.",
+    asks: "Should we change to a heat pump next year? Tell us what it would cost us, which public money we could get, and what to do in which order.",
+    knows: "The house has 140 square metres. The walls got 12 cm of insulation in 2016, the roof none. We burn about 4 tonnes of coal a year. The radiators are old steel ones. We earn about 11,000 złoty a month together, after tax, and have 45,000 złoty saved. There is no gas in our street.",
+  },
+  workshop: {
+    name: "Bluebird Consulting", about: "I train managers on my own, in Rotterdam, the Netherlands.",
+    asks: "A client wants a half-day workshop on giving feedback for 16 team leaders. Make the whole thing, so that I can run it in January.",
+    knows: "It's a logistics company, and most of them became leaders from the warehouse in the last two years. It's on 21 January from 13:00 to 17:00, in English, in one room with chairs and two flipcharts. Their manager says they avoid hard talks and then get angry. Slides aren't wanted. I've done many workshops, but never on this.",
+  },
+  complaint: {
+    name: "Hotel Miralago", about: "Hotel Miralago has 22 rooms at Lake Garda, Italy. I run the front desk.",
+    asks: "A guest gave us one star and says the room was dirty and nobody cared. Write the public answer and a private message to them.",
+    knows: "They stayed two nights in October, in room 14. There were hairs in the shower, which is true. They told us on the first evening, and we sent somebody only the next morning, because the cleaner had gone home. We offered nothing. Since November somebody checks every room before arrival. They paid €264. Our rating is 8.7.",
+  },
+  supplier: {
+    name: "Kinfolk Bags", about: "Kinfolk Bags sells canvas bags from Melbourne, Australia. Two people, about 700 bags a month.",
+    asks: "Our maker in Vietnam raised the price by 18%. Should we stay, bargain or change? Prepare what we need for the call on Thursday.",
+    knows: "We pay US$7.40 a bag now and US$8.73 from February. A bag sells for AU$69. We've worked with them for four years, and the quality is good, with about 1% faults. They say cotton and wages went up. We always pay 50% first. We've got no other maker. We could order 2,500 at once instead of 700.",
+  },
+  school: {
+    name: "Greenfield Primary", about: "Greenfield is a public primary school in Nairobi, Kenya, with 420 children. I'm the deputy head.",
+    asks: "Too many children come late or not at all on Mondays. Find out what works against that in schools like ours, and give us a plan for next term.",
+    knows: "On Mondays about 60 children are absent and 80 late, on other days 25 and 30. Most walk, some more than 4 km. Monday is market day, and many parents sell there. We have 11 teachers and no budget, but a parents' group with 15 active people. School starts at 7:30. Next term starts on 4 January 2027.",
+  },
+  chips: {
+    name: "Baran Family Office", about: "I look after my parents' money in Istanbul, Turkey, as a side task. I studied engineering, not finance.",
+    asks: "Compare the big companies that make the machines for chip factories. Which one depends least on China, and how expensive is each today?",
+    knows: "My parents hold about US$600,000, mostly in funds, and want one company of this kind for at least seven years, with at most US$30,000. We can buy in the United States, Europe and Japan. We got nervous when export rules changed. I can read an annual report, but slowly.",
+  },
+  neighbours: {
+    name: "Elm Row", about: "Elm Row is a street with 38 homes in Portland, Oregon, USA. I'm one of the neighbours.",
+    asks: "Organise our first street party for next summer. I need the plan, the permit, and what to put in the letterboxes.",
+    knows: "A Saturday in August is best. About 90 people live here, a third of them children. Cars could go around through the next street. We have maybe US$400 from donations. One neighbour has a grill, one plays in a band. I'll do it with two others. One older man at number 12 hates noise.",
+  },
+  contract: {
+    name: "Paper Crane Studio", about: "I design logos on my own in Bangalore, India, for small companies in India and Singapore.",
+    asks: "Clients keep asking for more changes without paying. Make me an offer and contract template that stops this, and tell me how to introduce it.",
+    knows: "I charge ₹60,000 for a logo with three proposals, and about five rounds of changes happen. I get 30% first and wait up to 60 days for the rest. Everything is agreed by WhatsApp. I have around 12 clients a year, and half come back. I'm registered for GST. I don't want to scare away the old ones.",
+  },
+  race: {
+    name: "Trailhead Tromsø", about: "We are a club in Tromsø, Norway, that puts on a trail run of 15 km each June.",
+    asks: "Only 140 people came this year, and 250 would pay for itself. Find out why, and make the plan and the first two posts to get there.",
+    knows: "It costs 490 kroner. In 2023 there were 210 people, in 2025 there were 165. Since 2024 there's a bigger race one week earlier in the same region. People like the view and the soup at the end. 70% are from Tromsø. We have 1,800 followers on Facebook, 600 old email addresses and 15,000 kroner. The date is 19 June 2027.",
+  },
+  visa: {
+    name: "Lerato and Jonas", about: "I'm South African, my husband is Danish, and we live in Cape Town with our daughter, who is 3.",
+    asks: "We want to move to Copenhagen in the autumn. Tell us which permit I need, what it costs, how long it takes, and what to do each month until then.",
+    knows: "We've been married since 2021. Jonas has lived outside Denmark since 2017 and has no job there yet. Our daughter has a Danish passport. I'm a pharmacist with a South African degree and speak no Danish. We have about 350,000 Danish kroner saved. We could live with Jonas's parents in Roskilde at first.",
+  },
+  onboard: {
+    name: "Corner Physio", about: "Corner Physio is a practice in Ghent, Belgium, with five physiotherapists and one person at the desk. I own it.",
+    asks: "A new person starts at the desk on 18 January. Make everything for their first two weeks, so that I don't have to explain it all day.",
+    knows: "The person at the desk now, An, leaves on 29 January and can teach until then. We use Google Calendar and a program for bills. About 70 patients come a day, and the phone rings some 40 times. The usual mistakes are double appointments and missing doctor's notes. The new person worked in a shop before. We open from 8 to 18.",
+  },
+  newsletter: {
+    name: "Harvest Box", about: "Harvest Box brings vegetables from 9 farms to 520 homes around Lyon, France, every week.",
+    asks: "Each month about 30 homes cancel. Write three emails that make fewer people leave, and tell me when to send them.",
+    knows: "A box costs €19 a week. Most leave after two to three months, and say they throw away too much or don't know what to cook. People can pause a week, but few know that. The emails go out with Brevo, and I can set them to go by themselves. 45% open our mails. I write in French, but English is fine as a first version.",
+  },
+};
+const PEOPLE = { ...PRACTICE, ...FRESH, ...WIDE };
 
 // "again" takes the companies of an earlier round, from the folder named last, and only makes the end of each plan again. It shows what the last step does, for a third of the money.
 const [out, only = "", parts = "team,alone,judge", earlier = ""] = process.argv.slice(2);
@@ -214,6 +307,14 @@ async function judge(prompt: string, web = false): Promise<any> {
     return JSON.parse(t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1));
   } catch (e) { if (go === 3) throw e; }
 }
+/** How sure a difference is. The same people are compared with themselves, and drawn again and again by chance: 95 of 100 such draws fall into the range. If it has no zero in it, luck is an unlikely reason. */
+function sure(pairs: [number, number][]) {
+  const d = pairs.map(([a, b]) => a - b), mean = (x: number[]) => x.reduce((s, v) => s + v, 0) / x.length;
+  let seed = 7;
+  const chance = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const all = Array.from({ length: 10_000 }, () => mean(d.map(() => d[Math.floor(chance() * d.length)]))).sort((a, b) => a - b);
+  return `${mean(d).toFixed(1)} minutes (${all[250].toFixed(1)} to ${all[9749].toFixed(1)}), less for ${d.filter((x) => x < 0).length} and more for ${d.filter((x) => x > 0).length} of ${d.length} people`;
+}
 /** What the app draws becomes plain text, so that the form doesn't give away who wrote it. */
 const plain = (t: string) => withTables(t).replace(/!\[([^\]]+)\]\(visual:[^)]*\)/g, "[Picture: $1]");
 
@@ -243,12 +344,15 @@ function table(ids: string[]) {
   });
   const views = (who: string) => ids.flatMap((id) => json(join(out, id, "verdict.json"))?.[who].views ?? []), share = (who: string) => { const v = views(who); return `${v.filter((x: any) => x.minutes <= AS_IS).length} of ${v.length}`; };
   const before = ids.map((id) => `${id} ${(json(join(out, id, "verdict.json"))?.draft?.views ?? []).map((v: any) => v.minutes).join(", ") || "?"}`).join("; ");
-  const text = [`Used as it is, or after at most ${AS_IS} minutes: team ${share("team")}, single AI ${share("alone")}.`, "", "| Person | Who | Minutes of work before using it | Better | Facts | Cost | Minutes | Words |", "|---|---|---|---|---|---|---|---|", ...rows, "", `Minutes of the team's text before the last check: ${before}.`].join("\n");
-  write(join(out, "results.md"), `${text}\n`);
-  console.log(text);
+  const text = [`Used as it is, or after at most ${AS_IS} minutes: team ${share("team")}, single AI ${share("alone")}.`, "", "| Person | Who | Minutes of work before using it | Better | Facts | Cost | Minutes | Words |", "|---|---|---|---|---|---|---|---|", ...rows, "", `Minutes of the team's text before the last check: ${before}.`];
+  const mean = (dir: string, id: string, who = "team") => { const v: any[] = json(join(dir, id, "verdict.json"))?.[who].views ?? []; return v.length ? v.reduce((s, x) => s + x.minutes, 0) / v.length : undefined; };
+  const against = (what: string, other: (id: string) => number | undefined) => { const p = ids.map((id) => [mean(out, id), other(id)]).filter((x): x is [number, number] => x[0] !== undefined && x[1] !== undefined); return p.length > 2 ? [`Work left compared with ${what}: ${sure(p)}.`] : []; };
+  text.push("", ...against("the single AI", (id) => mean(out, id, "alone")), ...(earlier ? against(`the team in ${earlier.split("/").at(-1)}`, (id) => mean(earlier, id)) : []));
+  write(join(out, "results.md"), `${text.join("\n")}\n`);
+  console.log(text.join("\n"));
 }
 
-const ids = only === "fresh" ? Object.keys(FRESH) : only ? only.split(",") : Object.keys(PRACTICE);
+const ids = only === "fresh" ? Object.keys(FRESH) : only === "wide" ? Object.keys(WIDE) : only ? only.split(",") : Object.keys(PRACTICE);
 for (const id of ids) if (!PEOPLE[id]) throw new Error(`Nobody here is called ${id}. There are: ${Object.keys(PEOPLE).join(", ")}.`);
 // Two people at a time, so that a computer at home and the AI's limits can keep up.
 const queue = [...ids];
