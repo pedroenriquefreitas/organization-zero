@@ -250,9 +250,12 @@ async function pictures(dir: string) {
 
 /** What the last step wrote, before the coordinator's check changed it. */
 const finals = new Map<string, string>();
+/** The same text after somebody tried it out, and before its facts are checked. */
+const tried = new Map<string, string>();
 const watched: Brain = async (ask) => {
   const r = await agent(ask);
   if (ask.prompt.includes("You make what the person gets.")) finals.set(ask.system.match(/You work at (.+?)\. You are/)![1], str(r.value.work));
+  if (ask.system.startsWith("You check facts at ")) tried.set(ask.system.match(/^You check facts at (.+?) before a person/)![1], ask.prompt.split("<text>\n").at(-1)!.split("\n</text>")[0]);
   return r;
 };
 const str = (x: unknown) => (typeof x === "string" ? x : "");
@@ -286,6 +289,7 @@ async function keep(dir: string, folder: Folder, from: number, setup: number, qu
   const facts = (r?: Run) => (r?.facts?.length ? `\n\nFacts that the app looked up once more at their source, on ${r.finishedAt?.slice(0, 10)}:\n${r.facts.map((f) => `- ${f.is === "open" ? "Nobody could confirm this" : "Confirmed"}: ${f.claim}${f.url ? ` (${f.url})` : ""}${f.is === "open" && f.note ? ` ${f.note}` : ""}`).join("\n")}` : "");
   write(join(dir, "team.md"), last.map((r) => (r?.result ?? (r?.draft || "Nothing.")) + facts(r)).join("\n\n---\n\n"));
   if (finals.has(c.name)) write(join(dir, "draft.md"), finals.get(c.name)!);
+  if (tried.has(c.name)) write(join(dir, "tried.md"), tried.get(c.name)!);
   write(join(dir, "team.json"), { usd, minutes: minutes(from), people: c.employees.length, lines: pl.lines.length, runs: c.runs.length, questions, unfinished: c.runs.filter((r) => r.status !== "done").map((r) => `${r.employee}, ${r.title}: ${r.status}${r.error ? `, ${r.error}` : ""}`) });
 }
 
@@ -367,10 +371,10 @@ async function judged(dir: string, p: (typeof PEOPLE)[string]) {
   // What the single AI wrote stays the same between versions of the app, so its verdict from an earlier round can be put here as base.json.
   const base = json(join(dir, "base.json"))?.alone;
   // The text before the last check, to see what that check is worth.
-  const draft = plain(read(join(dir, "draft.md")));
-  const [draftViews, one, two, team, alone, teamViews, aloneViews] = await Promise.all([draft && draft !== text.team ? three(draft) : [], compare(text.team, text.alone), compare(text.alone, text.team), facts(text.team), base ? { claims: base.facts } : facts(text.alone), three(text.team), base ? base.views : three(text.alone, "")]);
+  const draft = plain(read(join(dir, "draft.md"))), used = plain(read(join(dir, "tried.md")));
+  const [usedViews, draftViews, one, two, team, alone, teamViews, aloneViews] = await Promise.all([used && used !== draft && used !== text.team ? three(used) : [], draft && draft !== text.team ? three(draft) : [], compare(text.team, text.alone), compare(text.alone, text.team), facts(text.team), base ? { claims: base.facts } : facts(text.alone), three(text.team), base ? base.views : three(text.alone, "")]);
   const winner = (x: any, a: string, b: string) => (x.better === "A" ? a : x.better === "B" ? b : "same");
-  write(join(dir, "verdict.json"), { team: { views: teamViews, facts: team.claims }, alone: { views: aloneViews, facts: alone.claims }, draft: { views: draftViews }, better: [winner(one, "team", "alone"), winner(two, "alone", "team")], why: [one, two] });
+  write(join(dir, "verdict.json"), { team: { views: teamViews, facts: team.claims }, alone: { views: aloneViews, facts: alone.claims }, draft: { views: draftViews }, tried: { views: usedViews }, better: [winner(one, "team", "alone"), winner(two, "alone", "team")], why: [one, two] });
 }
 
 function table(ids: string[]) {
@@ -386,7 +390,7 @@ function table(ids: string[]) {
   const text = [`Used as it is, or after at most ${AS_IS} minutes: team ${share("team")}, single AI ${share("alone")}.`, "", "| Person | Who | Minutes of work before using it | Better | Facts | Cost | Minutes | Words |", "|---|---|---|---|---|---|---|---|", ...rows, "", `Minutes of the team's text before the last check: ${before}.`];
   const mean = (dir: string, id: string, who = "team") => { const v: any[] = json(join(dir, id, "verdict.json"))?.[who].views ?? []; return v.length ? v.reduce((s, x) => s + x.minutes, 0) / v.length : undefined; };
   const against = (what: string, other: (id: string) => number | undefined) => { const p = ids.map((id) => [mean(out, id), other(id)]).filter((x): x is [number, number] => x[0] !== undefined && x[1] !== undefined); return p.length > 2 ? [`Work left compared with ${what}: ${sure(p)}.`] : []; };
-  text.push("", ...against("the single AI", (id) => mean(out, id, "alone")), ...(earlier ? against(`the team in ${earlier.split("/").at(-1)}`, (id) => mean(earlier, id)) : []));
+  text.push("", ...against("the single AI", (id) => mean(out, id, "alone")), ...against("the same text before the last checks", (id) => mean(out, id, "draft")), ...against("the same text before its facts were checked", (id) => mean(out, id, "tried")), ...(earlier ? against(`the team in ${earlier.split("/").at(-1)}`, (id) => mean(earlier, id)) : []));
   write(join(out, "results.md"), `${text.join("\n")}\n`);
   console.log(text.join("\n"));
 }

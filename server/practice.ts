@@ -38,6 +38,14 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     return { costUsd: 0, value: { aim: "Decide what to change in the first week, so that more new customers stay.", questions: [{ ask: "What did you already try to keep new customers? (Practice question)", assume: "Nothing special so far." }, { ask: "Who writes to new customers today? (Practice question)", assume: "You do, by email." }], good: ["It says which moment in the first week loses the most customers.", "It compares those who left with those who stayed.", "It names one change to start with, and how to notice if it works."], reply: "Practice answer: I left out what already runs as a routine. I’m not sure if new customers matter more to you than old ones, so tell me.", summary: `Practice plan: ${[...new Set(first.slice(0, Math.max(1, first.length - 1)).map((l) => nameIn(l.employee)))].join(" and ")} starts right away.${first.length > 1 ? ` ${nameIn(first.at(-1)!.employee)} makes the result from it.` : ""} In the end you know why some new customers leave, and what to tell them in their first week.`,
       lines: [...first, ...(last ? [{ id: "4", title: "Sum up what new customers ask", employee: last, job: "", brief: "Practice brief: list the five most common questions of the week, and what would answer each of them.", why: "Practice reason: it shows where people get stuck.", repeats: true, days: ["Mon", "Thu"], day: "", time: "09:00", after: [] }] : [])] } };
   }
+  if (system.startsWith("You try things out")) {
+    await wait(1200);
+    return { costUsd: 0, value: { first: "Practice: I send it.", todo: prompt.includes("(tried out)") ? [] : [{ what: "Practice: shorten the first paragraph.", minutes: 15, mine: false }] } };
+  }
+  if (system.startsWith("You finish things")) {
+    await wait(1200);
+    return { costUsd: 0, value: { fixes: [], work: `${prompt.split("<text>\n")[1].split("\n</text>")[0]}\n\nPractice line (tried out).` } };
+  }
   if (system.startsWith("You check facts")) {
     for (const [kind, text] of [["search", "practice prices"], ["read", "https://example.com/prices"], ["read", "https://example.org/terms"]]) { onActivity?.(kind as "read", text); await wait(1000); }
     return { costUsd: 0, value: { facts: [{ claim: "Practice fact: new customers get 30 days to cancel.", url: "https://example.org/terms", says: "Practice words", is: "right", note: "" }, { claim: "Practice fact: the smallest plan costs US$12 a month, without tax.", url: "https://example.com/prices", says: "Practice words", is: "corrected", note: "US$10 a month" }, { claim: "Practice fact: the offer still runs in March.", url: "", is: "open", note: "Ask them by email. One line is enough." }], fixes: [], breaks: "" } };
