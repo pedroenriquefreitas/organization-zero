@@ -35,6 +35,7 @@ The app opens in your browser and asks which AI you want to use: ChatGPT, with y
 - **Teamwork:** For a harder problem, the coordinator calls the right colleagues and brings back one result.
 - **Plans you approve:** The team asks what only you know, then shows who does what, how long it takes and about how much it costs. Nobody starts before your yes.
 - **Reports you can check:** One report that takes a position, with a source next to each claim. The facts that matter most are looked up again before you get it.
+- **Small finished pieces:** A big result comes in numbered pieces, and you can copy, change or tick off each one alone.
 - **Visuals:** Designers make finished ads and posts with your logo and photos, or with AI photos, and check their own work.
 - **Routines:** Jobs run by themselves on the days and time you choose, while the app is open, and start from what they delivered the last time.
 - **Connections:** Agents can read your data wherever it lives, whatever tools you use. [See what connects today](docs/how-it-works.md#the-ideas).
@@ -118,6 +119,12 @@ Nine agents work for one client, a neighborhood bakery. Research comes first, wr
 - **The model does the thinking.** There's no database to install and no agent framework to learn.
 
 [How it works](docs/how-it-works.md) has every detail, including the limits that protect you.
+
+## Is a team better than one AI?
+
+We tested it with 18 everyday requests from made-up people. An AI from another maker compared each team's result with the answer of one strong AI, without knowing which was which. It preferred the team in 34 of 36 comparisons.
+
+It has a price: on average a team cost US$1.46 and took 21 minutes, against US$0.68 and under 3 minutes for one AI. Big results still need your work before you use them. The test ran on version 0.44, and [its code](test/measure.ts) is here if you want to repeat it.
 
 ## Good to know
 
