@@ -137,6 +137,8 @@ export type PlanLine = {
 export const needs = (line?: Pick<PlanLine, "after">): string[] => [line?.after ?? []].flat();
 export type Plan = {
   id: string; at: string; by: string; goal: string; summary: string; lines: PlanLine[];
+  /** The report this plan improves. Then the goal is what the person said about it. */
+  about?: { run: string; title: string; /** What they had asked for in the first place. */ asked: string; /** They mean only this numbered part. */ piece?: { n: number; title: string }; /** It was the end of a plan. */ closes?: true };
   /** What the whole team works toward, sharper than the goal, and what the result must have to be worth it. Plans from before v0.30 have neither. */
   aim?: string; good?: string[];
   /** What only the person knows, asked before anyone starts. Without an answer, the team goes on with what it assumes. */
@@ -398,7 +400,8 @@ export const overLimit = (c: Company, run: Pick<Run, "maxCostUsd">, now = new Da
 /** Everything that needs the person, oldest first. */
 export function inbox(c: Company) {
   return [
-    ...c.runs.filter((r) => r.status === "waiting").map((run) => ({ at: run.waiting!.at, id: run.id, run, rule: undefined, plan: undefined })),
+    // While the person decides about a plan for a new version, the old one doesn't ask for a yes too.
+    ...c.runs.filter((r) => r.status === "waiting" && !(r.waiting?.kind === "review" && c.plans.some((p) => p.about?.run === r.id && (p.status === "working" || p.status === "ready")))).map((run) => ({ at: run.waiting!.at, id: run.id, run, rule: undefined, plan: undefined })),
     ...c.plans.filter((p) => p.status === "ready").map((plan) => ({ at: plan.talk.at(-1)?.at ?? plan.at, id: `plan-${plan.id}`, plan, run: undefined, rule: undefined })),
     ...c.rules.filter((r) => r.status === "proposed").map((rule) => ({ at: rule.at, id: `rule-${rule.number}`, rule, run: undefined, plan: undefined })),
   ].sort((a, b) => a.at.localeCompare(b.at));
@@ -412,6 +415,12 @@ export const forColleague = (c: Company, run: Run) => {
   const t = askedFor(c, run).trigger;
   return (t.by === "employee" && !!t.reportBack) || (!!t.line && !!c.plans.find((p) => p.id === t.plan)?.lines.some((l) => needs(l).includes(t.line!) && !l.removed));
 };
+/** Who hears what the person thinks of a result: whoever leads everyone, because the person can't know who has to do what. Undefined when nobody does, or when the work isn't a result yet. Then it goes to whoever did it. */
+export function hearsAbout(c: Company, run: Run): string | undefined {
+  const lead = coordinatorOf(c);
+  const there = (run.status === "done" && isResult(c, run) && !run.published) || (run.status === "waiting" && run.waiting?.kind === "review" && !forColleague(c, run));
+  return there && lead && below(c, lead).length ? lead : undefined;
+}
 const ended = (r: Run) => !["next", "working", "waiting"].includes(r.status);
 /** One request gives one result: the last version. Plans, parts and earlier versions are on the board, and under "See how it was done". */
 export function isResult(c: Company, run: Run): boolean {

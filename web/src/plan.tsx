@@ -2,7 +2,7 @@
 import { listed, tr } from "../../shared/language.ts";
 import { useEffect, useRef, useState } from "react";
 import { aiFor, below, clock, coordinatorOf, headline, leaders, moment, needs, type Company, type Employee, type Plan, type PlanLine } from "../../shared/model.ts";
-import { ANY_GOAL, before, closes, leadsTo, lineCost, linesOf, lineState, planCost, planMinutes, progress } from "../../shared/plan.ts";
+import { ANY_GOAL, before, closes, leadsTo, lineCost, linesOf, lineState, planCost, planMinutes, progress, settled as settledIn } from "../../shared/plan.ts";
 import { useOffice } from "./api.ts";
 import { DAY_NAMES, Dialog, Face, Field, Icon, nameOf, usd, when, SHORT_DAYS } from "./parts.tsx";
 import { daysText } from "./routines.tsx";
@@ -16,18 +16,19 @@ export function Plans({ by }: { /** Who the person wants a plan from. */ by?: st
   const { c, open } = useOffice();
   const lead = leaders(c);
   const open_ = c.plans.find((p) => p.status === "working" || p.status === "ready");
-  const running = c.plans.find((p) => p.status === "approved" && !p.endedAt);
-  const older = c.plans.filter((p) => p !== running && p.status === "approved");
+  // Feedback on a report gets its own plan, next to the one that runs.
+  const all = c.plans.filter((p) => p.status === "approved" && !p.endedAt), running = all[0] as Plan | undefined;
+  const older = c.plans.filter((p) => !all.includes(p) && p.status === "approved");
   const [asking, setAsking] = useState(false);
   const [past, setPast] = useState<Plan>();
   if (!lead.length) return null;
   // Once everything there is done, the next thing to ask is what counts.
-  const settled = !!running && !linesOf(running).some((l) => ["next", "working", "asks", "later", "problem", "blocked"].includes(lineState(c, running, l).is));
+  const settled = !!running && all.every((p) => settledIn(c, p));
   const starts = asking || !!by || !running;
   return (
     <section className="planspace" aria-label={tr`Plan`}>
       {open_ ? <PlanView key={open_.id} plan={open_} /> : starts && <NewPlan key={by} by={by && lead.includes(by) ? by : coordinatorOf(c) ?? lead[0]} replaces={running} onClose={running ? () => { setAsking(false); if (by) open("board"); } : undefined} />}
-      {running && <PlanView key={running.id} plan={running} closed={!!open_} />}
+      {all.map((p) => <PlanView key={p.id} plan={p} closed={!!open_} />)}
       {settled && !open_ && !starts && <NewPlan key={`after-${running.id}`} by={coordinatorOf(c) ?? lead[0]} next />}
       {(older.length > 0 || (running && !open_ && !starts && !settled)) && <div className="row">
         {running && !open_ && !starts && !settled && <button className="btn" onClick={() => setAsking(true)}>{tr`Make the next plan`}</button>}
@@ -103,8 +104,8 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
   const lines = linesOf(plan), gone = plan.lines.filter((l) => l.removed);
   const busy = plan.status === "working", ready = plan.status === "ready" || busy, approved = plan.status === "approved";
   const p = progress(c, plan), cost = planCost(c, plan);
-  const running = ready ? c.plans.find((x) => x.status === "approved" && !x.endedAt) : undefined;
-  const lost = running ? progress(c, running).left : 0;
+  // A new plan ends the others. One about a report leaves them alone.
+  const lost = ready && !plan.about ? c.plans.filter((x) => x.status === "approved" && !x.endedAt).reduce((n, x) => n + progress(c, x).left, 0) : 0;
   const people = [...new Set(lines.map((l) => l.employee))];
   const results = approved ? lines.filter((l) => !l.repeats && !lines.some((x) => needs(x).includes(l.id))).map((l) => ({ l, s: lineState(c, plan, l) })).filter(({ s }) => s.run && (s.is === "done" || s.is === "asks")) : [];
   const left = lines.some((l) => !c.employees.some((e) => e.id === l.employee));
@@ -143,7 +144,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
       </header>
       {!closed && <>
         {plan.summary && lines.length > 0 && <p className="tweet">{plan.summary}</p>}
-        <p className="asked" title={tr(plan.goal)}>{plan.goal === ANY_GOAL ? tr`You left the choice to ${name}` : tr`You asked for: ${plan.goal}`}</p>
+        <p className="asked" title={tr(plan.goal)}>{plan.about ? tr`You said about “${plan.about.title}”: ${plan.goal}` : plan.goal === ANY_GOAL ? tr`You left the choice to ${name}` : tr`You asked for: ${plan.goal}`}</p>
         {going && <div className="wait"><p><b>{rest > 0 ? tr`Ready in about ${around(rest)}.` : tr`It takes a little longer than usual.`}</b> {tr`You can do something else meanwhile. Only keep the app open and your computer awake.`}</p><TellMe /></div>}
         {results.map(({ l, s }) => <div key={l.id} className="first"><span><b>{s.is !== "asks" ? s.run!.unread ? tr`Your result is ready.` : tr`Your result.` : s.run!.waiting?.kind === "question" ? tr`${nameOf(c, s.run!.employee)} has a question.` : tr`Your result is ready for your yes.`}</b> {headline(s.run!)}</span><button className="btn main" onClick={() => open(`inbox/${s.run!.id}`)}>{s.run!.waiting?.kind === "question" ? tr`Answer` : tr`Read it`}</button></div>)}
         {plan.error && <p className="banner" role="alert">{plan.error} {ready && <button className="link" onClick={() => act({ type: "planAgain", plan: plan.id })}>{tr`Try again`}</button>}</p>}
@@ -160,7 +161,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
         {ready && <>
           <div className="decide">{lines.length > 0 && <button className="btn main big" disabled={left || busy || starting} onClick={approve}>{tr`Approve the plan`}</button>}
             <button className="btn quiet" disabled={busy} onClick={() => act({ type: "planDrop", plan: plan.id })}>{tr`Drop it`}</button>
-            {lines.length > 0 && <p>{free ? tr`It uses your ChatGPT plan` : <>{tr`About ${cost.once > 0 && usd(cost.once)}${cost.once > 0 && cost.weekly > 0 && tr`, and then about `}${cost.weekly > 0 && tr`${usd(cost.weekly)} a week for what repeats`}`}</>}{minutes > 0 && tr`, and ready in about ${around(minutes)}`}.{lost > 0 && tr` It replaces the current plan, so ${lost === 1 ? tr`one thing there that hasn’t started won’t start` : tr`${lost} things there that haven’t started won’t start`}.`}{ready && !!plan.good?.length && lines.some((l) => closes(plan, l) && needs(l).length > 1) && tr` Before the last part, ${name} checks if something is missing, and can add up to two pieces of work.`}{left && tr` Someone in it left the team, so change that part first.`}</p>}</div>
+            {lines.length > 0 && <p>{free ? tr`It uses your ChatGPT plan` : <>{tr`About ${cost.once > 0 && usd(cost.once)}${cost.once > 0 && cost.weekly > 0 && tr`, and then about `}${cost.weekly > 0 && tr`${usd(cost.weekly)} a week for what repeats`}`}</>}{minutes > 0 && tr`, and ready in about ${around(minutes)}`}.{lost > 0 && tr` It replaces the current plan, so ${lost === 1 ? tr`one thing there that hasn’t started won’t start` : tr`${lost} things there that haven’t started won’t start`}.`}{ready && !plan.about && !!plan.good?.length && lines.some((l) => closes(plan, l) && needs(l).length > 1) && tr` Before the last part, ${name} checks if something is missing, and can add up to two pieces of work.`}{left && tr` Someone in it left the team, so change that part first.`}</p>}</div>
           {!unwritten && <Talk plan={plan} busy={busy} answers={given} extra={extra} />}
         </>}
         {approved && (asks.length > 0 || plan.extra) && <details className="older"><summary>{tr`What you told ${name}`}</summary><ul>{asks.map((q) => <li key={q.ask}>{q.ask} <b>{q.answer || tr`You didn’t say. Assumed: ${q.assume}`}</b></li>)}{plan.extra && <li><b>{plan.extra}</b></li>}</ul></details>}

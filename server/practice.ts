@@ -35,6 +35,13 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     const people = [...prompt.matchAll(/^(\S+) \(([\w-]+)\), (.*)$/gm)], jobs = [...prompt.matchAll(/^- ([\w-]+): "(.*?)", done by (\S+?)[.,\s]/gm)];
     const nameIn = (id: string) => people.find((p) => p[2] === id)?.[1] ?? id;
     const first = jobs.slice(0, 3).map((j, i, all) => ({ id: `${i + 1}`, title: j[2], employee: j[3], job: j[1], brief: `Practice brief: do “${j[2]}” with new customers in mind, in under 200 words. The reader has never heard of us.`, why: "Practice reason: new customers leave most often in their first week.", repeats: false, days: [], day: "", time: "", after: i > 0 && i === all.length - 1 ? all.slice(0, i).map((_, n) => `${n + 1}`) : [] }));
+    // Feedback on a report: one part again, and then the new version.
+    if (prompt.includes("The report they read:") && jobs[0]) {
+      const [redo, end] = [jobs[0], jobs[1] ?? jobs[0]];
+      return { costUsd: 0, value: { aim: "The part the person doubted holds up, and the rest stays as it was.", questions: [], good: ["It answers what the person said about the old version."], reply: "", summary: `Practice plan: ${nameIn(redo[3])} does the part you mentioned again, and ${nameIn(end[3])} puts it into the report. The rest stays as it is.`,
+        lines: [{ id: "1", title: "Do the weak part again", employee: redo[3], job: redo[1], brief: "Practice brief: look at the part the person doubted once more, with newer sources.", why: "Practice reason: that is what you weren’t happy with.", repeats: false, days: [], day: "", time: "", after: [] },
+          { id: "2", title: "Deliver the new version", employee: end[3], job: end[1], brief: "Practice brief: put the new part into the report and keep the rest.", why: "Practice reason: you get one complete report.", repeats: false, days: [], day: "", time: "", after: ["1"] }] } };
+    }
     const [, , last] = people.at(-1) ?? [];
     return { costUsd: 0, value: { aim: "Decide what to change in the first week, so that more new customers stay.", questions: [{ ask: "What did you already try to keep new customers? (Practice question)", assume: "Nothing special so far", others: ["A welcome email", "A call in the first week"] }, { ask: "Who writes to new customers today? (Practice question)", assume: "I do, by email", others: ["Someone on my team", "Nobody"] }], good: ["It says which moment in the first week loses the most customers.", "It compares those who left with those who stayed.", "It names one change to start with, and how to notice if it works."], reply: "Practice answer: I left out what already runs as a routine. I’m not sure if new customers matter more to you than old ones, so tell me.", summary: `Practice plan: ${[...new Set(first.slice(0, Math.max(1, first.length - 1)).map((l) => nameIn(l.employee)))].join(" and ")} ${new Set(first.slice(0, Math.max(1, first.length - 1)).map((l) => l.employee)).size > 1 ? "start" : "starts"} right away.${first.length > 1 ? ` ${nameIn(first.at(-1)!.employee)} makes the result from it.` : ""} In the end you know why some new customers leave, and what to tell them in their first week.`,
       lines: [...first, ...(last ? [{ id: "4", title: "Sum up what new customers ask", employee: last, job: "", brief: "Practice brief: list the five most common questions of the week, and what would answer each of them.", why: "Practice reason: it shows where people get stuck.", repeats: true, days: ["Mon", "Thu"], day: "", time: "09:00", after: [] }] : [])] } };
@@ -99,7 +106,7 @@ export const practice = (speed = 1): Brain => async ({ prompt, system, web, data
     for (let n = 0; n < json.length + 60; n += 60) { onPartial?.(json.slice(0, n)); await wait(220); }
     return { costUsd: 0, value };
   }
-  const title = prompt.match(/^Your job: (.*)$/m)?.[1] ?? titleFrom(prompt.match(/What the person asked for:\n\n(.*)/)?.[1] ?? "");
+  const title = prompt.match(/^Your job: (.*)$/m)?.[1] ?? prompt.match(/^They got “(.*?)(?:, practice result)?”, read it/m)?.[1] ?? titleFrom(prompt.match(/What the person asked for:\n\n(.*)/)?.[1] ?? "");
   const rules = [...system.matchAll(/^Rule (\d+): (.*)$/gm)].map((m) => ({ number: Number(m[1]), text: m[2] }));
   const empty = { status: "done", question: "", work: "", decisions: [], handoffs: [] as unknown[], posts: [] as unknown[] };
   await wait(800);

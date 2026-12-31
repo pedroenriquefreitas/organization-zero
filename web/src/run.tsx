@@ -1,7 +1,7 @@
 // One piece of work: the result, why it is the way it is, and the buttons that send it back to the team.
 import { region, tr } from "../../shared/language.ts";
 import { useEffect, useState } from "react";
-import { AIS, askerOf, costOf, costOfAll, rootOf, workOf, type Run } from "../../shared/model.ts";
+import { AIS, askerOf, costOf, costOfAll, hearsAbout, rootOf, workOf, type Run } from "../../shared/model.ts";
 import { useOffice } from "./api.ts";
 import { activityText } from "../../shared/log.ts";
 import { Face, Icon, LEVELS, Link, nameOf, Text, usd, when } from "./parts.tsx";
@@ -48,20 +48,36 @@ export function Why({ run }: { run: Run }) {
   );
 }
 
-/** Sends work back with what should be different, before the yes or after it. */
+/** What should be different, before the yes or after it. The coordinator hears it and makes a plan. Without one, it goes back to whoever did the work. */
 export function Change({ run, piece, onDone, onBack }: { run: Run; /** Only this numbered part of the result. */ piece?: number; onDone?: (did: string) => void; onBack: () => void }) {
-  const { c, act } = useOffice();
+  const { c, act, open } = useOffice();
   const [text, setText] = useState("");
   const [rule, setRule] = useState(false);
   const [sending, setSending] = useState(false);
-  const name = nameOf(c, run.employee);
+  const lead = hearsAbout(c, run), name = nameOf(c, lead ?? run.employee);
+  const send = async () => {
+    setSending(true);
+    const ok = await act(lead ? { type: "feedback", run: run.id, text, piece, saveAsRule: rule } : { type: "respond", run: run.id, answer: "change", text, piece, saveAsRule: rule });
+    setSending(false);
+    if (!ok) return;
+    if (!lead) return onDone?.(tr`Sent to ${name}`);
+    open("board"); // There the person sees the plan being written.
+    scrollTo(0, 0);
+  };
   return (
-    <form className="answer" onSubmit={async (e) => { e.preventDefault(); setSending(true); const ok = await act({ type: "respond", run: run.id, answer: "change", text, piece, saveAsRule: rule }); setSending(false); if (ok) onDone?.(tr`Sent to ${name}`); }}>
-      <Write autoFocus rows={3} value={text} onText={(text) => setText(text)} aria-label={tr`What should change`} placeholder={piece ? tr`What should change in this part? The others stay as they are.` : tr`What should change?`} />
-      <label className="tick"><input type="checkbox" checked={rule} onChange={(e) => setRule(e.target.checked)} />{tr`Also save this as a rule for ${name}, so it doesn’t happen again`}</label>
-      <div className="row"><button className="btn main" disabled={sending || !text.trim()}>{tr`Send back to ${name}`}</button><button type="button" className="btn" onClick={onBack}>{tr`Back`}</button></div>
+    <form className="answer" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      <Write autoFocus rows={3} value={text} onText={(text) => setText(text)} aria-label={tr`What should change`} placeholder={piece ? tr`What should change in this part? The others stay as they are.` : lead ? tr`What should be different, or done again? You don’t have to know who does it.` : tr`What should change?`} />
+      <label className="tick"><input type="checkbox" checked={rule} onChange={(e) => setRule(e.target.checked)} />{lead ? tr`Also save this as a rule for everyone, so it doesn’t happen again` : tr`Also save this as a rule for ${name}, so it doesn’t happen again`}</label>
+      <div className="row"><button className="btn main" disabled={sending || !text.trim()}>{lead ? tr`Send to ${name}` : tr`Send back to ${name}`}</button><button type="button" className="btn" onClick={onBack}>{tr`Back`}</button></div>
+      {lead && <small className="soft">{tr`${name} works out who does what and shows you a plan. Nobody starts before your yes.`}</small>}
     </form>
   );
+}
+/** Says on the button who will hear it. */
+export function AskFor({ run }: { run: Run }) {
+  const { c } = useOffice();
+  const lead = hearsAbout(c, run);
+  return <>{lead ? tr`Give ${nameOf(c, lead)} feedback` : tr`Ask for a change`}</>;
 }
 export function Answer({ run, onDone }: { run: Run; onDone?: (did: string) => void }) {
   const { c, act } = useOffice();
@@ -106,7 +122,7 @@ export function Answer({ run, onDone }: { run: Run; onDone?: (did: string) => vo
   return (
     <div className="answer row">
       <button className="btn main" disabled={sending} onClick={() => send({ answer: "approve" })}>{w.kind === "check" ? tr`Looks good, continue` : tr`Approve`}</button>
-      <button className="btn" onClick={() => setChanging(true)}>{tr`Ask for a change`}</button>
+      <button className="btn" onClick={() => setChanging(true)}><AskFor run={run} /></button>
       <button className="btn" onClick={() => setWork(run.draft)}>{tr`Edit it myself`}</button>
       {stop}
     </div>

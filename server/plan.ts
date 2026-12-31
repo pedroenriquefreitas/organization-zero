@@ -2,7 +2,7 @@
 import { aiFor, below, clock, DAYS, leaders, needs, planOf, titleFrom, type Company, type Plan, type PlanLine, rulesFor, spentToday } from "../shared/model.ts";
 import { isPrivate, missing, openTools, toolName, toolsOf } from "../shared/connections.ts";
 import { reportsBefore } from "./covered.ts";
-import { answersOf, ANY_GOAL, lineCost, linesOf, lineState, purpose } from "../shared/plan.ts";
+import { answersOf, ANY_GOAL, lineCost, linesOf, lineState, purpose, wish, workBehind } from "../shared/plan.ts";
 
 const text = { type: "string" };
 export const planSchema = {
@@ -45,10 +45,11 @@ export function planPrompt(c: Company, plan: Plan, now = new Date()) {
   const lead = leaders(c), left = Math.max(0, c.dailyLimitUsd - spentToday(c));
   // The latest results, so the plan starts from what the team already knows.
   const known = c.runs.filter((r) => people.includes(r.employee) || r.employee === me.id).filter((r) => r.status === "done" && r.result && !r.trigger.wrapUp && +now - Date.parse(r.createdAt) < 14 * 86_400_000).slice(0, 14);
-  const before = c.plans.find((p) => p.id !== plan.id && p.status === "approved");
-  const told = reportsBefore(c, plan.goal, (r) => people.includes(r.employee) || r.employee === me.id, +now);
+  const before = !plan.about && c.plans.find((p) => p.id !== plan.id && p.status === "approved");
+  const report = reportFor(c, plan);
+  const told = !report && reportsBefore(c, plan.goal, (r) => people.includes(r.employee) || r.employee === me.id, +now);
   const notes = planOf(c, me.id)?.instructions;
-  const secret = known.some(isPrivate);
+  const secret = known.some(isPrivate) || !!report?.secret;
   const ai = aiFor(c, me.id, { data: secret || undefined });
   const system = [
     `You plan the work at ${c.name}. You are ${me.name}, ${me.role}. A person runs the company, and decides if your plan happens.`,
@@ -60,7 +61,9 @@ export function planPrompt(c: Company, plan: Plan, now = new Date()) {
   ].join("\n\n");
   const prompt = [
     `It is ${DAYS[weekday]}, ${day}, ${time} (${c.timezone}). Nobody works yet. You only write the plan, and the person says yes, changes it, or talks it over with you.`,
-    `What the person wants:\n${plan.goal}\n\n${plan.goal === ANY_GOAL ? `They left the choice to you. Decide what would help the company most now, from the text about the company, what each person on the team can do, what they found lately and what is still open from the plan before. Say in "reply" in one sentence what you put first and why.` : ""}`,
+    `What the person wants:\n${wish(plan)}\n\n${plan.goal === ANY_GOAL ? `They left the choice to you. Decide what would help the company most now, from the text about the company, what each person on the team can do, what they found lately and what is still open from the plan before. Say in "reply" in one sentence what you put first and why.` : ""}`,
+    ...(report ? [`The report they read:\n\n<report>\n${report.text}\n</report>\n\nWho did what for it:\n${report.made.map((r) => `- ${name(r.employee)} (${r.employee}), "${r.title}": ${cut(r.result ?? r.draft, 1500)}`).join("\n")}`,
+      `The person told you what they think of it, because you know who has to do something about it, and they don't. Work out what they mean, where in the report it is, and whose work it came from. Then make the smallest plan that settles it. What they didn't object to stays, so nobody does it again. Often two lines are enough: one person does the weak part again, better than before, and the last line puts it into the report. If only the words, the order or the length should change, that is one line. Whoever made a part usually does it again, but choose somebody else if the person doubts how it was done. The last line always delivers the complete new version, which takes the place of the old one. The app gives the report to everyone in the plan, so don't copy it into the briefs. Each brief says what the person didn't like, in their words, and what has to be different this time.${report.secret ? " This report stands on what was read in a private tool, so only managers and people who read such a tool get it. Give the last line to one of them." : ""}`] : []),
     `Your team:\n${people.map((id) => { const e = c.employees.find((x) => x.id === id)!; return `${e.name} (${id}), ${e.role}${e.offline ? ", can't use the internet" : ""}${e.draws ? ", makes finished visuals such as ads and posts" : ""}${lead.includes(id) ? `, leads ${new Intl.ListFormat("en").format(team(c, id).map(name))}` : ""}`; }).join("\n")}`,
     `Their jobs:\n${people.flatMap((id) => jobsFor(c, id)).map((j) => `- ${j.id}: "${j.title}", done by ${name(j.employee)}${toolsOf(j).length ? `, reads ${toolsOf(j).map((t) => (t === "database" ? "the company's database" : toolName(c, t))).join(" and ")}, and has no web` : ""}${j.schedule?.on ? `, already a routine on ${j.schedule.days.map((d) => DAYS[d]).join(", ")} at ${j.schedule.time}` : ""}${j.ask ? ", needs something each time, so it can't repeat" : ""}. About US$${lineCost(c, { job: j.id, employee: j.employee } as PlanLine).usd.toFixed(2)}. ${cut(j.instructions, 220)}`).join("\n") || "None."}`,
     ...(openTools(c).length ? [`Everyone who can use the internet also has these public tools: ${openTools(c).map((x) => `${x.name} (${x.tools.filter((t) => t.on).map((t) => t.about.toLowerCase()).join("; ")})`).join(", ")}. Plan with what they can do. When one of them does a comparison or a sum, ask for its result, and don't describe another way of calculating.`] : []),
@@ -102,7 +105,7 @@ export function fitPrompt(c: Company, plan: Plan) {
   const { system, ai, secret } = planPrompt(c, plan);
   return { system, ai, secret, prompt: [
     `The person said yes to your plan and answered your questions. The briefs were written before you knew the answers.`,
-    `What the person wants:\n${plan.goal}\n\n${purpose(plan)}`,
+    `What the person wants:\n${wish(plan)}\n\n${purpose(plan)}`,
     `The lines:\n${JSON.stringify(linesOf(plan).filter(canFit).map((l) => ({ id: l.id, title: l.title, who: c.employees.find((e) => e.id === l.employee)?.name, after: needs(l), brief: l.brief })))}`,
     `Go through everything they said, one thing at a time. What does it change in what somebody has to look for, compare, work out or make? Write that into the brief of whoever does it, as part of the question and not as a remark at the end:
 - A limit is something to keep. Say who works out the total against it, and that a result over it doesn't count.
@@ -130,7 +133,7 @@ export function gapsPrompt(c: Company, plan: Plan, line: PlanLine, found: string
   const name = (id: string) => c.employees.find((e) => e.id === id)?.name ?? id;
   return { system, prompt: [
     `You planned this work, and the person said yes. The results are in, and only the last part is left: “${line.title}”, by ${name(line.employee)}. Before it starts, look at what came in.`,
-    `What the person wants:\n${plan.goal}\n\n${purpose(plan)}`,
+    `What the person wants:\n${wish(plan)}\n\n${purpose(plan)}`,
     `What the last part has to do:\n${line.brief}`,
     `The results:${found}`,
     `Your team, and what each of them can be asked:\n${people.flatMap((id) => jobsFor(c, id).filter((j) => !toolsOf(j).length).map((j) => `- ${name(id)} (${id})${c.employees.find((e) => e.id === id)!.offline ? ", can't use the internet" : ""}, job ${j.id}: "${j.title}". ${cut(j.instructions, 160)}`)).join("\n")}`,
@@ -146,6 +149,15 @@ export function mayPass(c: Company, from: Pick<PlanLine, "job">, to: Pick<PlanLi
   const reads = (id?: string) => !!id && isPrivate(c.jobs.find((j) => j.id === id) ?? {});
   return !reads(from.job) || reads(to.job) || leaders(c).includes(to.employee);
 }
+/** The report the person gave feedback on, as text, and the work that is in it. */
+export function reportFor(c: Company, plan: Plan) {
+  const run = plan.about && c.runs.find((r) => r.id === plan.about!.run);
+  if (!run) return;
+  const { all } = workBehind(c, run);
+  return { run, text: (run.result ?? run.draft).slice(0, 60_000), made: all.filter((r) => r.id !== run.id).slice(-12).concat(run), /** Something in it was read in a private tool. */ secret: all.some(isPrivate) };
+}
+/** Who may read that report, when something private is in it: the same people who may get such a result. */
+export const mayRead = (c: Company, secret: boolean, line: Pick<PlanLine, "job" | "employee">) => !secret || leaders(c).includes(line.employee) || isPrivate(c.jobs.find((j) => j.id === line.job) ?? {});
 /** Nothing in an answer is trusted: only people on this team, jobs that exist, and days that can still come. */
 export function cleanLines(c: Company, lead: string, raw: unknown, now = new Date()): PlanLine[] {
   const today = clock(c.timezone, now).day, last = new Date(Date.parse(`${today}T12:00:00Z`) + 60 * 86_400_000).toISOString().slice(0, 10);

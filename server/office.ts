@@ -5,18 +5,18 @@ import { isPrivate, missing, openTools, toolName, toolsOf, type Connection, type
 import type { Kit } from "./connections.ts";
 import type { Desk } from "./database.ts";
 import {
-  aiFor, AIS, isResult, askedFor, below, canMove, coordinatorOf, canTalk, clock, forColleague, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, needs, outcome, overLimit, PLAN_COST, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, stopsWith, tidy, titleFrom, workOf, writeCard,
+  aiFor, AIS, isResult, askedFor, below, canMove, coordinatorOf, canTalk, clock, forColleague, headline, hearsAbout, leaders, leadJob, KEEP_ROUTINES, LATE, levels, moveUnder, needs, outcome, overLimit, PLAN_COST, planOf, readCompany, ruleFrom, rulesFor, settle, slug, spentToday, stopsWith, tidy, titleFrom, workOf, writeCard,
   type Ai, type Company, type Database, type Employee, type Group, type Job, type OldRoutine, type Plan, type PlanLine, type Post, type Rule, type Run, type Settings, type Trigger,
 } from "../shared/model.ts";
 import { chatgptBy, signedIn } from "./chatgpt.ts";
 import { AgentError, answerSchema, atEnd, factsPrompt, factsSchema, lastLook, lastLookSchema, promptFor, systemFor, webFor, type Answer, type Brain, type FactCheck, type LastLook } from "./agent.ts";
 import { Folder } from "./folder.ts";
 import { beforeIt, coveredFor, coveredNow } from "./covered.ts";
-import { canFit, cleanLines, fitPrompt, fitSchema, gapsPrompt, gapsSchema, mayPass, MORE, planPrompt, planSchema } from "./plan.ts";
+import { canFit, cleanLines, fitPrompt, fitSchema, gapsPrompt, gapsSchema, mayPass, mayRead, MORE, planPrompt, planSchema, reportFor } from "./plan.ts";
 import { fillGaps, honest, linksIn, piecesOf, swapPiece } from "../shared/report.ts";
 import { takeVisuals, visualLine } from "../shared/visual.ts";
 import { studio, typeOf, viewer, type Studio } from "./studio.ts";
-import { ANY_GOAL, before, closes, isDue, leadsTo, linesOf, lineState, purpose } from "../shared/plan.ts";
+import { ANY_GOAL, before, closes, isDue, leadsTo, linesOf, lineState, purpose, renews, settled, wish, workBehind } from "../shared/plan.ts";
 
 /** A problem the person can understand and fix. */
 export class Refused extends Error {
@@ -50,6 +50,8 @@ const looksUp = (run: Run) => run.activity.some((a) => !a.who && ["search", "rea
 export const corrected = (text: string, fixes?: { old: string; new: string }[]) => (Array.isArray(fixes) ? fixes : []).reduce((t, f) => (typeof f?.old === "string" && f.old.trim() && typeof f.new === "string" && t.split(f.old).length === 2 ? t.split(f.old).join(f.new) : t), text);
 /** Everything somebody was given for this work. */
 const givenTo = (run: Run) => [run.title, run.instructions, run.request, ...(run.knew ?? []), ...run.talk.map((t) => t.text), run.review?.asked ?? ""].join("\n");
+/** What the person got before, which the writer has read too. */
+const gotBefore = (c: Company, run: Run) => { const plan = c.plans.find((p) => p.id === run.trigger.plan), report = plan?.about && reportFor(c, plan); return report && mayRead(c, report.secret, run) ? report.text : beforeIt(c, run); };
 const need = <T>(value: T | undefined | null | false | "", message: string): T => {
   if (!value) throw new Refused(message);
   return value as T;
@@ -200,6 +202,9 @@ export class Office {
       const { value, costUsd } = await this.brain({ ...uses, effort: "medium", maxCostUsd: PLAN_COST, schema: planSchema, system, prompt, signal: stop.signal, onCost: (usd) => { if (!stop.signal.aborted) this.spent.set(plan.id, usd); } });
       if (stop.signal.aborted) return;
       const lines = cleanLines(this.company(), plan.by, value.lines);
+      // The new version of a private result can only come from somebody who may read the old one, and whoever wrote that surely may.
+      const report = reportFor(c, plan), end = report && lines.find((l) => renews({ ...plan, lines }, l));
+      if (report && end && !mayRead(c, report.secret, end) && below(c, plan.by).includes(report.run.employee) && mayRead(c, true, report.run)) Object.assign(end, { employee: report.run.employee, job: report.run.job });
       const reply = str(value.reply, 2000);
       // An answer without lines is a question, so what was there stays.
       const good = (Array.isArray(value.good) ? value.good : []).map((g: unknown) => str(g, 300)).filter(Boolean).slice(0, 6);
@@ -223,6 +228,8 @@ export class Office {
     const c = this.company(), chosen = linesOf(plan);
     need(chosen.length, tr`There is nothing in this plan yet.`);
     need(chosen.every((l) => c.employees.some((e) => e.id === l.employee)), tr`Someone in this plan left the team. Change that line first.`);
+    const report = reportFor(c, plan), end = chosen.find((l) => renews(plan, l));
+    need(!report || !end || mayRead(c, report.secret, end), tr`This result stands on a connected tool, so only a manager, or somebody who reads one too, can write the new version. Choose one of them for “${end?.title}”.`);
     return c;
   }
   /** Between the yes and the start: what the person just answered goes into the briefs. If that doesn't work out, everyone still gets the answers next to their brief. */
@@ -262,7 +269,12 @@ export class Office {
         this.folder.write(`jobs/${id}.json`, dated(cleanJob({ ...rest, schedule: { on: true, days: line.days, time: line.time } }, c.employees), rest));
       }
     }
-    for (const old of c.plans.filter((p) => p.status === "approved" && !p.endedAt)) this.savePlan({ ...old, endedAt: now() });
+    // The old version doesn't wait for a yes anymore, because a new one takes its place.
+    const old = plan.about && c.runs.find((r) => r.id === plan.about!.run);
+    if (old?.status === "waiting") this.end(old);
+    // Feedback on one report is no reason to stop what the team does for something else.
+    c = this.company();
+    for (const p of c.plans.filter((p) => p.status === "approved" && !p.endedAt && (!plan.about || settled(c, p)))) this.savePlan({ ...p, endedAt: now() });
     this.savePlan({ ...plan, status: "approved", approvedAt: now(), error: undefined });
     this.tick();
   }
@@ -274,12 +286,12 @@ export class Office {
     const missed = got.length && lost.length ? `\n\nThis part of the plan didn't work out, so you don't have it:\n${lost.map((l) => `- ${l.title}: ${l.brief.slice(0, 600)}`).join("\n")}\nDo what the result can't go without yourself, as simply as you can.` : "";
     return { got, found: found + missed };
   }
-  /** Before the last line of a plan starts, the leader looks once at what came in. They can add a little work, inside what the person was told. False when there is nothing to look at. */
+  /** Before the last line of a plan starts, the leader looks once at what came in. They can add a little work, inside what the person was told. Not for feedback on a report, which only changes a part. False when there is nothing to look at. */
   private checkGaps(planId: string, lineId: string): boolean {
     const c = this.company(), plan = this.plan(planId, "approved"), line = linesOf(plan).find((l) => l.id === lineId)!;
     const { got, found } = this.foundFor(c, plan, line);
     // What was read in a private tool never becomes a question for someone who searches the web, so there the plan stays as it is.
-    if (!plan.good?.length || line.gaps || line.problem || got.length < 2 || !closes(plan, line) || got.some((x) => isPrivate(x.run!)) || spentToday(c) + PLAN_COST > c.dailyLimitUsd) return false;
+    if (plan.about || !plan.good?.length || line.gaps || line.problem || got.length < 2 || !closes(plan, line) || got.some((x) => isPrivate(x.run!)) || spentToday(c) + PLAN_COST > c.dailyLimitUsd) return false;
     const key = `${planId}/${lineId}`, stop = new AbortController(), at = now();
     this.busy.set(key, stop);
     this.savePlan({ ...plan, lines: plan.lines.map((l) => (l.id === lineId ? { ...l, gaps: { at, open: true } } : l)) });
@@ -320,14 +332,17 @@ export class Office {
     const plan = this.plan(planId, "approved");
     const line = need(linesOf(plan).find((l) => l.id === lineId && !l.repeats), tr`This line isn't in the plan anymore.`);
     const { got, found } = this.foundFor(c, plan, line);
-    const end = closes(plan, line) && got.length > 0, alone = end && !isPrivate(c.jobs.find((j) => j.id === line.job) ?? {});
-    const about = [!alone && purpose(plan), line.gaps?.note && `${c.employees.find((e) => e.id === plan.by)?.name ?? "The coordinator"} read all the results first, and thinks:\n${line.gaps.note}\nCheck this against the results. They count more.`].filter(Boolean).map((x) => `\n\n${x}`).join("");
+    const report = reportFor(c, plan), may = !!report && mayRead(c, report.secret, line), anew = may && renews(plan, line);
+    const end = closes(plan, line) && (got.length > 0 || anew), alone = end && !isPrivate(c.jobs.find((j) => j.id === line.job) ?? {});
+    const about = [!alone && may && `What the person wants, for the whole:\n${wish(plan)}`, may && !anew && `The report they mean:\n\n<report>\n${report!.text}\n</report>\n\nDo only your part of it, and do it better than it is there. If they doubt something, look it up again, even if the team already looked there.`, !alone && purpose(plan), line.gaps?.note && `${c.employees.find((e) => e.id === plan.by)?.name ?? "The coordinator"} read all the results first, and thinks:\n${line.gaps.note}\nCheck this against the results. They count more.`].filter(Boolean).map((x) => `\n\n${x}`).join("");
     const save = (x: Partial<PlanLine>) => { const p = this.plan(planId, "approved"); this.savePlan({ ...p, lines: p.lines.map((l) => (l.id === lineId ? { ...l, problem: undefined, ...x } : l)) }); };
     try {
       need(line.job, tr`This line has no job.`);
       // Marked before it starts, so it can never start twice.
       save({ run: "starting" });
-      save({ run: this.start(line.job!, { by: "you", plan: planId, line: lineId }, alone ? `${found}${about}`.trim() : `${line.brief}${about}${found}`, 0, { title: line.title, ...(end ? { closes: true } : {}) }) });
+      save({ run: this.start(line.job!, { by: "you", plan: planId, line: lineId }, alone ? `${found}${about}`.trim() : `${line.brief}${about}${found}`, 0, { title: line.title, ...(end ? { closes: true } : {}),
+        // The new version starts from the old one. If the person meant one part of it, the others don't move.
+        ...(anew ? { draft: report!.run.result ?? report!.run.draft, visuals: report!.run.visuals, ...(plan.about!.piece ? { piece: plan.about!.piece.n, used: report!.run.used } : {}) } : {}) }) });
     } catch (e) { save({ run: undefined, problem: e instanceof Error ? e.message : String(e) }); }
   }
 
@@ -352,7 +367,7 @@ export class Office {
       }
       const { text, sources } = tidy(answer.work, (answer.sources ?? []).map((s) => ({ title: str(s?.title, 120), url: str(s?.url, 2000) })));
       // Who looked nothing up can only know what they were given. So what isn't there doesn't pass.
-      const checked = looksUp(run) ? { text, out: [] } : honest(text, givenTo(run) + beforeIt(this.company(), run));
+      const checked = looksUp(run) ? { text, out: [] } : honest(text, givenTo(run) + gotBefore(this.company(), run));
       for (const out of checked.out) run.activity.push({ at: now(), kind: "app", text: out });
       // Whoever asked for a change of one piece has read the others, so those don't move.
       const swapped = run.piece ? swapPiece(was, checked.text, run.piece) : undefined;
@@ -467,7 +482,7 @@ export class Office {
     try {
       // What was read in a private tool never goes to DeepSeek here either.
       const pictures = /\]\(visual:/.test(answer.work);
-      const { value, costUsd } = await this.brain({ ...(pictures ? { offline: true, kits: { most: 2, list: [viewer(this.folder, [...(run.visuals ?? []), ...c.runs.flatMap((r) => r.visuals ?? [])], (what) => say(tr`Looking at ${what}`), signal)] } } : {}), ai: ready(aiFor(c, lead, { data: run.data, uses: run.uses }), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? Math.min(CHECK_COST, left) : pictures ? 0.3 : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run) + beforeIt(c, run)) });
+      const { value, costUsd } = await this.brain({ ...(pictures ? { offline: true, kits: { most: 2, list: [viewer(this.folder, [...(run.visuals ?? []), ...c.runs.flatMap((r) => r.visuals ?? [])], (what) => say(tr`Looking at ${what}`), signal)] } } : {}), ai: ready(aiFor(c, lead, { data: run.data, uses: run.uses }), isPrivate(run)), secret: isPrivate(run), effort: run.closes ? "medium" : "low", maxCostUsd: run.closes ? Math.min(CHECK_COST, left) : pictures ? 0.3 : 0.15, schema: lastLookSchema, signal, onCost: (usd) => { if (!signal.aborted) this.spent.set(run.id, usd); }, ...lastLook(c, run, lead, answer.work, looksUp(run) ? undefined : givenTo(run) + gotBefore(c, run)) });
       if (signal.aborted) return answer;
       this.spent.delete(run.id);
       run.costs.push({ at: now(), usd: costUsd });
@@ -893,6 +908,19 @@ export class Office {
         need(!c.plans.some((p) => p.status === "working" || p.status === "ready"), tr`There is already a plan waiting for you. Decide about that one first.`);
         const plan: Plan = { id: stamp(), at: now(), by, goal: str(a.goal, 4000) || ANY_GOAL, summary: "", lines: [], status: "working", talk: [], costs: [] };
         this.planning(plan);
+        return plan.id;
+      }
+      // What the person thinks of a result goes to whoever leads everyone, who makes a plan from it. Like any plan, it waits for their yes.
+      case "feedback": {
+        const r = this.run(a.run), text = need(str(a.text, 4000), tr`Say what should change.`);
+        const by = need(hearsAbout(c, r), tr`This work is already used somewhere, so it can't be changed anymore. Ask for a new one instead.`);
+        need(!c.plans.some((p) => p.status === "working" || p.status === "ready"), tr`There is already a plan waiting for you. Decide about that one first.`);
+        const first = askedFor(c, r), made = c.plans.find((p) => p.id === first.trigger.plan), piece = piecesOf(r.result ?? r.draft)?.pieces.find((p) => p.n === a.piece);
+        const plan: Plan = { id: stamp(), at: now(), by, goal: text, summary: "", lines: [], status: "working", talk: [], costs: [],
+          about: { run: r.id, title: workBehind(c, r).all.some(isPrivate) ? r.title : headline(r), asked: (made ? made.about?.asked ?? made.goal : first.request || first.title).slice(0, 4000), ...(piece ? { piece: { n: piece.n, title: piece.title } } : {}), ...(r.closes || first.closes ? { closes: true } : {}) } };
+        this.planning(plan);
+        if (r.unread) this.save({ ...r, unread: undefined });
+        if (a.saveAsRule) this.addRule({ text, appliesTo: "everyone", by: "you", status: "active" });
         return plan.id;
       }
       case "planTalk": { const p = this.plan(a.plan); return this.planning({ ...answered(p, a.answers, a.extra), talk: [...p.talk, { by: "you", at: now(), text: need(str(a.text, 4000), tr`Write what should change.`) }] }); }

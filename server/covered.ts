@@ -51,5 +51,5 @@ export function reportsBefore(c: Company, asked: string, by: (r: Run) => boolean
   const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n[cut here]` : s);
   return all.length ? `Reports the person got before:\n${all.map((r) => `“${r.title}”, ${clock(c.timezone, new Date(r.finishedAt ?? r.createdAt)).day}:\n${short(r.result!, same.includes(r) ? 24_000 : 1200)}`).join("\n\n")}` : "";
 }
-/** The same, for one piece of work. */
-export const beforeIt = (c: Company, run: Run) => !run.closes ? "" : reportsBefore(c, `${run.title} ${c.plans.find((p) => p.id === run.trigger.plan)?.goal ?? ""}`, (r) => r.id !== run.id && (r.employee === run.employee || leaders(c).includes(run.employee)));
+/** The same, for one piece of work. A new version of a report starts from that report, so it needs no others. */
+export const beforeIt = (c: Company, run: Run) => !run.closes || c.plans.find((p) => p.id === run.trigger.plan)?.about ? "" : reportsBefore(c, `${run.title} ${c.plans.find((p) => p.id === run.trigger.plan)?.goal ?? ""}`, (r) => r.id !== run.id && (r.employee === run.employee || leaders(c).includes(run.employee)));

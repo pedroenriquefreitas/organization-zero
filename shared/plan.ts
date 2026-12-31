@@ -67,11 +67,20 @@ export function lineState(c: Company, plan: Plan, line: PlanLine): LineState {
   return lost ? { is: "blocked", after: lost.l } : { is: "later", ...(open.length ? { after: open[0].l } : {}) };
 }
 /** The line that joins the work of others into what the person reads: it builds on something, and nothing builds on it. */
-export const closes = (plan: Plan, line: PlanLine) => !line.repeats && before(plan, line).length > 0 && !linesOf(plan).some((l) => needs(l).includes(line.id));
+export const closes = (plan: Plan, line: PlanLine) => !line.repeats && (before(plan, line).length > 0 || (!!plan.about?.closes && renews(plan, line))) && !linesOf(plan).some((l) => needs(l).includes(line.id));
+/** The line that delivers the new version of the report the person gave feedback on: the last one that nothing builds on. */
+export const renews = (plan: Plan, line: PlanLine) => !!plan.about && linesOf(plan).findLast((l) => !l.repeats && !linesOf(plan).some((x) => needs(x).includes(l.id)))?.id === line.id;
+/** What the person wants from a plan, for whoever works on it. */
+export function wish(plan: Plan): string {
+  const a = plan.about;
+  return a ? `They asked for this before:\n${a.asked}\n\nThey got “${a.title}”, read it, and now say${a.piece ? ` about part ${a.piece.n}, “${a.piece.title}”` : ""}:\n${plan.goal}\n\nSo they want a complete new version of it that does what they say now, and keeps what they didn't object to.` : plan.goal;
+}
+/** Nothing in this plan will start or go on by itself anymore. */
+export const settled = (c: Company, plan: Plan) => !linesOf(plan).some((l) => ["next", "working", "asks", "later", "problem", "blocked"].includes(lineState(c, plan, l).is));
 
 export type Helper = { id: string; /** Their last version. */ run?: Run; searches: number; pages: number; /** What a leader did around the work of others. */ also?: "planned" | "checked" | "both" };
-/** Everyone whose work is in a result, also from the parts of the plan it builds on, in the order they started. */
-export function teamBehind(c: Company, run: Run): Helper[] {
+/** All the work that is in a result, also from the parts of the plan it builds on and from the version before it, in the order it started. And what leaders did around it. */
+export function workBehind(c: Company, run: Run) {
   const runs = new Map<string, Run>(), leads = new Map<string, Set<string>>();
   const did = (id: string, what: string) => leads.set(id, (leads.get(id) ?? new Set()).add(what));
   const visit = (r: Run) => {
@@ -82,10 +91,16 @@ export function teamBehind(c: Company, run: Run): Helper[] {
     const plan = c.plans.find((p) => p.id === id), line = plan?.lines.find((l) => l.id === at);
     if (!plan || !line) return;
     did(plan.by, "planned");
+    const old = plan.about && c.runs.find((x) => x.id === plan.about!.run);
+    if (old) visit(old);
     for (const l of before(plan, line)) { const s = lineState(c, plan, l); if (s.is === "done" && s.run) visit(s.run); }
   };
   visit(run);
-  const all = [...runs.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return { all: [...runs.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), leads };
+}
+/** Everyone whose work is in a result. */
+export function teamBehind(c: Company, run: Run): Helper[] {
+  const { all, leads } = workBehind(c, run);
   const people = [...new Set([...all.map((r) => r.employee), ...leads.keys()])];
   return people.map((id) => {
     const mine = all.filter((r) => r.employee === id), looked = mine.flatMap((r) => r.activity), also = leads.get(id);

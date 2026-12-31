@@ -42,7 +42,7 @@ export function logOf(c: Company, max = 200): Line[] {
   }
   for (const p of c.plans) {
     const say = (at: string, who: string, text: string, tone?: Line["tone"]) => lines.push({ at, who, text: brief(text), tone, open: "board" });
-    say(p.at, "you", tr`Asked ${name(p.by)} for a plan: ${tr(p.goal)}`, "you");
+    say(p.at, "you", p.about ? tr`Told ${name(p.by)} about “${p.about.title}”: ${p.goal}` : tr`Asked ${name(p.by)} for a plan: ${tr(p.goal)}`, "you");
     for (const t of p.talk) say(t.at, t.by === "you" ? "you" : p.by, t.by === "you" ? tr`About the plan: ${t.text}` : p.status === "ready" && t === p.talk.at(-1) && p.lines.length ? tr`The plan needs your yes` : tr`About the plan: ${t.text}`, "you");
     for (const l of p.lines) if (l.gaps) { say(l.gaps.at, p.by, tr`Looks at what came in before the last part starts`); if (l.gaps.text) say(l.gaps.at, p.by, l.gaps.text, l.gaps.added ? "you" : "good"); }
     if (p.approvedAt) say(p.approvedAt, "you", tr`Said yes to the plan`, "good");

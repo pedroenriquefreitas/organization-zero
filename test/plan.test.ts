@@ -4,7 +4,7 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { askerOf, inbox, leaders, readCompany, spentToday, toRead, wayDown } from "../shared/model.ts";
+import { askerOf, hearsAbout, inbox, leaders, readCompany, spentToday, toRead, wayDown } from "../shared/model.ts";
 import { logOf } from "../shared/log.ts";
 import { lineState, planMinutes, progress, teamBehind } from "../shared/plan.ts";
 import { chartOf, fillGaps, gapsIn, numberIn, piecesOf, unfounded, withTables } from "../shared/report.ts";
@@ -495,4 +495,69 @@ test("a question brings answers to pick, and confirming what was assumed costs n
   o.do({ type: "planApprove", plan: plan().id, answers: ["Small", ""] }); await o.quiet();
   assert.equal(plan().questions![0].answer, "Small");
   assert.equal(plan().costs.length, m);
+});
+
+test("feedback on a result goes to the coordinator, who plans who does what, and the new version starts from the old one", async (t) => {
+  const { o, plan, states, rounds, jobs } = office(t, ({ prompt }) => (/too old/.test(prompt) ? { lines: [line("1", { brief: "Look again" }), line("2", { title: "New version", employee: "bia", job: "write-post", after: ["1"] })] }
+    : /Later/.test(prompt) ? { lines: [line("1", { day: day(2) })] } : { lines: [line("1"), line("2", { employee: "bia", job: "write-post", after: ["1"] })] }),
+    ({ prompt }) => ({ needsYes: /Old prices/.test(prompt), work: /The work so far/.test(prompt) ? "# Report\n\nNew [a](https://a.com)" : /Look again/.test(prompt) ? "Better prices" : /Brief 1/.test(prompt) ? "Old prices" : "# Report\n\nOld [a](https://a.com)", sources: [] }));
+  const go = async (goal: string) => { o.do({ type: "plan", goal }); await o.quiet(); o.do({ type: "planApprove", plan: plan().id }); await o.quiet(); return plan().id; };
+  const get = (id: string) => o.company().runs.find((r) => r.id === id)!;
+  await go("Compare prices");
+  const old = inbox(o.company())[0].run!, part = o.company().runs.find((r) => r.trigger.line === "1")!;
+  assert.equal(old.waiting!.kind, "review");
+  o.folder.write(`runs/${old.id}.json`, { ...old, draft: "# Report\n\nOld [a](https://a.com)" });
+  const later = await go("Later");
+  assert.throws(() => o.do({ type: "feedback", run: part.id, text: "More" }), /already used/);
+  assert.throws(() => o.do({ type: "feedback", run: old.id, text: " " }), /what should change/);
+
+  o.do({ type: "feedback", run: old.id, text: "The prices are too old", saveAsRule: true });
+  assert.throws(() => o.do({ type: "feedback", run: old.id, text: "Again" }), /already a plan/);
+  await o.quiet();
+  assert.deepEqual([plan().by, plan().status, plan().about], ["ernesto", "ready", { run: old.id, title: "Report", asked: "Compare prices", closes: true }]);
+  assert.equal(o.company().rules.find((r) => r.text === "The prices are too old")!.appliesTo, "everyone");
+  assert.deepEqual(inbox(o.company()).map((i) => !!i.plan), [true], "the old version doesn't ask for a yes meanwhile");
+  assert.match(rounds.at(-1)!.prompt, /asked for this before:\nCompare prices[\s\S]*now say:\nThe prices are too old[\s\S]*<report>\n# Report\n\nOld[\s\S]*Nina \(nina\), "[^"]*": Old prices/);
+  assert.doesNotMatch(rounds.at(-1)!.prompt, /plan before this one|Reports the person got before/);
+
+  const before = jobs.length;
+  o.do({ type: "planApprove", plan: plan().id });
+  await o.quiet();
+  assert.equal(jobs.length, before + 2);
+  assert.match(jobs[before].prompt, /Look again[\s\S]*now say:\nThe prices are too old[\s\S]*<report>\n# Report\n\nOld/);
+  assert.match(jobs[before + 1].prompt, /Better prices[\s\S]*The work so far:\n# Report\n\nOld[\s\S]*Deliver the complete new version/);
+  const anew = o.company().runs.find((r) => r.trigger.plan === plan().id && r.trigger.line === "2")!;
+  assert.deepEqual([anew.draft, anew.closes, get(old.id).status, states()], ["# Report\n\nNew [a](https://a.com)", true, "stopped", ["done", anew.status === "waiting" ? "asks" : "done"]]);
+  assert.ok(!o.company().plans.find((x) => x.id === later)!.endedAt, "feedback doesn't end what else is planned");
+  assert.ok(teamBehind(o.company(), anew).some((h) => h.id === "nina"));
+});
+
+test("feedback on one part leaves the others as they are, private results stay with those who may read them, and without a coordinator the writer hears it", async (t) => {
+  const pieces = (a: string, b: string) => `# Pack\n\n## 1. Message\n\n${a}\n\n## 2. List\n\n${b}`;
+  const { o, plan, jobs } = office(t, ({ prompt }) => ({ lines: /Warmer/.test(prompt) ? [line("1", { title: "New pack", employee: "bia", job: "write-post" })] : [line("1", { employee: "bia", job: "write-post" })] }),
+    ({ prompt }) => ({ needsYes: false, work: /The work so far/.test(prompt) ? pieces("Warm", "Changed by mistake") : pieces("Cold", "Kept") }));
+  o.do({ type: "plan", goal: "Pack" }); await o.quiet(); o.do({ type: "planApprove", plan: plan().id }); await o.quiet();
+  const [old] = toRead(o.company());
+  o.do({ type: "feedback", run: old.id, piece: 1, text: "Warmer" }); await o.quiet();
+  assert.deepEqual(plan().about!.piece, { n: 1, title: "Message" });
+  o.do({ type: "planApprove", plan: plan().id }); await o.quiet();
+  const [anew] = toRead(o.company());
+  assert.notEqual(anew.id, old.id);
+  assert.match(anew.result!, /Warm\n[\s\S]*Kept/);
+  assert.doesNotMatch(anew.result!, /by mistake/);
+
+  // The old report was read in a private tool. Someone with the web never gets its text, and can't write the new one.
+  o.folder.write(`runs/${anew.id}.json`, { ...anew, uses: ["crm"], result: "# Secret numbers" });
+  o.do({ type: "feedback", run: anew.id, text: "Warmer again" }); await o.quiet();
+  assert.equal(plan().about!.title, "New pack", "the title says nothing that was read there");
+  assert.throws(() => o.do({ type: "planApprove", plan: plan().id }), /only a manager, or somebody who reads one too/);
+  o.folder.write(`plans/${plan().id}.json`, { ...plan(), lines: [line("1"), line("2", { title: "New pack", employee: "teo", job: "secret", after: ["1"] })] });
+  o.folder.write("jobs/secret.json", { ...o.company().jobs[0], id: undefined, employee: "teo", uses: ["crm"] });
+  const n = jobs.length;
+  o.do({ type: "planApprove", plan: plan().id }); await o.quiet();
+  assert.equal(jobs.length, n + 1);
+  assert.doesNotMatch(jobs[n].prompt, /Secret numbers|Warmer again/);
+
+  assert.equal(hearsAbout(o.company(), o.company().runs.find((r) => r.id === old.id)!), "ernesto");
+  assert.equal(hearsAbout({ ...o.company(), structure: "alone", coordinator: undefined } as any, o.company().runs.find((r) => r.id === old.id)!), undefined);
 });
