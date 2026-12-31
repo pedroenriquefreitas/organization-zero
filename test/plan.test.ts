@@ -374,7 +374,7 @@ test("the plan asks what only the person knows, and everybody hears the answers"
   await o.quiet();
   assert.match(rounds[1].prompt, /asked, and answered:\n- Where\? Porto\n[\s\S]*Since when\? Usual[\s\S]*Don't ask any of this again/);
   assert.deepEqual(plan().questions!.map((x) => [x.ask, x.answer]), [["Where?", "Porto"], ["How many?", undefined]]);
-  o.do({ type: "planApprove", plan: plan().id, answers: ["", " Twelve "], extra: "One of us uses a wheelchair" });
+  o.do({ type: "planApprove", plan: plan().id, answers: [null, " Twelve "], extra: "One of us uses a wheelchair" });
   await o.quiet();
   assert.equal(jobs.length, 2);
   for (const j of jobs) assert.match(j.prompt, /- Where\? Porto\n- How many\? Twelve\n[\s\S]*want you to know:\nOne of us uses a wheelchair/);
@@ -478,4 +478,21 @@ test("the same routine in a later plan changes the one that runs, and never adds
   }
   const routines = o.company().jobs.filter((j) => j.title === "Player questions");
   assert.deepEqual(routines.map((j) => [j.schedule!.time, j.instructions]), [["11:00", "At 11:00"]]);
+});
+
+test("a question brings answers to pick, and confirming what was assumed costs nothing more", async (t) => {
+  const { o, plan } = office(t, (_, n) => ({ lines: [line("1")], questions: n === 2 ? [] : [{ ask: "Budget?", assume: "Small", others: ["Small", " Large ", "", "None", "Any"] }, { ask: "Where?", assume: "Porto" }] }));
+  o.do({ type: "plan", goal: "Trip" }); await o.quiet();
+  assert.deepEqual(plan().questions!.map((q) => q.others), [["Large", "None"], []]);
+  o.do({ type: "planTalk", plan: plan().id, text: "Why?", answers: ["Large", ""] }); await o.quiet();
+  assert.equal(plan().questions![0].answer, "Large");
+  const n = plan().costs.length;
+  o.do({ type: "planApprove", plan: plan().id, answers: [""] }); await o.quiet();
+  assert.equal(plan().questions![0].answer, undefined, "an answer can be taken back");
+  assert.equal(plan().costs.length, n + 1);
+  o.do({ type: "plan", goal: "Trip 2" }); await o.quiet();
+  const m = plan().costs.length;
+  o.do({ type: "planApprove", plan: plan().id, answers: ["Small", ""] }); await o.quiet();
+  assert.equal(plan().questions![0].answer, "Small");
+  assert.equal(plan().costs.length, m);
 });

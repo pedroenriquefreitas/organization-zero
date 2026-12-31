@@ -58,8 +58,8 @@ const str = (v: unknown, max = 20000) => (typeof v === "string" ? v.trim().slice
 let counter = 0;
 const stamp = () => `${now().replace(/[:.]/g, "-")}-${(counter++ % 1000).toString().padStart(3, "0")}`;
 
-/** What the person wrote below the questions of a plan, in the same order. */
-const answered = ({ extra, ...plan }: Plan, answers: unknown, more?: unknown): Plan => ({ ...(str(more, 4000) || extra ? { extra: str(more, 4000) || extra } : {}), ...(Array.isArray(answers) && plan.questions ? { ...plan, questions: plan.questions.map((q, i) => ({ ...q, answer: str(answers[i], 1000) || q.answer })) } : plan) });
+/** What the person picked or wrote below the questions of a plan, in the same order. An empty text takes an answer back. */
+const answered = ({ extra, ...plan }: Plan, answers: unknown, more?: unknown): Plan => ({ ...(str(more, 4000) || extra ? { extra: str(more, 4000) || extra } : {}), ...(Array.isArray(answers) && plan.questions ? { ...plan, questions: plan.questions.map((q, i) => ({ ...q, answer: typeof answers[i] === "string" ? str(answers[i], 1000) || undefined : q.answer })) } : plan) });
 
 export class Office {
   readonly folder: Folder;
@@ -203,7 +203,7 @@ export class Office {
       const reply = str(value.reply, 2000);
       // An answer without lines is a question, so what was there stays.
       const good = (Array.isArray(value.good) ? value.good : []).map((g: unknown) => str(g, 300)).filter(Boolean).slice(0, 6);
-      this.savePlan({ ...plan, status: "ready", error: undefined, aim: str(value.aim, 600) || plan.aim, good: good.length ? good : plan.good, questions: [...(plan.questions ?? []).filter((q) => q.answer), ...(Array.isArray(value.questions) ? value.questions : []).map((q: any) => ({ ask: str(q?.ask, 300), assume: str(q?.assume, 300) })).filter((q: { ask: string }) => q.ask).slice(0, 3)], summary: str(value.summary, 400) || plan.summary, lines: lines.length ? [...lines, ...plan.lines.filter((l) => l.removed && !lines.some((x) => x.id === l.id))] : plan.lines,
+      this.savePlan({ ...plan, status: "ready", error: undefined, aim: str(value.aim, 600) || plan.aim, good: good.length ? good : plan.good, questions: [...(plan.questions ?? []).filter((q) => q.answer), ...(Array.isArray(value.questions) ? value.questions : []).map((q: any) => ({ ask: str(q?.ask, 300), assume: str(q?.assume, 300), others: [...new Set((Array.isArray(q?.others) ? q.others : []).map((x: unknown) => str(x, 300)))].filter((x) => x && x !== str(q?.assume, 300)).slice(0, 2) as string[] })).filter((q: { ask: string }) => q.ask).slice(0, 3)], summary: str(value.summary, 400) || plan.summary, lines: lines.length ? [...lines, ...plan.lines.filter((l) => l.removed && !lines.some((x) => x.id === l.id))] : plan.lines,
         talk: [...plan.talk, ...(reply ? [{ by: "employee" as const, at: now(), text: reply }] : [])], costs: [...plan.costs, { at: now(), usd: costUsd }] });
     } catch (e) {
       if (stop.signal.aborted) return;
@@ -902,8 +902,8 @@ export class Office {
       case "planApprove": {
         const p = this.plan(a.plan), next = answered(p, a.answers, a.extra);
         this.canStart(next);
-        const said = (x: Plan) => JSON.stringify([x.extra, (x.questions ?? []).map((q) => q.answer || undefined)]);
-        // The briefs were written before these answers, so they get one more look. Without the money for it, the work starts as it is.
+        const said = (x: Plan) => JSON.stringify([x.extra, (x.questions ?? []).map((q) => (q.answer === q.assume ? undefined : q.answer))]);
+        // The briefs were written before these answers, so they get one more look, unless the person only confirmed what they already stand on. Without the money for it, the work starts as it is.
         if (said(p) === said(next) || !linesOf(next).some(canFit) || spentToday(c) + PLAN_COST > c.dailyLimitUsd) return this.approvePlan(next);
         this.jobsDone.push(this.fitPlan(next).catch((e) => console.error(e instanceof Error ? e.message : e)));
         return;

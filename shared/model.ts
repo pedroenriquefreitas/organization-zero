@@ -140,7 +140,7 @@ export type Plan = {
   /** What the whole team works toward, sharper than the goal, and what the result must have to be worth it. Plans from before v0.30 have neither. */
   aim?: string; good?: string[];
   /** What only the person knows, asked before anyone starts. Without an answer, the team goes on with what it assumes. */
-  questions?: { ask: string; assume: string; answer?: string }[]; /** What else they said right before their yes. */ extra?: string; /** The person said yes, and whoever leads is telling everyone what their answers change. */ yes?: true;
+  questions?: { ask: string; /** The likeliest answer. */ assume: string; /** Other answers to pick from. Missing in plans from before version 0.49. */ others?: string[]; answer?: string }[]; /** What else they said right before their yes. */ extra?: string; /** The person said yes, and whoever leads is telling everyone what their answers change. */ yes?: true;
   /** ready: it waits for the person's yes. */
   status: "working" | "ready" | "approved" | "dropped";
   talk: { by: "you" | "employee"; at: string; text: string }[]; costs: { at: string; usd: number }[]; /** Written on the person's ChatGPT plan. */ onPlan?: boolean;

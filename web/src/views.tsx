@@ -17,7 +17,7 @@ import { RoutinesOf } from "./routines.tsx";
 import { YourEmail } from "./email.tsx";
 import { Write } from "./voice.tsx";
 import { BuildTeam } from "./wants.tsx";
-import { teamBehind } from "../../shared/plan.ts";
+import { linesOf, teamBehind } from "../../shared/plan.ts";
 import { Plans } from "./plan.tsx";
 import { startedBy, statusOf, waitingFor } from "./run.tsx";
 
@@ -80,12 +80,15 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
   const working = [...c.runs.filter((r) => r.status === "working").map(atWork), ...c.plans.filter((p) => p.status === "working" || p.lines.some((l) => l.gaps?.open)).map((p) => p.by)];
   // Everyone who had a part in something finished keeps a tick until the person reads it.
   const ready = useMemo(() => [...new Set(toRead(c).flatMap((r) => (r.status === "done" ? teamBehind(c, r).map((h) => h.id) : [r.employee])))], [c]);
+  const telling = c.plans.find((p) => p.status === "working" && p.yes);
   const recent = (iso?: string) => !!iso && +now - +new Date(iso) < 12000 && +now >= +new Date(iso);
   const moving = [
     ...c.runs.filter((r) => r.kind === "job" && r.trigger.by !== "schedule" && (r.status === "working" || recent(r.createdAt))).flatMap((r): [string, string][] => (r.checking ? [[r.employee, r.checking]] : r.redo && r.review?.asked && r.status === "working" ? [[r.review.by, r.employee]]
       // Work from the plan comes from whoever wrote it, down the lines of the chart.
       : r.trigger.plan ? wayDown(c, askerOf(c, r), r.employee) : [[r.trigger.employee ?? "you", r.employee]])),
     ...c.runs.filter((r) => recent(r.waiting?.at)).map((r): [string, string] => [r.employee, "you"]),
+    // Right after the yes, whoever leads tells everyone what the person answered.
+    ...(telling ? linesOf(telling).flatMap((l) => wayDown(c, telling.by, l.employee)) : []),
   ].filter(([a, b], i, all) => all.findIndex(([x, y]) => x === a && y === b) === i);
   const e = c.employees.find((x) => x.id === chosen) ?? c.employees[0];
   const lead = leaders(c);
@@ -112,7 +115,8 @@ export function Team({ arrived = [] }: { /** Work that landed in the inbox a mom
         <OrgChart team={c} chosen={e?.id} onChoose={choose} onMove={move} onYou={() => open("inbox")} needsYou={waiting} news={toRead(c).length} working={working} moving={moving} ready={ready} arriving={arrived.map((r) => [r.id, r.review?.by ?? r.employee])} />
         {c.employees.length > 1 && <p className="soft tip">{tr`Drag someone onto a colleague to change who they report to.`}</p>}
         {stuck.length > 0 && <div className="first"><span><b>{tr`${waitingJobs === 1 ? tr`One job waits` : tr`${waitingJobs} jobs wait`} for a connection.`}</b> {listed(stuck.map((w) => toolName(c, w.id)))}.</span><button className="btn main" onClick={() => open("connections")}>{tr`Connect`}</button></div>}
-        {!c.runs.length && first && !stuck.length && <div className="first"><span><b>{tr`Your team is ready.`}</b> {leaders(c).includes(first.employee) ? tr`${nameOf(c, first.employee)} can plan the first week with you.` : tr`Start with ${nameOf(c, first.employee)}: ${first.title.toLowerCase()}.`}</span><StartButton job={first} /></div>}
+        {telling && <div className="first" role="status"><span><b>{tr`${nameOf(c, telling.by)} is telling everyone what you said`}</b></span></div>}
+        {!c.runs.length && first && !stuck.length && !c.plans.some((p) => p.status === "working") && <div className="first"><span><b>{tr`Your team is ready.`}</b> {leaders(c).includes(first.employee) ? tr`${nameOf(c, first.employee)} can plan the first week with you.` : tr`Start with ${nameOf(c, first.employee)}: ${first.title.toLowerCase()}.`}</span><StartButton job={first} /></div>}
       </section>
       {e && <aside aria-label={e.name}>
         <div className="person"><Face e={e} size={60} working={working.includes(e.id)} /><div><h2><Kind key={e.id} team={c} id={e.id} size={20} />{e.name}</h2><p className="soft">{e.role}{e.leads && !e.role.toLowerCase().includes(tr`manager`) ? tr`, manager` : ""}</p></div>

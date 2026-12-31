@@ -559,6 +559,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 
 .hello .examples { margin-top: 20px; font-size: 16px; }
 .asks3 { display: grid; gap: 14px; max-width: 720px; margin: 20px 0 4px; } .asks3 h3, .asks3 p { margin: 0; }
+.question { display: grid; gap: 8px; } .question > b { font-size: 16px; font-weight: 600; } .question .row { gap: 8px; } .question .chip { flex-wrap: wrap; gap: 0 7px; padding: 7px 14px; text-align: left; line-height: 1.4; } .question .chip small { opacity: .7; }
 .facts ul { list-style: none; padding: 0; display: grid; gap: 12px; max-width: 74ch; } .facts li { display: grid; grid-template-columns: 24px 1fr; gap: 6px; } .facts li i { color: var(--soft); padding-top: 2px; font-style: normal; } .facts li small { display: block; color: var(--soft); }
 .gaps form { gap: 12px; max-width: 460px; padding-bottom: 14px; }
 
@@ -573,3 +574,7 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .piece .btn.main, .piece .btn.main:hover:not(:disabled) { background: var(--dark); color: var(--ink); border-color: var(--dark); }
 .piece textarea { background: #fff; color: var(--dark); border-color: #bdbcb6; } .piece textarea::placeholder { color: #6b6a75; }
 .piece.used h2 { color: #6b6a75; }
+/* After the yes, the people of the plan go to their places in the org chart. */
+::view-transition-group(*) { animation-duration: .9s; animation-timing-function: cubic-bezier(.3, .8, .25, 1); }
+::view-transition-group(root) { animation-duration: .5s; }
+::view-transition-old(root) { animation-duration: .3s; } ::view-transition-new(root) { animation-duration: .6s; }

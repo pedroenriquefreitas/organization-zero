@@ -1,6 +1,6 @@
 // The plan: what the team will do, when and why. It sits on top of the board, and nothing in it starts before the person says yes.
 import { listed, tr } from "../../shared/language.ts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { aiFor, below, clock, coordinatorOf, headline, leaders, moment, needs, type Company, type Employee, type Plan, type PlanLine } from "../../shared/model.ts";
 import { ANY_GOAL, before, closes, leadsTo, lineCost, linesOf, lineState, planCost, planMinutes, progress } from "../../shared/plan.ts";
 import { useOffice } from "./api.ts";
@@ -67,6 +67,34 @@ function TellMe() {
 const STATE = { routine: tr`Repeats`, off: tr`Routine deleted`, next: tr`In line`, working: tr`Working`, asks: tr`Needs you`, done: tr`Done`, failed: tr`Couldn’t finish`, stopped: tr`Stopped`, problem: tr`Couldn’t start`, ended: tr`Not started`, blocked: tr`On hold`, later: "" };
 const list = (names: string[]) => listed(new Set(names));
 
+/** After the yes, everyone in the plan flies to their place on the Team page, where the person sees them start. The page doesn't change before that, so nothing blinks in between. */
+async function toTheTeam(plan: HTMLElement, ids: string[], start: () => Promise<boolean>) {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches || !document.startViewTransition;
+  if (still) return void await start();
+  const named: HTMLElement[] = [];
+  const name = (el: Element | null | undefined, id: string) => { if (el) { (el as HTMLElement).style.viewTransitionName = `goes-${id}`; named.push(el as HTMLElement); } };
+  const clear = () => { for (const el of named.splice(0)) el.style.viewTransitionName = ""; };
+  // The one who leads stands at the top of the plan, and the others next to "What each person does".
+  const [lead, ...others] = ids, small = plan.querySelectorAll(".parts .faces .face");
+  name(plan.querySelector("header .face"), lead);
+  others.forEach((id, i) => name(small[i], id));
+  const change = document.startViewTransition(async () => {
+    const there = new Promise((done) => addEventListener("hashchange", done, { once: true }));
+    const ok = await start();
+    clear();
+    if (!ok) return;
+    await there;
+    await new Promise((done) => setTimeout(done, 60)); // Until the Team page is drawn.
+    scrollTo(0, 0);
+    for (const el of document.querySelectorAll<HTMLElement>(".stage [data-who]")) if (ids.includes(el.dataset.who!)) name(el.querySelector(".face"), el.dataset.who!);
+  });
+  // A browser may skip the movement, for example in a hidden window. The page still changes.
+  change.ready.catch(() => {});
+  await change.updateCallbackDone.catch(() => {});
+  await change.finished.catch(() => {});
+  clear();
+}
+
 /** The leader says in a few words how it will work. The full list is one click away, and the conversation is below. */
 export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
   const { c, act, open, now, onPlan } = useOffice();
@@ -91,16 +119,24 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
   const asks = plan.questions ?? [];
   /** Something went wrong before the leader could say anything, so there is nothing to talk about. */
   const unwritten = !!plan.error && !plan.lines.length && !plan.talk.length;
-  const [answers, setAnswers] = useState<string[]>([]);
+  // By question, because the list changes while they talk about the plan.
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [extra, setExtra] = useState(plan.extra ?? "");
-  const given = asks.map((q, i) => answers[i] ?? q.answer ?? "");
+  const box = useRef<HTMLDivElement>(null);
+  const [starting, setStarting] = useState(false);
+  const approve = async () => {
+    setStarting(true);
+    await toTheTeam(box.current!, [plan.by, ...people.slice(0, 6)], async () => { const ok = !!await act({ type: "planApprove", plan: plan.id, answers: given, extra }); if (ok) open("team"); return ok; });
+    setStarting(false);
+  };
+  const given = asks.map((q) => answers[q.ask] ?? q.answer ?? "");
 
   if (busy && (plan.yes || !plan.talk.length)) return (
     <div className="writing" role="status"><Face e={faceOf(c, plan.by)} size={56} working /><div><h2>{plan.yes ? tr`${name} is telling everyone what you said` : tr`${name} is writing the plan`}</h2><p className="soft">{tr(plan.goal)}</p>{!plan.yes && <p className="soft">{tr`This takes about a minute. Nobody starts before your yes.`}</p>}</div>
       <button className="btn" onClick={() => act({ type: "planStop", plan: plan.id })}>{tr`Cancel`}</button></div>
   );
   return (
-    <div className={`theplan ${ready ? "asks" : ""}`}>
+    <div ref={box} className={`theplan ${ready ? "asks" : ""}`}>
       <header><Face e={faceOf(c, plan.by)} size={52} />
         <div><h2>{tr`${name}’s plan`}</h2><p className="is">{ready ? lines.length ? tr`Nothing starts before your yes` : unwritten ? tr`Not written yet` : tr`${name} needs an answer from you first` : `${plan.endedAt ? tr`Finished or replaced` : tr`Approved`} ${when(c, plan.endedAt ?? plan.approvedAt ?? plan.at)}`}</p></div>
         {approved && p.all > 0 && <div className="far"><b>{tr`${p.done} of ${p.all} done`}</b><span className="gauge" aria-hidden="true"><i style={{ width: `${(p.done / p.all) * 100}%` }} /></span></div>}
@@ -112,7 +148,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
         {results.map(({ l, s }) => <div key={l.id} className="first"><span><b>{s.is !== "asks" ? s.run!.unread ? tr`Your result is ready.` : tr`Your result.` : s.run!.waiting?.kind === "question" ? tr`${nameOf(c, s.run!.employee)} has a question.` : tr`Your result is ready for your yes.`}</b> {headline(s.run!)}</span><button className="btn main" onClick={() => open(`inbox/${s.run!.id}`)}>{s.run!.waiting?.kind === "question" ? tr`Answer` : tr`Read it`}</button></div>)}
         {plan.error && <p className="banner" role="alert">{plan.error} {ready && <button className="link" onClick={() => act({ type: "planAgain", plan: plan.id })}>{tr`Try again`}</button>}</p>}
         {ready && lines.length > 0 && <section className="asks3" aria-label={tr`Questions`}><h3>{tr`What only you know`}</h3><p className="soft">{tr`Your answers make the result fit you better. You can also leave them empty.`}</p>
-          {asks.map((q, i) => <Field key={q.ask} label={q.ask}><Write rows={1} disabled={busy} value={given[i]} placeholder={tr`If you don’t say: ${q.assume}`} onText={(t) => setAnswers(asks.map((_, n) => (n === i ? t : given[n])))} /></Field>)}
+          {asks.map((q, i) => <Question key={q.ask} q={q} disabled={busy} value={given[i]} onValue={(t) => setAnswers((all) => ({ ...all, [q.ask]: t }))} />)}
           <Field label={tr`Is there anything else they should know?`}><Write rows={2} disabled={busy} value={extra} placeholder={tr`For example who it’s for, a budget, a date, or something somebody needs`} onText={setExtra} /></Field></section>}
         {lines.length > 0 && <details className="parts" open={shown} onToggle={(e) => setShown(e.currentTarget.open)}>
           <summary><b>{tr`What each person does`}</b><span className="faces" aria-hidden="true">{people.slice(0, 6).map((id) => <Face key={id} e={faceOf(c, id)} size={24} />)}</span><small>{lines.length === 1 ? tr`1 part` : tr`${lines.length} parts`}, {people.length === 1 ? tr`1 person` : tr`${people.length} people`}</small></summary>
@@ -122,7 +158,7 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
         {!!plan.good?.length && lines.length > 0 && <details className="parts tests"><summary><b>{tr`What makes it a good result`}</b><small>{tr`${plan.good.length} ${plan.good.length === 1 ? tr`test` : tr`tests`} it has to pass`}</small></summary>
           {plan.aim && <p>{plan.aim}</p>}<ul>{plan.good.map((g) => <li key={g}>{g}</li>)}</ul>{ready && <p className="soft">{tr`Something else matters more to you? Tell ${name} below.`}</p>}</details>}
         {ready && <>
-          <div className="decide">{lines.length > 0 && <button className="btn main big" disabled={left || busy} onClick={() => act({ type: "planApprove", plan: plan.id, answers: given, extra })}>{tr`Approve the plan`}</button>}
+          <div className="decide">{lines.length > 0 && <button className="btn main big" disabled={left || busy || starting} onClick={approve}>{tr`Approve the plan`}</button>}
             <button className="btn quiet" disabled={busy} onClick={() => act({ type: "planDrop", plan: plan.id })}>{tr`Drop it`}</button>
             {lines.length > 0 && <p>{free ? tr`It uses your ChatGPT plan` : <>{tr`About ${cost.once > 0 && usd(cost.once)}${cost.once > 0 && cost.weekly > 0 && tr`, and then about `}${cost.weekly > 0 && tr`${usd(cost.weekly)} a week for what repeats`}`}</>}{minutes > 0 && tr`, and ready in about ${around(minutes)}`}.{lost > 0 && tr` It replaces the current plan, so ${lost === 1 ? tr`one thing there that hasn’t started won’t start` : tr`${lost} things there that haven’t started won’t start`}.`}{ready && !!plan.good?.length && lines.some((l) => closes(plan, l) && needs(l).length > 1) && tr` Before the last part, ${name} checks if something is missing, and can add up to two pieces of work.`}{left && tr` Someone in it left the team, so change that part first.`}</p>}</div>
           {!unwritten && <Talk plan={plan} busy={busy} answers={given} extra={extra} />}
@@ -131,6 +167,23 @@ export function PlanView({ plan, closed }: { plan: Plan; closed?: boolean }) {
         {approved && plan.talk.length > 0 && <details className="older"><summary>{tr`What you and ${name} said`}</summary><Said plan={plan} /></details>}
         {approved && !plan.endedAt && p.left > 0 && <button className="link end" onClick={() => act({ type: "planEnd", plan: plan.id })}>{tr`End this plan, so the rest won’t start`}</button>}
       </>}
+    </div>
+  );
+}
+
+/** Most answers are one click. "Other" opens a box for the rest. */
+function Question({ q, value, disabled, onValue }: { q: NonNullable<Plan["questions"]>[number]; value: string; disabled: boolean; onValue: (text: string) => void }) {
+  const options = [q.assume, ...(q.others ?? [])].filter(Boolean);
+  const [other, setOther] = useState(!options.length || (!!value && !options.includes(value)));
+  const [own, setOwn] = useState(other ? value : ""); // Stays while the person tries another answer.
+  const [clicked, setClicked] = useState(false);
+  const write = (text: string) => { setOwn(text); onValue(text); };
+  return (
+    <div className="question" role="group" aria-label={q.ask}><b>{q.ask}</b>
+      {options.length > 0 && <div className="row">
+        {options.map((o) => <button type="button" key={o} className="chip" disabled={disabled} aria-pressed={!other && value === o} onClick={() => { setOther(false); onValue(!other && value === o ? "" : o); }}>{o}{o === q.assume && <small>{tr`if you don’t choose`}</small>}</button>)}
+        <button type="button" className="chip" disabled={disabled} aria-pressed={other} aria-expanded={other} onClick={() => { setOther(!other); setClicked(true); onValue(other ? "" : own); }}>{tr`Other`}</button></div>}
+      {other && <Write rows={1} autoFocus={clicked} disabled={disabled} value={own} aria-label={q.ask} placeholder={q.assume && tr`If you don’t say: ${q.assume}`} onText={write} />}
     </div>
   );
 }
